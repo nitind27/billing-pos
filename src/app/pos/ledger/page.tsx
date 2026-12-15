@@ -1,0 +1,48 @@
+import { requirePosContext } from "@/lib/pos-context";
+import { prisma } from "@/lib/prisma";
+import { CustomerLedgerClient } from "@/components/CustomerLedgerClient";
+
+export default async function PosLedgerPage() {
+  const { store } = await requirePosContext();
+
+  const [customers, allStats, dueCount] = await Promise.all([
+    prisma.customer.findMany({
+      where: { storeId: store.id },
+      orderBy: [{ balanceDue: "desc" }, { updatedAt: "desc" }],
+      include: {
+        _count: { select: { invoices: true, ledgerEntries: true } },
+      },
+    }),
+    prisma.customer.aggregate({
+      where: { storeId: store.id },
+      _sum: { balanceDue: true, totalBilled: true, totalPaid: true },
+      _count: { id: true },
+    }),
+    prisma.customer.count({
+      where: { storeId: store.id, balanceDue: { gt: 0 } },
+    }),
+  ]);
+
+  return (
+    <CustomerLedgerClient
+      initialCustomers={customers.map((c) => ({
+        id: c.id,
+        name: c.name,
+        phone: c.phone,
+        address: c.address,
+        totalBilled: Number(c.totalBilled),
+        totalPaid: Number(c.totalPaid),
+        balanceDue: Number(c.balanceDue),
+        updatedAt: c.updatedAt.toISOString(),
+        _count: c._count,
+      }))}
+      initialSummary={{
+        totalCustomers: allStats._count.id,
+        customersWithDue: dueCount,
+        totalReceivable: Number(allStats._sum.balanceDue ?? 0),
+        totalBilled: Number(allStats._sum.totalBilled ?? 0),
+        totalPaid: Number(allStats._sum.totalPaid ?? 0),
+      }}
+    />
+  );
+}

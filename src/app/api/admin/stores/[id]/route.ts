@@ -1,0 +1,93 @@
+import { NextResponse } from "next/server";
+import type { SubscriptionStatus } from "@prisma/client";
+import { getSession } from "@/lib/auth";
+import { prisma } from "@/lib/prisma";
+import { serializeStore } from "@/lib/serializers";
+
+export async function PATCH(
+  request: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  const session = await getSession();
+  if (!session || session.role !== "SUPER_ADMIN") {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+
+  try {
+    const { id } = await context.params;
+    const body = await request.json();
+
+    let planExpiresAtUpdate: Date | undefined;
+    if (typeof body.planId === "string" && body.planId.trim()) {
+      const plan = await prisma.subscriptionPlan.findUnique({
+        where: { id: body.planId.trim() },
+      });
+      if (plan) {
+        planExpiresAtUpdate = new Date(
+          Date.now() + plan.durationDays * 24 * 60 * 60 * 1000
+        );
+      }
+    } else if (typeof body.extendDays === "number" && body.extendDays > 0) {
+      const existing = await prisma.store.findUnique({ where: { id } });
+      const baseTime =
+        existing?.planExpiresAt && existing.planExpiresAt.getTime() > Date.now()
+          ? existing.planExpiresAt.getTime()
+          : Date.now();
+      planExpiresAtUpdate = new Date(
+        baseTime + body.extendDays * 24 * 60 * 60 * 1000
+      );
+    }
+
+    const updated = await prisma.store.update({
+      where: { id },
+      data: {
+        ...(typeof body.isActive === "boolean" ? { isActive: body.isActive } : {}),
+        ...(typeof body.name === "string" && body.name.trim()
+          ? { name: body.name.trim() }
+          : {}),
+        ...(typeof body.phone === "string" && body.phone.trim()
+          ? { phone: body.phone.trim() }
+          : {}),
+        ...(typeof body.upiId === "string"
+          ? { upiId: body.upiId.trim() || null }
+          : {}),
+        ...(typeof body.gstin === "string"
+          ? { gstin: body.gstin.trim().toUpperCase() || null }
+          : {}),
+        ...(typeof body.gstEnabled === "boolean"
+          ? { gstEnabled: body.gstEnabled }
+          : {}),
+        ...(typeof body.taxInclusive === "boolean"
+          ? { taxInclusive: body.taxInclusive }
+          : {}),
+        ...(typeof body.planId === "string" && body.planId.trim()
+          ? {
+              planId: body.planId.trim(),
+              subscriptionStatus: "ACTIVE",
+            }
+          : {}),
+        ...(typeof body.subscriptionStatus === "string" &&
+        ["TRIAL", "ACTIVE", "EXPIRED", "SUSPENDED"].includes(
+          body.subscriptionStatus
+        )
+          ? { subscriptionStatus: body.subscriptionStatus as SubscriptionStatus }
+          : {}),
+        ...(planExpiresAtUpdate ? { planExpiresAt: planExpiresAtUpdate } : {}),
+      },
+      include: {
+        plan: true,
+        _count: {
+          select: { products: true, invoices: true, users: true },
+        },
+      },
+    });
+
+    return NextResponse.json({ store: serializeStore(updated) });
+  } catch (error) {
+    console.error("Update store error:", error);
+    return NextResponse.json(
+      { error: "Failed to update store." },
+      { status: 500 }
+    );
+  }
+}

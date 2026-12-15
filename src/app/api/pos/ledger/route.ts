@@ -1,0 +1,156 @@
+import { NextResponse } from "next/server";
+import { getEffectiveStoreId, getSession } from "@/lib/auth";
+import { prisma } from "@/lib/prisma";
+
+export async function GET(request: Request) {
+  const session = await getSession();
+  const storeId = await getEffectiveStoreId(session);
+  if (!session || !storeId) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const { searchParams } = new URL(request.url);
+  const q = searchParams.get("q")?.trim() ?? "";
+  const filter = searchParams.get("filter")?.trim() ?? "ALL";
+
+  const [customers, allStats] = await Promise.all([
+    prisma.customer.findMany({
+      where: {
+        storeId,
+        ...(filter === "DUE" ? { balanceDue: { gt: 0 } } : {}),
+        ...(filter === "SETTLED" ? { balanceDue: { lte: 0 } } : {}),
+        ...(q
+          ? {
+              OR: [{ name: { contains: q } }, { phone: { contains: q } }],
+            }
+          : {}),
+      },
+      orderBy: [{ balanceDue: "desc" }, { updatedAt: "desc" }],
+      include: {
+        _count: {
+          select: { invoices: true, ledgerEntries: true },
+        },
+      },
+    }),
+    prisma.customer.aggregate({
+      where: { storeId },
+      _sum: { balanceDue: true, totalBilled: true, totalPaid: true },
+      _count: { id: true },
+    }),
+  ]);
+
+  const dueCount = await prisma.customer.count({
+    where: { storeId, balanceDue: { gt: 0 } },
+  });
+
+  return NextResponse.json({
+    customers: customers.map((c) => ({
+      id: c.id,
+      name: c.name,
+      phone: c.phone,
+      address: c.address,
+      totalBilled: Number(c.totalBilled),
+      totalPaid: Number(c.totalPaid),
+      balanceDue: Number(c.balanceDue),
+      updatedAt: c.updatedAt.toISOString(),
+      _count: c._count,
+    })),
+    summary: {
+      totalCustomers: allStats._count.id,
+      customersWithDue: dueCount,
+      totalReceivable: Number(allStats._sum.balanceDue ?? 0),
+      totalBilled: Number(allStats._sum.totalBilled ?? 0),
+      totalPaid: Number(allStats._sum.totalPaid ?? 0),
+    },
+  });
+}
+
+export async function POST(request: Request) {
+  const session = await getSession();
+  const storeId = await getEffectiveStoreId(session);
+  if (!session || !storeId) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  try {
+    const body = await request.json();
+    const name = String(body?.name ?? "").trim();
+    const phone = String(body?.phone ?? "").trim();
+    const address = String(body?.address ?? "").trim() || null;
+    const openingDue = Math.max(0, Number(body?.openingDue ?? 0) || 0);
+    const note = String(body?.note ?? "").trim() || "Opening balance entry";
+
+    if (!name || !phone) {
+      return NextResponse.json(
+        { error: "Customer name and mobile number are required." },
+        { status: 400 }
+      );
+    }
+
+    const existing = await prisma.customer.findUnique({
+      where: { storeId_phone: { storeId, phone } },
+    });
+    if (existing) {
+      return NextResponse.json(
+        { error: "Customer with this mobile number already exists." },
+        { status: 409 }
+      );
+    }
+
+    const customer = await prisma.$transaction(async (tx) => {
+      const created = await tx.customer.create({
+        data: {
+          storeId,
+          name,
+          phone,
+          address,
+          totalBilled: openingDue,
+          totalPaid: 0,
+          balanceDue: openingDue,
+        },
+        include: {
+          _count: { select: { invoices: true, ledgerEntries: true } },
+        },
+      });
+
+      if (openingDue > 0) {
+        await tx.ledgerEntry.create({
+          data: {
+            storeId,
+            customerId: created.id,
+            type: "DEBIT",
+            amount: openingDue,
+            paymentMode: "CREDIT",
+            balanceAfter: openingDue,
+            note,
+          },
+        });
+      }
+
+      return created;
+    });
+
+    return NextResponse.json(
+      {
+        customer: {
+          id: customer.id,
+          name: customer.name,
+          phone: customer.phone,
+          address: customer.address,
+          totalBilled: Number(customer.totalBilled),
+          totalPaid: Number(customer.totalPaid),
+          balanceDue: Number(customer.balanceDue),
+          updatedAt: customer.updatedAt.toISOString(),
+          _count: customer._count,
+        },
+      },
+      { status: 201 }
+    );
+  } catch (error) {
+    console.error("Create customer ledger error:", error);
+    return NextResponse.json(
+      { error: "Failed to add customer." },
+      { status: 500 }
+    );
+  }
+}

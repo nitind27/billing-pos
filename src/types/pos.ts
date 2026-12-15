@@ -1,0 +1,216 @@
+import type {
+  DiscountType,
+  InvoiceStatus,
+  LedgerType,
+  MessageChannel,
+  MessageStatus,
+  PaymentMode,
+  PaymentStatus,
+  PlanInterval,
+  StockMoveType,
+  StoreCategory,
+  SubscriptionStatus,
+  UserRole,
+} from "@prisma/client";
+
+export interface SubscriptionPlanDTO {
+  id: string;
+  name: string;
+  code: string;
+  description: string | null;
+  price: number;
+  interval: PlanInterval;
+  durationDays: number;
+  maxProducts: number;
+  maxBillsPerMonth: number;
+  allowWhatsapp: boolean;
+  allowSms: boolean;
+  allowCreditLedger: boolean;
+  allowBarcodeTags: boolean;
+  isActive: boolean;
+  _count?: { stores: number };
+}
+
+export interface StoreDTO {
+  id: string;
+  name: string;
+  slug: string;
+  category: StoreCategory;
+  ownerName: string;
+  phone: string;
+  email: string | null;
+  address: string | null;
+  city: string | null;
+  state: string | null;
+  gstin: string | null;
+  upiId: string | null;
+  upiName: string | null;
+  showUpiQrOnScanner: boolean;
+  invoicePrefix: string;
+  nextInvoiceNo: number;
+  gstEnabled: boolean;
+  taxInclusive: boolean;
+  footerNote: string | null;
+  isActive: boolean;
+  planId: string | null;
+  subscriptionStatus: SubscriptionStatus;
+  planExpiresAt: string | null;
+  plan?: SubscriptionPlanDTO | null;
+  createdAt: string;
+  _count?: {
+    products: number;
+    invoices: number;
+    users: number;
+  };
+}
+
+export interface StoreMessagingConfigDTO {
+  whatsappEnabled: boolean;
+  whatsappProvider: string;
+  whatsappPhoneId: string;
+  whatsappToken: string;
+  whatsappWebhookUrl: string;
+  whatsappTemplate: string;
+  smsEnabled: boolean;
+  smsProvider: string;
+  smsApiKey: string;
+  smsSenderId: string;
+  smsTemplateId: string;
+  smsWebhookUrl: string;
+  autoSendInvoiceWhatsapp: boolean;
+  autoSendInvoiceSms: boolean;
+}
+
+export interface MessageLogDTO {
+  id: string;
+  channel: MessageChannel;
+  provider: string;
+  recipientPhone: string;
+  recipientName: string | null;
+  purpose: string;
+  referenceNo: string | null;
+  body: string;
+  status: MessageStatus;
+  errorMessage: string | null;
+  createdAt: string;
+}
+
+export interface ProductDTO {
+  id: string;
+  storeId: string;
+  name: string;
+  sku: string;
+  barcode: string;
+  category: string;
+  brand: string | null;
+  size: string | null;
+  color: string | null;
+  fabric: string | null;
+  unit: string;
+  packSize: string | null;
+  allowDecimalQty: boolean;
+  batchNo: string | null;
+  expiryDate: string | null;
+  hsnCode: string | null;
+  costPrice: number;
+  mrp: number;
+  sellingPrice: number;
+  gstRate: number;
+  stockQty: number;
+  lowStockAt: number;
+  isActive: boolean;
+}
+
+export interface InvoiceItemDTO {
+  id: string;
+  productId: string | null;
+  productName: string;
+  barcode: string | null;
+  size: string | null;
+  color: string | null;
+  unit: string;
+  packSize: string | null;
+  hsnCode: string | null;
+  qty: number;
+  mrp: number;
+  unitPrice: number;
+  discountPct: number;
+  gstRate: number;
+  taxAmount: number;
+  lineTotal: number;
+}
+
+export interface InvoiceDTO {
+  id: string;
+  storeId: string;
+  invoiceNo: string;
+  customerName: string;
+  customerPhone: string | null;
+  subtotal: number;
+  discountType: DiscountType;
+  discountValue: number;
+  discountAmount: number;
+  taxAmount: number;
+  roundOff: number;
+  grandTotal: number;
+  paymentMode: PaymentMode;
+  paymentStatus: PaymentStatus;
+  paidAmount: number;
+  dueAmount: number;
+  cashPaid: number;
+  upiPaid: number;
+  cardPaid: number;
+  status: InvoiceStatus;
+  notes: string | null;
+  createdAt: string;
+  items: InvoiceItemDTO[];
+  cashier?: { name: string } | null;
+  store?: StoreDTO;
+}
+
+export interface CustomerLedgerSummaryDTO {
+  id: string;
+  name: string;
+  phone: string;
+  address: string | null;
+  totalBilled: number;
+  totalPaid: number;
+  balanceDue: number;
+  updatedAt: string;
+  _count?: {
+    invoices: number;
+    ledgerEntries: number;
+  };
+}
+
+export interface LedgerEntryDTO {
+  id: string;
+  customerId: string;
+  invoiceId: string | null;
+  invoiceNo?: string | null;
+  type: LedgerType;
+  amount: number;
+  paymentMode: PaymentMode;
+  balanceAfter: number;
+  note: string | null;
+  createdAt: string;
+}
+
+export interface StockMovementDTO {
+  id: string;
+  productId: string;
+  type: StockMoveType;
+  qtyDelta: number;
+  balanceAfter: number;
+  reference: string | null;
+  note: string | null;
+  createdAt: string;
+}
+
+export interface AuthUserDTO {
+  userId: string;
+  email: string;
+  name: string;
+  role: UserRole;
+  storeId: string | null;
+}

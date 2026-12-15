@@ -1,0 +1,1470 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  AlertTriangle,
+  ArrowDownLeft,
+  ArrowUpRight,
+  Boxes,
+  Camera,
+  CopyPlus,
+  Edit3,
+  History,
+  Loader2,
+  Plus,
+  Printer,
+  RefreshCw,
+  Search,
+  Smartphone,
+  Sparkles,
+  Trash2,
+  X,
+} from "lucide-react";
+import type { ProductDTO, StockMovementDTO, StoreDTO } from "@/types/pos";
+import { STORE_CATEGORIES } from "@/lib/categories";
+import { formatDateTime, formatINR, generateBarcodeValue } from "@/lib/format";
+import { playScanBeep } from "@/lib/sound";
+import { BarcodeTagModal } from "@/components/BarcodeTagModal";
+import { MobileScannerModal } from "@/components/MobileScannerModal";
+import {
+  useScannerScreen,
+  useScannerSync,
+} from "@/components/ScannerSyncProvider";
+
+interface CategoryCount {
+  category: string;
+  count: number;
+  units: number;
+}
+
+interface StockSummary {
+  totalSkus: number;
+  totalUnits: number;
+  lowStockCount: number;
+  outOfStockCount: number;
+  stockValue: number;
+}
+
+interface ProductsManagerClientProps {
+  store: StoreDTO;
+  initialProducts: ProductDTO[];
+  initialTotalCount: number;
+  initialHasMore: boolean;
+  initialCategoryCounts: CategoryCount[];
+  initialStockSummary: StockSummary;
+}
+
+const PAGE_SIZE = 25;
+
+export function ProductsManagerClient({
+  store,
+  initialProducts,
+  initialTotalCount,
+  initialHasMore,
+  initialCategoryCounts,
+  initialStockSummary,
+}: ProductsManagerClientProps) {
+  const isGrocery = store.category === "GROCERY";
+  const catMeta = STORE_CATEGORIES[store.category];
+
+  const [products, setProducts] = useState<ProductDTO[]>(initialProducts);
+  const [totalCount, setTotalCount] = useState(initialTotalCount);
+  const [hasMore, setHasMore] = useState(initialHasMore);
+  const [categoryCounts, setCategoryCounts] = useState<CategoryCount[]>(
+    initialCategoryCounts
+  );
+  const [stockSummary, setStockSummary] =
+    useState<StockSummary>(initialStockSummary);
+  const [page, setPage] = useState(1);
+  const [loadingList, setLoadingList] = useState(false);
+
+  const [search, setSearch] = useState("");
+  const [categoryFilter, setCategoryFilter] = useState("ALL");
+  const [stockStatus, setStockStatus] = useState<
+    "ALL" | "IN_STOCK" | "LOW_STOCK" | "OUT_OF_STOCK"
+  >("ALL");
+
+  const [modalOpen, setModalOpen] = useState(false);
+  const [scannerOpen, setScannerOpen] = useState(false);
+  const [lookupBanner, setLookupBanner] = useState<string | null>(null);
+  const [editingProduct, setEditingProduct] = useState<ProductDTO | null>(null);
+  const [tagProduct, setTagProduct] = useState<ProductDTO | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+
+  // Stock Movement / Inward-Adjustment Modal
+  const [stockProduct, setStockProduct] = useState<ProductDTO | null>(null);
+  const [movements, setMovements] = useState<StockMovementDTO[]>([]);
+  const [loadingMovements, setLoadingMovements] = useState(false);
+  const [stockAction, setStockAction] = useState<"INWARD" | "REDUCE">("INWARD");
+  const [stockDeltaQty, setStockDeltaQty] = useState("10");
+  const [stockReason, setStockReason] = useState("New supplier stock");
+  const [savingStock, setSavingStock] = useState(false);
+  const [scanToast, setScanToast] = useState<string | null>(null);
+  const [highlightedProductId, setHighlightedProductId] = useState<string | null>(
+    null
+  );
+
+  const scannerSync = useScannerSync();
+  const isInitialMountRef = useRef(true);
+
+  const [form, setForm] = useState({
+    name: "",
+    category: catMeta.productCategories[0] || "General",
+    brand: "",
+    size: isGrocery ? "" : "L",
+    color: "",
+    fabric: "",
+    packSize: isGrocery ? "200g" : "",
+    unit: isGrocery ? "pack" : "pcs",
+    allowDecimalQty: false,
+    expiryDate: "",
+    hsnCode: catMeta.defaultHsn,
+    barcode: "",
+    sku: "",
+    costPrice: "",
+    mrp: "",
+    sellingPrice: "",
+    gstRate: String(catMeta.defaultGstRate),
+    stockQty: "20",
+    lowStockAt: "5",
+  });
+
+  const fetchProductsPage = useCallback(
+    async (opts: {
+      q: string;
+      category: string;
+      status: string;
+      pageNum: number;
+      append: boolean;
+    }) => {
+      setLoadingList(true);
+      try {
+        const params = new URLSearchParams({
+          page: String(opts.pageNum),
+          limit: String(PAGE_SIZE),
+        });
+        if (opts.q.trim()) params.set("q", opts.q.trim());
+        if (opts.category !== "ALL") params.set("category", opts.category);
+        if (opts.status !== "ALL") params.set("stockStatus", opts.status);
+
+        const res = await fetch(`/api/pos/products?${params.toString()}`);
+        if (!res.ok) return;
+        const data = await res.json();
+        setProducts((prev) =>
+          opts.append ? [...prev, ...data.products] : data.products
+        );
+        setTotalCount(data.pagination.totalCount);
+        setHasMore(data.pagination.hasMore);
+        setPage(opts.pageNum);
+        if (Array.isArray(data.categoryCounts)) {
+          setCategoryCounts(data.categoryCounts);
+        }
+        if (data.stockSummary) {
+          setStockSummary(data.stockSummary);
+        }
+      } finally {
+        setLoadingList(false);
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    if (isInitialMountRef.current) {
+      isInitialMountRef.current = false;
+      return;
+    }
+    const timer = setTimeout(() => {
+      fetchProductsPage({
+        q: search,
+        category: categoryFilter,
+        status: stockStatus,
+        pageNum: 1,
+        append: false,
+      });
+    }, 180);
+    return () => clearTimeout(timer);
+  }, [search, categoryFilter, stockStatus, fetchProductsPage]);
+
+  async function refreshCurrentView() {
+    await fetchProductsPage({
+      q: search,
+      category: categoryFilter,
+      status: stockStatus,
+      pageNum: 1,
+      append: false,
+    });
+  }
+
+  // Live Flutter Mobile Scanner events for Stock Management & New Items (zero page reload)
+  useScannerScreen("STOCK", (ev) => {
+    if (
+      (ev.action === "STOCK_ADDED" || ev.action === "STOCK_REDUCED") &&
+      ev.payload.product
+    ) {
+      const updated = ev.payload.product;
+      playScanBeep("success");
+      setProducts((prev) => {
+        const exists = prev.some((p) => p.id === updated.id);
+        return exists
+          ? prev.map((p) => (p.id === updated.id ? updated : p))
+          : [updated, ...prev];
+      });
+      if (stockProduct && stockProduct.id === updated.id) {
+        setStockProduct(updated);
+        if (ev.payload.movement) {
+          setMovements((prev) => [ev.payload.movement!, ...prev]);
+        }
+      }
+      setHighlightedProductId(updated.id);
+      setTimeout(() => {
+        setHighlightedProductId((cur) => (cur === updated.id ? null : cur));
+      }, 2600);
+      setScanToast(
+        ev.payload.message ||
+          `${updated.name} stock updated → ${updated.stockQty} ${updated.unit}`
+      );
+      setTimeout(() => setScanToast(null), 4000);
+      refreshCurrentView();
+      return;
+    }
+
+    if (ev.action === "STOCK_FOUND" && ev.payload.product) {
+      const found = ev.payload.product;
+      playScanBeep("success");
+      setProducts((prev) =>
+        prev.some((p) => p.id === found.id) ? prev : [found, ...prev]
+      );
+      setHighlightedProductId(found.id);
+      setTimeout(() => {
+        setHighlightedProductId((cur) => (cur === found.id ? null : cur));
+      }, 2600);
+      openStockModal(found);
+      return;
+    }
+
+    if (ev.action === "STOCK_NEW_ITEM") {
+      playScanBeep("warn");
+      const sug = ev.payload.suggestion;
+      const newBarcode = ev.barcode;
+      setEditingProduct(null);
+      setFormError(null);
+      setForm({
+        name: sug?.name || "",
+        category:
+          sug?.category ||
+          (categoryFilter !== "ALL"
+            ? categoryFilter
+            : catMeta.productCategories[0] || "General"),
+        brand: sug?.brand || (isGrocery ? "" : store.name),
+        size: isGrocery ? "" : "L",
+        color: "",
+        fabric: "",
+        packSize: sug?.packSize || (isGrocery ? "100g" : ""),
+        unit: sug?.unit || (isGrocery ? "pack" : "pcs"),
+        allowDecimalQty: false,
+        expiryDate: "",
+        hsnCode: sug?.hsnCode || catMeta.defaultHsn,
+        barcode: newBarcode,
+        sku: `SKU-${newBarcode.slice(-6)}`,
+        costPrice: "",
+        mrp: sug?.mrp ? String(sug.mrp) : "",
+        sellingPrice: sug?.mrp ? String(sug.mrp) : "",
+        gstRate: String(sug?.gstRate ?? catMeta.defaultGstRate),
+        stockQty: String(ev.payload.initialStockQty || 20),
+        lowStockAt: "5",
+      });
+      setLookupBanner(
+        sug?.name
+          ? `Phone scanned "${newBarcode}" — auto-filled "${sug.name}". Confirm price & Save!`
+          : `Phone scanned new barcode "${newBarcode}". Enter name & price to add to stock.`
+      );
+      setModalOpen(true);
+    }
+  });
+
+  function openCreateModal() {
+    const newBarcode = generateBarcodeValue("890");
+    setEditingProduct(null);
+    setFormError(null);
+    setLookupBanner(null);
+    setForm({
+      name: "",
+      category:
+        categoryFilter !== "ALL"
+          ? categoryFilter
+          : catMeta.productCategories[0] || "General",
+      brand: isGrocery ? "" : store.name,
+      size: isGrocery ? "" : "L",
+      color: "",
+      fabric: "",
+      packSize: isGrocery ? "100g" : "",
+      unit: isGrocery ? "pack" : "pcs",
+      allowDecimalQty: false,
+      expiryDate: "",
+      hsnCode: catMeta.defaultHsn,
+      barcode: isGrocery ? "" : newBarcode,
+      sku: `SKU-${newBarcode.slice(-6)}`,
+      costPrice: "",
+      mrp: "",
+      sellingPrice: "",
+      gstRate: String(catMeta.defaultGstRate),
+      stockQty: "20",
+      lowStockAt: "5",
+    });
+    setModalOpen(true);
+  }
+
+  function openEditModal(p: ProductDTO) {
+    setEditingProduct(p);
+    setFormError(null);
+    setLookupBanner(null);
+    setForm({
+      name: p.name,
+      category: p.category,
+      brand: p.brand || "",
+      size: p.size || "",
+      color: p.color || "",
+      fabric: p.fabric || "",
+      packSize: p.packSize || "",
+      unit: p.unit || "pcs",
+      allowDecimalQty: p.allowDecimalQty,
+      expiryDate: p.expiryDate ? p.expiryDate.slice(0, 10) : "",
+      hsnCode: p.hsnCode || "",
+      barcode: p.barcode,
+      sku: p.sku,
+      costPrice: String(p.costPrice),
+      mrp: String(p.mrp),
+      sellingPrice: String(p.sellingPrice),
+      gstRate: String(p.gstRate),
+      stockQty: String(p.stockQty),
+      lowStockAt: String(p.lowStockAt),
+    });
+    setModalOpen(true);
+  }
+
+  function openCloneSizeModal(p: ProductDTO) {
+    const newBarcode = generateBarcodeValue("890");
+    setEditingProduct(null);
+    setFormError(null);
+    setLookupBanner(
+      `Cloned "${p.name}". Select the next size or color and save to generate a new barcode.`
+    );
+    setForm({
+      name: p.name,
+      category: p.category,
+      brand: p.brand || "",
+      size: p.size || "",
+      color: p.color || "",
+      fabric: p.fabric || "",
+      packSize: p.packSize || "",
+      unit: p.unit || "pcs",
+      allowDecimalQty: p.allowDecimalQty,
+      expiryDate: p.expiryDate ? p.expiryDate.slice(0, 10) : "",
+      hsnCode: p.hsnCode || "",
+      barcode: newBarcode,
+      sku: `SKU-${newBarcode.slice(-6)}`,
+      costPrice: String(p.costPrice),
+      mrp: String(p.mrp),
+      sellingPrice: String(p.sellingPrice),
+      gstRate: String(p.gstRate),
+      stockQty: String(p.stockQty),
+      lowStockAt: String(p.lowStockAt),
+    });
+    setModalOpen(true);
+  }
+
+  async function openStockModal(p: ProductDTO) {
+    setStockProduct(p);
+    setStockAction("INWARD");
+    setStockDeltaQty("10");
+    setStockReason("New supplier stock");
+    setLoadingMovements(true);
+    try {
+      const res = await fetch(`/api/pos/products/${p.id}/stock`);
+      if (res.ok) {
+        const data = await res.json();
+        setMovements(data.movements);
+      }
+    } finally {
+      setLoadingMovements(false);
+    }
+  }
+
+  async function handleSubmitStockAdjust(e: React.FormEvent) {
+    e.preventDefault();
+    if (!stockProduct) return;
+    const rawQty = Math.abs(Number(stockDeltaQty) || 0);
+    if (rawQty <= 0) return;
+
+    const qtyDelta = stockAction === "INWARD" ? rawQty : -rawQty;
+    setSavingStock(true);
+    try {
+      const res = await fetch(`/api/pos/products/${stockProduct.id}/stock`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          type: stockAction === "INWARD" ? "INWARD" : "ADJUSTMENT",
+          qtyDelta,
+          reference: stockReason,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data.product) {
+        setStockProduct(data.product);
+        setProducts((prev) =>
+          prev.map((item) =>
+            item.id === data.product.id ? data.product : item
+          )
+        );
+        if (data.movement) {
+          setMovements((prev) => [data.movement, ...prev]);
+        }
+        await refreshCurrentView();
+      }
+    } finally {
+      setSavingStock(false);
+    }
+  }
+
+  async function lookupBarcodeIntoForm(code: string) {
+    const clean = code.trim();
+    if (!clean) return;
+    setFormError(null);
+    setLookupBanner("Looking up barcode...");
+    try {
+      const res = await fetch(
+        `/api/pos/barcode-lookup?code=${encodeURIComponent(clean)}`
+      );
+      const data = await res.json();
+      if (data.inStore && data.product) {
+        openEditModal(data.product);
+        setLookupBanner(
+          `Already in your store (${data.product.name}). Opened for editing.`
+        );
+        return;
+      }
+      const sug = data?.suggestion;
+      if (sug) {
+        setForm((f) => ({
+          ...f,
+          barcode: clean,
+          sku: `SKU-${clean.slice(-6)}`,
+          name: sug.name || f.name,
+          brand: sug.brand || f.brand,
+          category: sug.category || f.category,
+          packSize: sug.packSize || f.packSize,
+          unit: sug.unit || f.unit,
+          hsnCode: sug.hsnCode || f.hsnCode,
+          gstRate: String(sug.gstRate ?? f.gstRate),
+          mrp: sug.mrp ? String(sug.mrp) : f.mrp,
+          sellingPrice: sug.mrp ? String(sug.mrp) : f.sellingPrice,
+        }));
+        setLookupBanner(
+          data.source === "OPENFOODFACTS"
+            ? `Auto-filled "${sug.name}" from OpenFoodFacts Live API!`
+            : data.source === "OPENBEAUTYFACTS"
+            ? `Auto-filled "${sug.name}" from OpenBeautyFacts Live API!`
+            : `Auto-filled "${sug.name}" from Master Catalog!`
+        );
+      } else {
+        setForm((f) => ({
+          ...f,
+          barcode: clean,
+          sku: `SKU-${clean.slice(-6)}`,
+        }));
+        setLookupBanner(
+          `Barcode ${clean} scanned. Enter product name and price to save.`
+        );
+      }
+    } catch {
+      setLookupBanner("Lookup failed; enter details manually.");
+    }
+  }
+
+  async function handleSave(e: React.FormEvent) {
+    e.preventDefault();
+    setFormError(null);
+    setSaving(true);
+    try {
+      const payload = {
+        ...form,
+        expiryDate: form.expiryDate || null,
+        costPrice: Number(form.costPrice) || 0,
+        mrp: Number(form.mrp) || Number(form.sellingPrice) || 0,
+        sellingPrice: Number(form.sellingPrice) || 0,
+        gstRate: Number(form.gstRate) || 0,
+        stockQty: Number(form.stockQty) || 0,
+        lowStockAt: Number(form.lowStockAt) || 5,
+      };
+
+      const url = editingProduct
+        ? `/api/pos/products/${editingProduct.id}`
+        : "/api/pos/products";
+      const method = editingProduct ? "PATCH" : "POST";
+
+      const res = await fetch(url, {
+        method,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setFormError(data.error || "Failed to save item.");
+        return;
+      }
+
+      await refreshCurrentView();
+      setModalOpen(false);
+    } catch {
+      setFormError("Network error while saving item.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleQuickStock(p: ProductDTO, delta: number) {
+    // Optimistic update without page refresh + server stock movement log
+    const nextQty = Math.max(0, Number((p.stockQty + delta).toFixed(3)));
+    setProducts((prev) =>
+      prev.map((item) =>
+        item.id === p.id ? { ...item, stockQty: nextQty } : item
+      )
+    );
+    const res = await fetch(`/api/pos/products/${p.id}/stock`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        type: delta > 0 ? "INWARD" : "ADJUSTMENT",
+        qtyDelta: delta,
+        reference: "Quick counter adjust",
+      }),
+    });
+    if (res.ok) {
+      await refreshCurrentView();
+    }
+  }
+
+  async function handleDelete(p: ProductDTO) {
+    if (!confirm(`Remove "${p.name}" from active catalog?`)) return;
+    const res = await fetch(`/api/pos/products/${p.id}`, { method: "DELETE" });
+    if (res.ok) {
+      await refreshCurrentView();
+    }
+  }
+
+  return (
+    <div className="flex h-full flex-col overflow-hidden">
+      {/* Header & Stock Summary */}
+      <div className="shrink-0 space-y-3 border-b border-slate-200 bg-white px-4 py-3.5 sm:px-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h1 className="text-lg font-bold text-slate-900">
+              {isGrocery
+                ? "Grocery & Stock Management"
+                : "Garments & Stock Management"}
+            </h1>
+            <p className="text-xs text-slate-500">
+              Live category-wise inventory, remaining stock tracking, inward adjustments, and barcode tags
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {scannerSync && (
+              <button
+                type="button"
+                onClick={scannerSync.openPairModal}
+                className={`flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold transition cursor-pointer ${
+                  scannerSync.station?.phoneConnected
+                    ? "border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
+                    : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+                }`}
+              >
+                <Smartphone className="h-4 w-4 text-emerald-600" />
+                {scannerSync.station?.phoneConnected
+                  ? "Phone Scanner Live"
+                  : "Pair Phone Scanner"}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                openCreateModal();
+                setScannerOpen(true);
+              }}
+              className="flex items-center gap-1.5 rounded-xl border border-slate-300 bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800 cursor-pointer"
+            >
+              <Camera className="h-4 w-4 text-emerald-400" />
+              Scan &amp; Auto-Fill
+            </button>
+            <button
+              type="button"
+              onClick={openCreateModal}
+              className="flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-emerald-700 cursor-pointer"
+            >
+              <Plus className="h-4 w-4" />
+              {isGrocery ? "Add Grocery Item" : "Add Garment"}
+            </button>
+          </div>
+        </div>
+
+        {/* Live Stock Summary Strip */}
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
+          <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2">
+            <div className="text-[10px] font-semibold uppercase text-slate-500">
+              Active SKUs
+            </div>
+            <div className="text-base font-extrabold text-slate-900 tabular-nums">
+              {stockSummary.totalSkus}
+            </div>
+          </div>
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 px-3 py-2">
+            <div className="text-[10px] font-semibold uppercase text-emerald-700">
+              Available Units
+            </div>
+            <div className="text-base font-extrabold text-emerald-800 tabular-nums">
+              {stockSummary.totalUnits}
+            </div>
+          </div>
+          <div className="rounded-xl border border-amber-200 bg-amber-50/70 px-3 py-2">
+            <div className="text-[10px] font-semibold uppercase text-amber-800">
+              Low Stock
+            </div>
+            <div className="text-base font-extrabold text-amber-700 tabular-nums">
+              {stockSummary.lowStockCount}
+            </div>
+          </div>
+          <div className="rounded-xl border border-rose-200 bg-rose-50/70 px-3 py-2">
+            <div className="text-[10px] font-semibold uppercase text-rose-700">
+              Out of Stock
+            </div>
+            <div className="text-base font-extrabold text-rose-700 tabular-nums">
+              {stockSummary.outOfStockCount}
+            </div>
+          </div>
+          <div className="col-span-2 sm:col-span-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2">
+            <div className="text-[10px] font-semibold uppercase text-slate-500">
+              Stock Value
+            </div>
+            <div className="text-base font-extrabold text-slate-900 tabular-nums">
+              {formatINR(stockSummary.stockValue)}
+            </div>
+          </div>
+        </div>
+
+        {/* Category Tabs (Load-Balanced Fetching) */}
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+          <button
+            type="button"
+            onClick={() => setCategoryFilter("ALL")}
+            className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+              categoryFilter === "ALL"
+                ? "bg-slate-900 text-white"
+                : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+            }`}
+          >
+            All ({stockSummary.totalSkus})
+          </button>
+          {categoryCounts.map((c) => (
+            <button
+              key={c.category}
+              type="button"
+              onClick={() => setCategoryFilter(c.category)}
+              className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                categoryFilter === c.category
+                  ? "bg-slate-900 text-white"
+                  : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+              }`}
+            >
+              {c.category} ({c.count}) · {c.units} qty
+            </button>
+          ))}
+        </div>
+
+        {/* Search & Stock Status Filters */}
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative flex-1 min-w-[220px]">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder={
+                isGrocery
+                  ? "Search product name, EAN barcode, brand..."
+                  : "Search garment, barcode, SKU, size, color..."
+              }
+              className="w-full rounded-lg border border-slate-300 bg-slate-50 py-2 pl-9 pr-3 text-xs text-slate-900 outline-none focus:border-emerald-600 focus:bg-white"
+            />
+          </div>
+
+          <div className="flex items-center gap-1 text-xs">
+            {(
+              [
+                { key: "ALL", label: "All Stock" },
+                { key: "IN_STOCK", label: "In Stock" },
+                { key: "LOW_STOCK", label: "Low Stock" },
+                { key: "OUT_OF_STOCK", label: "Out of Stock" },
+              ] as const
+            ).map((s) => (
+              <button
+                key={s.key}
+                type="button"
+                onClick={() => setStockStatus(s.key)}
+                className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-2 font-semibold transition cursor-pointer ${
+                  stockStatus === s.key
+                    ? "border-emerald-600 bg-emerald-50 text-emerald-800"
+                    : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+                }`}
+              >
+                {s.key === "LOW_STOCK" && (
+                  <AlertTriangle className="h-3.5 w-3.5 text-amber-500" />
+                )}
+                {s.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Inventory Table */}
+      <div className="flex-1 overflow-auto p-4 sm:p-6">
+        {scanToast && (
+          <div className="mb-3 flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-semibold text-emerald-800 shadow-xs">
+            <Smartphone className="h-4 w-4 shrink-0 text-emerald-600" />
+            <span>{scanToast}</span>
+          </div>
+        )}
+        <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-xs">
+          <table className="w-full text-left text-xs">
+            <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+              <tr>
+                <th className="px-4 py-3">Item &amp; Variant</th>
+                <th className="px-4 py-3">Category</th>
+                <th className="px-4 py-3">Barcode / SKU</th>
+                <th className="px-4 py-3 text-right">MRP</th>
+                <th className="px-4 py-3 text-right">Sale Price</th>
+                <th className="px-4 py-3 text-center">GST</th>
+                <th className="px-4 py-3 text-center">Remaining Stock</th>
+                <th className="px-4 py-3 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {products.map((p) => {
+                const isLow = p.stockQty <= p.lowStockAt;
+                const isOut = p.stockQty <= 0;
+                const isHighlighted = highlightedProductId === p.id;
+                return (
+                  <tr
+                    key={p.id}
+                    className={`transition-colors ${
+                      isHighlighted
+                        ? "bg-emerald-50 ring-1 ring-inset ring-emerald-300"
+                        : "hover:bg-slate-50/80"
+                    }`}
+                  >
+                    <td className="px-4 py-3">
+                      <div className="font-bold text-slate-900">{p.name}</div>
+                      <div className="mt-0.5 flex flex-wrap gap-1 text-[10px] text-slate-500">
+                        {p.packSize && (
+                          <span className="rounded bg-amber-50 px-1.5 py-0.5 font-semibold text-amber-800">
+                            {p.packSize}
+                          </span>
+                        )}
+                        {p.size && (
+                          <span className="rounded bg-indigo-50 px-1.5 py-0.5 font-semibold text-indigo-700">
+                            Size: {p.size}
+                          </span>
+                        )}
+                        {p.color && (
+                          <span className="rounded bg-slate-100 px-1.5 py-0.5">
+                            {p.color}
+                          </span>
+                        )}
+                        {p.brand && <span>· {p.brand}</span>}
+                        {p.expiryDate && (
+                          <span className="text-slate-400">
+                            · Exp: {p.expiryDate.slice(0, 7)}
+                          </span>
+                        )}
+                      </div>
+                    </td>
+                    <td className="px-4 py-3 font-medium text-slate-700">
+                      {p.category}
+                    </td>
+                    <td className="px-4 py-3 font-mono text-[11px] text-slate-600">
+                      <div>{p.barcode}</div>
+                      <div className="text-[10px] text-slate-400">{p.sku}</div>
+                    </td>
+                    <td className="px-4 py-3 text-right text-slate-400 tabular-nums">
+                      {formatINR(p.mrp)}
+                    </td>
+                    <td className="px-4 py-3 text-right font-bold text-slate-900 tabular-nums">
+                      {formatINR(p.sellingPrice)}
+                    </td>
+                    <td className="px-4 py-3 text-center tabular-nums text-slate-600">
+                      {p.gstRate}%
+                    </td>
+                    <td className="px-4 py-3">
+                      <div className="flex items-center justify-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => handleQuickStock(p, -1)}
+                          className="h-6 w-6 rounded border border-slate-200 bg-slate-50 font-bold text-slate-700 hover:bg-slate-200 cursor-pointer"
+                          title="Reduce 1"
+                        >
+                          -
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openStockModal(p)}
+                          className={`min-w-[66px] rounded-full px-2 py-0.5 text-center text-[11px] font-bold tabular-nums cursor-pointer ${
+                            isOut
+                              ? "bg-rose-100 text-rose-700"
+                              : isLow
+                              ? "bg-amber-100 text-amber-800"
+                              : "bg-emerald-50 text-emerald-700"
+                          }`}
+                          title="Open Stock Ledger & Inward Adjustment"
+                        >
+                          {p.stockQty} {p.unit}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleQuickStock(p, 1)}
+                          className="h-6 w-6 rounded border border-slate-200 bg-slate-50 font-bold text-slate-700 hover:bg-slate-200 cursor-pointer"
+                          title="Add 1"
+                        >
+                          +
+                        </button>
+                      </div>
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      <div className="inline-flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => openStockModal(p)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[11px] font-semibold text-slate-700 hover:border-emerald-500 hover:text-emerald-700 cursor-pointer"
+                          title="Stock Inward & Movement Log"
+                        >
+                          <Boxes className="h-3.5 w-3.5" />
+                          Stock
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openCloneSizeModal(p)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[11px] font-semibold text-slate-700 hover:border-indigo-500 hover:text-indigo-700 cursor-pointer"
+                          title="Duplicate with New Size / Variant"
+                        >
+                          <CopyPlus className="h-3.5 w-3.5" />
+                          {!isGrocery && <span>Size</span>}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setTagProduct(p)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 hover:border-emerald-500 hover:text-emerald-700 cursor-pointer"
+                          title="Print Barcode Hang Tag / Label"
+                        >
+                          <Printer className="h-3.5 w-3.5" />
+                          Tag
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openEditModal(p)}
+                          className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900 cursor-pointer"
+                          title="Edit"
+                        >
+                          <Edit3 className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDelete(p)}
+                          className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 cursor-pointer"
+                          title="Delete"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+
+          {!loadingList && products.length === 0 && (
+            <div className="py-12 text-center text-sm text-slate-500">
+              No items match your filter.
+            </div>
+          )}
+        </div>
+
+        {hasMore && (
+          <div className="mt-4 flex justify-center">
+            <button
+              type="button"
+              disabled={loadingList}
+              onClick={() =>
+                fetchProductsPage({
+                  q: search,
+                  category: categoryFilter,
+                  status: stockStatus,
+                  pageNum: page + 1,
+                  append: true,
+                })
+              }
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 shadow-xs hover:bg-slate-50 disabled:opacity-60 cursor-pointer"
+            >
+              {loadingList && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              Load More ({products.length} of {totalCount})
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Stock Inward / Adjustment & Movement History Modal */}
+      {stockProduct && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-xs">
+          <div className="flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-200 bg-slate-900 px-5 py-3.5 text-white">
+              <div>
+                <h3 className="text-sm font-bold">{stockProduct.name}</h3>
+                <p className="text-[11px] text-slate-300">
+                  Current Stock:{" "}
+                  <strong className="text-emerald-400">
+                    {stockProduct.stockQty} {stockProduct.unit}
+                  </strong>{" "}
+                  · Low Alert at {stockProduct.lowStockAt}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setStockProduct(null)}
+                className="rounded-lg p-1 text-slate-300 hover:bg-slate-800 hover:text-white cursor-pointer"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <form
+              onSubmit={handleSubmitStockAdjust}
+              className="space-y-3 border-b border-slate-200 bg-slate-50 p-4 text-xs"
+            >
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStockAction("INWARD");
+                    setStockReason("New supplier stock");
+                  }}
+                  className={`flex items-center justify-center gap-1 rounded-lg border py-2 font-bold cursor-pointer ${
+                    stockAction === "INWARD"
+                      ? "border-emerald-600 bg-emerald-600 text-white"
+                      : "border-slate-300 bg-white text-slate-700"
+                  }`}
+                >
+                  <ArrowDownLeft className="h-4 w-4" />
+                  Add Stock (Inward)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStockAction("REDUCE");
+                    setStockReason("Damaged / Audit adjustment");
+                  }}
+                  className={`flex items-center justify-center gap-1 rounded-lg border py-2 font-bold cursor-pointer ${
+                    stockAction === "REDUCE"
+                      ? "border-rose-600 bg-rose-600 text-white"
+                      : "border-slate-300 bg-white text-slate-700"
+                  }`}
+                >
+                  <ArrowUpRight className="h-4 w-4" />
+                  Reduce Stock
+                </button>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2">
+                <input
+                  type="number"
+                  required
+                  min={0.05}
+                  step="0.01"
+                  value={stockDeltaQty}
+                  onChange={(e) => setStockDeltaQty(e.target.value)}
+                  placeholder="Qty"
+                  className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-bold outline-none focus:border-emerald-600"
+                />
+                <input
+                  type="text"
+                  value={stockReason}
+                  onChange={(e) => setStockReason(e.target.value)}
+                  placeholder="Reason / Supplier"
+                  className="col-span-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs outline-none focus:border-emerald-600"
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={savingStock}
+                className="w-full rounded-xl bg-slate-900 py-2 font-semibold text-white hover:bg-emerald-600 disabled:opacity-60 cursor-pointer"
+              >
+                {savingStock
+                  ? "Updating Stock..."
+                  : stockAction === "INWARD"
+                  ? "Add Stock Now"
+                  : "Reduce Stock Now"}
+              </button>
+            </form>
+
+            <div className="flex-1 overflow-y-auto p-4">
+              <div className="mb-2 flex items-center gap-1.5 text-xs font-bold text-slate-700">
+                <History className="h-4 w-4 text-slate-400" />
+                Recent Stock Movements
+              </div>
+              {loadingMovements ? (
+                <div className="py-6 text-center text-xs text-slate-400">
+                  Loading stock history...
+                </div>
+              ) : movements.length === 0 ? (
+                <div className="py-6 text-center text-xs text-slate-400">
+                  No stock movement records yet.
+                </div>
+              ) : (
+                <div className="divide-y divide-slate-100 text-xs">
+                  {movements.map((m) => (
+                    <div
+                      key={m.id}
+                      className="flex items-center justify-between py-2"
+                    >
+                      <div>
+                        <div className="font-semibold text-slate-900">
+                          {m.type} · {m.reference || "Update"}
+                        </div>
+                        <div className="text-[10px] text-slate-500">
+                          {formatDateTime(m.createdAt)}
+                          {m.note ? ` · ${m.note}` : ""}
+                        </div>
+                      </div>
+                      <div className="text-right">
+                        <div
+                          className={`font-bold tabular-nums ${
+                            m.qtyDelta >= 0
+                              ? "text-emerald-700"
+                              : "text-rose-600"
+                          }`}
+                        >
+                          {m.qtyDelta >= 0 ? "+" : ""}
+                          {m.qtyDelta}
+                        </div>
+                        <div className="text-[10px] text-slate-400 tabular-nums">
+                          Bal: {m.balanceAfter}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Add / Edit Item Modal */}
+      {modalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-xs">
+          <div className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-slate-200 bg-white shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-200 bg-slate-900 px-5 py-3.5 text-white">
+              <h2 className="text-sm font-bold">
+                {editingProduct
+                  ? "Edit Item"
+                  : isGrocery
+                  ? "Add Grocery / Packaged Product"
+                  : "Add Garment / Variant"}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setModalOpen(false)}
+                className="rounded-lg p-1 text-slate-300 hover:bg-slate-800 hover:text-white cursor-pointer"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSave} className="space-y-4 p-5 text-xs">
+              {lookupBanner && (
+                <div className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 font-semibold text-emerald-800">
+                  <Sparkles className="h-4 w-4 text-emerald-600 shrink-0" />
+                  {lookupBanner}
+                </div>
+              )}
+
+              {formError && (
+                <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-rose-700">
+                  {formError}
+                </div>
+              )}
+
+              {!editingProduct && (
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                  <label className="mb-1 block font-bold text-slate-700">
+                    Scan or Enter Barcode (EAN-13 / Code128)
+                  </label>
+                  <div className="flex gap-1.5">
+                    <input
+                      value={form.barcode}
+                      onChange={(e) =>
+                        setForm((f) => ({ ...f, barcode: e.target.value }))
+                      }
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" && form.barcode.trim()) {
+                          e.preventDefault();
+                          lookupBarcodeIntoForm(form.barcode);
+                        }
+                      }}
+                      placeholder="Scan barcode or leave blank to auto-generate"
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-sm outline-none focus:border-emerald-600"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => lookupBarcodeIntoForm(form.barcode)}
+                      className="shrink-0 rounded-lg bg-indigo-600 px-3 py-2 font-semibold text-white hover:bg-indigo-700 cursor-pointer"
+                    >
+                      Lookup
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setScannerOpen(true)}
+                      className="shrink-0 rounded-lg bg-slate-900 px-2.5 py-2 text-white hover:bg-slate-800 cursor-pointer"
+                      title="Open Camera Scanner"
+                    >
+                      <Camera className="h-4 w-4 text-emerald-400" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setForm((f) => ({
+                          ...f,
+                          barcode: generateBarcodeValue("890"),
+                        }))
+                      }
+                      className="shrink-0 rounded-lg border border-slate-300 bg-white px-2.5 hover:bg-slate-100 cursor-pointer"
+                      title="Generate Store Barcode"
+                    >
+                      <RefreshCw className="h-4 w-4 text-slate-600" />
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="sm:col-span-2">
+                  <label className="mb-1 block font-semibold text-slate-700">
+                    Product Name *
+                  </label>
+                  <input
+                    required
+                    value={form.name}
+                    onChange={(e) =>
+                      setForm((f) => ({ ...f, name: e.target.value }))
+                    }
+                    placeholder={
+                      isGrocery
+                        ? "e.g. Colgate Strong Teeth Toothpaste"
+                        : "e.g. Slim Fit Indigo Denim Jeans"
+                    }
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-emerald-600"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1 block font-semibold text-slate-700">
+                    Category
+                  </label>
+                  <select
+                    value={form.category}
+                    onChange={(e) =>
+                      setForm((f) => ({ ...f, category: e.target.value }))
+                    }
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-emerald-600"
+                  >
+                    {catMeta.productCategories.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="mb-1 block font-semibold text-slate-700">
+                    Brand
+                  </label>
+                  <input
+                    value={form.brand}
+                    onChange={(e) =>
+                      setForm((f) => ({ ...f, brand: e.target.value }))
+                    }
+                    placeholder={isGrocery ? "Colgate / Amul" : "Urban Thread"}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-emerald-600"
+                  />
+                </div>
+
+                {isGrocery ? (
+                  <>
+                    <div>
+                      <label className="mb-1 block font-semibold text-slate-700">
+                        Pack Size / Weight
+                      </label>
+                      <input
+                        value={form.packSize}
+                        onChange={(e) =>
+                          setForm((f) => ({ ...f, packSize: e.target.value }))
+                        }
+                        placeholder="200g / 1kg / 500ml"
+                        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-emerald-600"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block font-semibold text-slate-700">
+                        Billing Unit
+                      </label>
+                      <select
+                        value={form.unit}
+                        onChange={(e) =>
+                          setForm((f) => ({ ...f, unit: e.target.value }))
+                        }
+                        className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none"
+                      >
+                        <option value="pcs">pcs (Piece)</option>
+                        <option value="pack">pack (Packet / Box)</option>
+                        <option value="kg">kg (Kilogram)</option>
+                        <option value="g">g (Gram)</option>
+                        <option value="L">L (Litre)</option>
+                        <option value="ml">ml (Millilitre)</option>
+                      </select>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div>
+                      <label className="mb-1 block font-semibold text-slate-700">
+                        Size
+                      </label>
+                      <div className="flex gap-1.5">
+                        <input
+                          value={form.size}
+                          onChange={(e) =>
+                            setForm((f) => ({ ...f, size: e.target.value }))
+                          }
+                          placeholder="L / 32 / Free Size"
+                          className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-emerald-600"
+                        />
+                        <select
+                          value=""
+                          onChange={(e) => {
+                            if (e.target.value)
+                              setForm((f) => ({ ...f, size: e.target.value }));
+                          }}
+                          className="rounded-lg border border-slate-300 bg-slate-50 px-2 text-xs outline-none"
+                        >
+                          <option value="">Preset</option>
+                          {catMeta.sizePresets.map((s) => (
+                            <option key={s} value={s}>
+                              {s}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                    <div>
+                      <label className="mb-1 block font-semibold text-slate-700">
+                        Color
+                      </label>
+                      <input
+                        value={form.color}
+                        onChange={(e) =>
+                          setForm((f) => ({ ...f, color: e.target.value }))
+                        }
+                        placeholder="Navy Blue"
+                        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-emerald-600"
+                      />
+                    </div>
+                  </>
+                )}
+
+                <div>
+                  <label className="mb-1 block font-semibold text-slate-700">
+                    Selling Price (₹) *
+                  </label>
+                  <input
+                    type="number"
+                    required
+                    min={0.5}
+                    step="0.01"
+                    value={form.sellingPrice}
+                    onChange={(e) =>
+                      setForm((f) => ({ ...f, sellingPrice: e.target.value }))
+                    }
+                    placeholder="1199"
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-bold outline-none focus:border-emerald-600"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1 block font-semibold text-slate-700">
+                    MRP (₹)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    value={form.mrp}
+                    onChange={(e) =>
+                      setForm((f) => ({ ...f, mrp: e.target.value }))
+                    }
+                    placeholder="1499"
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-emerald-600"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1 block font-semibold text-slate-700">
+                    Purchase / Cost Price (₹)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    value={form.costPrice}
+                    onChange={(e) =>
+                      setForm((f) => ({ ...f, costPrice: e.target.value }))
+                    }
+                    placeholder="650"
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-emerald-600"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1 block font-semibold text-slate-700">
+                    GST Rate (%)
+                  </label>
+                  <select
+                    value={form.gstRate}
+                    onChange={(e) =>
+                      setForm((f) => ({ ...f, gstRate: e.target.value }))
+                    }
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none"
+                  >
+                    <option value="0">0% (Exempt)</option>
+                    <option value="5">5% (Essential / Apparel)</option>
+                    <option value="12">12% (Packaged / Apparel)</option>
+                    <option value="18">18% (Personal Care / Accessories)</option>
+                    <option value="28">28% (Beverages)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="mb-1 block font-semibold text-slate-700">
+                    Current Stock Qty
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    value={form.stockQty}
+                    onChange={(e) =>
+                      setForm((f) => ({ ...f, stockQty: e.target.value }))
+                    }
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-emerald-600"
+                  />
+                </div>
+
+                {isGrocery ? (
+                  <div>
+                    <label className="mb-1 block font-semibold text-slate-700">
+                      Expiry Date (Optional)
+                    </label>
+                    <input
+                      type="date"
+                      value={form.expiryDate}
+                      onChange={(e) =>
+                        setForm((f) => ({ ...f, expiryDate: e.target.value }))
+                      }
+                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-emerald-600"
+                    />
+                  </div>
+                ) : (
+                  <div>
+                    <label className="mb-1 block font-semibold text-slate-700">
+                      Low Stock Alert At
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={form.lowStockAt}
+                      onChange={(e) =>
+                        setForm((f) => ({ ...f, lowStockAt: e.target.value }))
+                      }
+                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-emerald-600"
+                    />
+                  </div>
+                )}
+              </div>
+
+              {isGrocery && (
+                <label className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 cursor-pointer font-medium text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={form.allowDecimalQty}
+                    onChange={(e) =>
+                      setForm((f) => ({
+                        ...f,
+                        allowDecimalQty: e.target.checked,
+                      }))
+                    }
+                    className="h-4 w-4 rounded accent-emerald-600"
+                  />
+                  Allow Loose / Decimal Weight Qty on Bill (e.g., 0.25 kg, 0.5 kg)
+                </label>
+              )}
+
+              <div className="flex justify-end gap-2 border-t border-slate-200 pt-3">
+                <button
+                  type="button"
+                  onClick={() => setModalOpen(false)}
+                  className="rounded-xl border border-slate-300 px-4 py-2 font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="rounded-xl bg-emerald-600 px-5 py-2 font-semibold text-white hover:bg-emerald-700 disabled:opacity-60 cursor-pointer"
+                >
+                  {saving ? "Saving..." : "Save Item"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Camera Scanner for Inventory Add */}
+      <MobileScannerModal
+        open={scannerOpen}
+        onClose={() => setScannerOpen(false)}
+        continuousDefault={false}
+        onScan={(code) => {
+          lookupBarcodeIntoForm(code);
+        }}
+      />
+
+      {/* Barcode Tag Printer */}
+      <BarcodeTagModal
+        product={tagProduct}
+        store={store}
+        onClose={() => setTagProduct(null)}
+      />
+    </div>
+  );
+}

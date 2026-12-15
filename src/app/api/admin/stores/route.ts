@@ -1,0 +1,186 @@
+import { NextResponse } from "next/server";
+import bcrypt from "bcryptjs";
+import { StoreCategory, UserRole } from "@prisma/client";
+import { getSession } from "@/lib/auth";
+import { prisma } from "@/lib/prisma";
+import { serializeStore } from "@/lib/serializers";
+import { slugify } from "@/lib/format";
+
+export async function GET() {
+  const session = await getSession();
+  if (!session || session.role !== "SUPER_ADMIN") {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+
+  const [stores, invoiceAgg] = await Promise.all([
+    prisma.store.findMany({
+      orderBy: { createdAt: "desc" },
+      include: {
+        plan: true,
+        _count: {
+          select: {
+            products: true,
+            invoices: true,
+            users: true,
+          },
+        },
+      },
+    }),
+    prisma.invoice.aggregate({
+      where: { status: "PAID" },
+      _sum: { grandTotal: true },
+      _count: { id: true },
+    }),
+  ]);
+
+  return NextResponse.json({
+    stores: stores.map(serializeStore),
+    stats: {
+      totalStores: stores.length,
+      activeStores: stores.filter((s) => s.isActive).length,
+      clothStores: stores.filter((s) => s.category === "CLOTH_RETAIL").length,
+      totalBills: invoiceAgg._count.id,
+      totalRevenue: Number(invoiceAgg._sum.grandTotal ?? 0),
+    },
+  });
+}
+
+export async function POST(request: Request) {
+  const session = await getSession();
+  if (!session || session.role !== "SUPER_ADMIN") {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+
+  try {
+    const body = await request.json();
+    const name = String(body?.name ?? "").trim();
+    const ownerName = String(body?.ownerName ?? "").trim();
+    const phone = String(body?.phone ?? "").trim();
+    const category = (body?.category ?? "CLOTH_RETAIL") as StoreCategory;
+    const ownerEmail = String(body?.ownerEmail ?? "").trim().toLowerCase();
+    const ownerPassword = String(body?.ownerPassword ?? "");
+    const city = String(body?.city ?? "").trim() || null;
+    const state = String(body?.state ?? "").trim() || null;
+    const address = String(body?.address ?? "").trim() || null;
+    const gstin = String(body?.gstin ?? "").trim().toUpperCase() || null;
+    const upiId = String(body?.upiId ?? "").trim() || null;
+    const invoicePrefix =
+      String(body?.invoicePrefix ?? "INV")
+        .trim()
+        .toUpperCase()
+        .replace(/[^A-Z0-9]/g, "")
+        .slice(0, 6) || "INV";
+    const gstEnabled = body?.gstEnabled !== false;
+    const taxInclusive = body?.taxInclusive !== false;
+
+    if (!name || !ownerName || !phone || !ownerEmail || ownerPassword.length < 6) {
+      return NextResponse.json(
+        {
+          error:
+            "Store name, owner name, phone, login email, and password (min 6 chars) are required.",
+        },
+        { status: 400 }
+      );
+    }
+
+    if (!Object.values(StoreCategory).includes(category)) {
+      return NextResponse.json({ error: "Invalid category." }, { status: 400 });
+    }
+
+    const existingUser = await prisma.user.findUnique({
+      where: { email: ownerEmail },
+    });
+    if (existingUser) {
+      return NextResponse.json(
+        { error: "A login account with this email already exists." },
+        { status: 409 }
+      );
+    }
+
+    const baseSlug = slugify(name) || "store";
+    const existingSlug = await prisma.store.findUnique({
+      where: { slug: baseSlug },
+    });
+    const slug = existingSlug
+      ? `${baseSlug}-${Math.floor(100 + Math.random() * 900)}`
+      : baseSlug;
+
+    const passwordHash = await bcrypt.hash(ownerPassword, 10);
+    const planIdInput =
+      typeof body?.planId === "string" && body.planId.trim()
+        ? body.planId.trim()
+        : null;
+
+    const selectedPlan = planIdInput
+      ? await prisma.subscriptionPlan.findUnique({ where: { id: planIdInput } })
+      : await prisma.subscriptionPlan.findFirst({
+          where: { isActive: true },
+          orderBy: { price: "asc" },
+        });
+
+    const planExpiresAt = selectedPlan
+      ? new Date(Date.now() + selectedPlan.durationDays * 24 * 60 * 60 * 1000)
+      : null;
+
+    const created = await prisma.$transaction(async (tx) => {
+      const store = await tx.store.create({
+        data: {
+          name,
+          slug,
+          category,
+          ownerName,
+          phone,
+          email: ownerEmail,
+          address,
+          city,
+          state,
+          gstin,
+          upiId,
+          upiName: name,
+          invoicePrefix,
+          gstEnabled,
+          taxInclusive,
+          planId: selectedPlan?.id ?? null,
+          subscriptionStatus:
+            selectedPlan && Number(selectedPlan.price) === 0 ? "TRIAL" : "ACTIVE",
+          planExpiresAt,
+          isActive: true,
+        },
+        include: {
+          plan: true,
+          _count: {
+            select: { products: true, invoices: true, users: true },
+          },
+        },
+      });
+
+      await tx.storeMessagingConfig.create({
+        data: { storeId: store.id },
+      });
+
+      await tx.user.create({
+        data: {
+          name: ownerName,
+          email: ownerEmail,
+          passwordHash,
+          role: UserRole.STORE_OWNER,
+          storeId: store.id,
+          isActive: true,
+        },
+      });
+
+      return store;
+    });
+
+    return NextResponse.json(
+      { store: serializeStore(created) },
+      { status: 201 }
+    );
+  } catch (error) {
+    console.error("Create store error:", error);
+    return NextResponse.json(
+      { error: "Failed to create store." },
+      { status: 500 }
+    );
+  }
+}

@@ -1,0 +1,232 @@
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import {
+  Eye,
+  EyeOff,
+  Lock,
+  Mail,
+  ShieldCheck,
+  ShoppingBag,
+  Sparkles,
+} from "lucide-react";
+
+export default function LoginPage() {
+  const router = useRouter();
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [showPass, setShowPass] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setLoading(true);
+    try {
+      const res = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, password }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "Login failed.");
+        return;
+      }
+      router.push(data.redirectTo || "/pos");
+      router.refresh();
+    } catch {
+      setError("Network error. Please try again.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  function fillDemo(type: "admin" | "cloth" | "grocery") {
+    if (type === "admin") {
+      setEmail("admin@vastrabill.in");
+      setPassword("Admin@123");
+    } else if (type === "cloth") {
+      setEmail("store@urbanthread.in");
+      setPassword("Store@123");
+    } else {
+      setEmail("grocery@freshmart.in");
+      setPassword("Store@123");
+    }
+    setError(null);
+  }
+
+  return (
+    <div className="min-h-screen bg-slate-950 flex flex-col lg:flex-row">
+      {/* Left Brand Showcase */}
+      <div className="relative flex flex-col justify-between bg-gradient-to-br from-slate-900 via-slate-900 to-emerald-950 px-8 py-10 text-white lg:w-5/12 lg:px-12 lg:py-14">
+        <div className="flex items-center gap-3">
+          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-500 text-slate-950 shadow-lg shadow-emerald-500/25">
+            <ShoppingBag className="h-6 w-6" />
+          </div>
+          <div>
+            <div className="text-xl font-bold tracking-tight">VastraBill POS</div>
+            <div className="text-xs text-emerald-300 font-medium">
+              Multi-Category Retail Billing Software
+            </div>
+          </div>
+        </div>
+
+        <div className="my-10 space-y-6">
+          <div className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs font-medium text-emerald-300">
+            <Sparkles className="h-3.5 w-3.5" />
+            Built for Clothing Retail · PWA Ready
+          </div>
+          <h1 className="text-3xl font-bold leading-tight tracking-tight sm:text-4xl">
+            Fast, keyboard-first billing &amp; barcode POS.
+          </h1>
+          <p className="max-w-md text-sm leading-relaxed text-slate-300">
+            Launch dedicated billing counters for Clothing Retail, Grocery, or
+            General stores from one Super Admin console. Scan tags with mobile
+            camera or USB scanners and print GST + UPI QR bills in seconds.
+          </p>
+
+          <div className="grid grid-cols-2 gap-3 pt-2 max-w-md text-xs">
+            <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-3">
+              <div className="font-semibold text-white">80mm &amp; A4 Bills</div>
+              <div className="mt-0.5 text-slate-400">
+                Thermal + GST invoice with dynamic UPI QR
+              </div>
+            </div>
+            <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-3">
+              <div className="font-semibold text-white">Hang-Tag Barcodes</div>
+              <div className="mt-0.5 text-slate-400">
+                Generate, print &amp; scan on mobile camera
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div className="text-xs text-slate-500">
+          JWT Secured · Prisma + MySQL · Installable Desktop &amp; Mobile PWA
+        </div>
+      </div>
+
+      {/* Right Simple Login Card */}
+      <div className="flex flex-1 items-center justify-center bg-slate-50 px-6 py-12">
+        <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-7 shadow-xl shadow-slate-200/60 sm:p-9">
+          <div className="mb-6">
+            <div className="inline-flex items-center gap-1.5 rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">
+              <ShieldCheck className="h-4 w-4 text-emerald-600" />
+              Admin &amp; Store Sign In
+            </div>
+            <h2 className="mt-3 text-2xl font-bold tracking-tight text-slate-900">
+              Welcome back
+            </h2>
+            <p className="mt-1 text-sm text-slate-500">
+              Sign in with Super Admin or Store credentials to open billing.
+            </p>
+          </div>
+
+          {error && (
+            <div className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-sm text-rose-700">
+              {error}
+            </div>
+          )}
+
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div>
+              <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-600">
+                Email Address
+              </label>
+              <div className="relative">
+                <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="email"
+                  required
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="admin@vastrabill.in"
+                  className="w-full rounded-xl border border-slate-300 bg-white py-2.5 pl-10 pr-4 text-sm text-slate-900 outline-none transition focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-600">
+                Password
+              </label>
+              <div className="relative">
+                <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <input
+                  type={showPass ? "text" : "password"}
+                  required
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Enter your password"
+                  className="w-full rounded-xl border border-slate-300 bg-white py-2.5 pl-10 pr-10 text-sm text-slate-900 outline-none transition focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPass((v) => !v)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                  aria-label="Toggle password visibility"
+                >
+                  {showPass ? (
+                    <EyeOff className="h-4 w-4" />
+                  ) : (
+                    <Eye className="h-4 w-4" />
+                  )}
+                </button>
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={loading}
+              className="w-full rounded-xl bg-emerald-600 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-700 disabled:opacity-60 cursor-pointer"
+            >
+              {loading ? "Signing in..." : "Sign In to Software"}
+            </button>
+          </form>
+
+          {/* Quick Demo Credentials */}
+          <div className="mt-6 border-t border-slate-200 pt-4">
+            <div className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              Quick Demo Access
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              <button
+                type="button"
+                onClick={() => fillDemo("admin")}
+                className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2 text-left text-xs transition hover:border-indigo-300 hover:bg-indigo-50 cursor-pointer"
+              >
+                <div className="font-semibold text-slate-800">Super Admin</div>
+                <div className="truncate text-[10px] text-slate-500">
+                  Platform Hub
+                </div>
+              </button>
+              <button
+                type="button"
+                onClick={() => fillDemo("cloth")}
+                className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2 text-left text-xs transition hover:border-emerald-300 hover:bg-emerald-50 cursor-pointer"
+              >
+                <div className="font-semibold text-slate-800">Cloth POS</div>
+                <div className="truncate text-[10px] text-slate-500">
+                  Urban Thread
+                </div>
+              </button>
+              <button
+                type="button"
+                onClick={() => fillDemo("grocery")}
+                className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2 text-left text-xs transition hover:border-amber-300 hover:bg-amber-50 cursor-pointer"
+              >
+                <div className="font-semibold text-slate-800">Grocery POS</div>
+                <div className="truncate text-[10px] text-slate-500">
+                  FreshMart
+                </div>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

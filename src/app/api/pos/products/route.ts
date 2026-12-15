@@ -1,0 +1,276 @@
+import { NextResponse } from "next/server";
+import type { Prisma } from "@prisma/client";
+import { getEffectiveStoreId, getSession } from "@/lib/auth";
+import { prisma } from "@/lib/prisma";
+import { serializeProduct } from "@/lib/serializers";
+import { generateBarcodeValue } from "@/lib/format";
+
+export async function GET(request: Request) {
+  const session = await getSession();
+  const storeId = await getEffectiveStoreId(session);
+  if (!session || !storeId) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const { searchParams } = new URL(request.url);
+  const q = searchParams.get("q")?.trim() ?? "";
+  const category = searchParams.get("category")?.trim() ?? "";
+  const size = searchParams.get("size")?.trim() ?? "";
+  const stockStatus = searchParams.get("stockStatus")?.trim() ?? "ALL";
+  const includeInactive = searchParams.get("includeInactive") === "true";
+  const page = Math.max(1, Number(searchParams.get("page") ?? 1) || 1);
+  const limit = Math.min(
+    100,
+    Math.max(10, Number(searchParams.get("limit") ?? 30) || 30)
+  );
+
+  const baseWhere: Prisma.ProductWhereInput = {
+    storeId,
+    ...(includeInactive ? {} : { isActive: true }),
+    ...(category && category !== "ALL" ? { category } : {}),
+    ...(size && size !== "ALL" ? { size } : {}),
+    ...(stockStatus === "OUT_OF_STOCK" ? { stockQty: { lte: 0 } } : {}),
+    ...(stockStatus === "IN_STOCK" ? { stockQty: { gt: 0 } } : {}),
+    ...(q
+      ? {
+          OR: [
+            { name: { contains: q } },
+            { barcode: { contains: q } },
+            { sku: { contains: q } },
+            { brand: { contains: q } },
+            { size: { contains: q } },
+            { color: { contains: q } },
+          ],
+        }
+      : {}),
+  };
+
+  // For LOW_STOCK we filter against each product's own lowStockAt threshold cleanly
+  const [rawProducts, totalCount, catGroups, allStockStats] = await Promise.all([
+    stockStatus === "LOW_STOCK"
+      ? prisma.product.findMany({
+          where: baseWhere,
+          orderBy: [{ stockQty: "asc" }, { name: "asc" }],
+        })
+      : prisma.product.findMany({
+          where: baseWhere,
+          orderBy: [{ category: "asc" }, { name: "asc" }],
+          skip: (page - 1) * limit,
+          take: limit,
+        }),
+    prisma.product.count({ where: baseWhere }),
+    prisma.product.groupBy({
+      by: ["category"],
+      where: { storeId, isActive: true },
+      _count: { id: true },
+      _sum: { stockQty: true },
+    }),
+    prisma.product.findMany({
+      where: { storeId, isActive: true },
+      select: {
+        stockQty: true,
+        lowStockAt: true,
+        costPrice: true,
+        sellingPrice: true,
+      },
+    }),
+  ]);
+
+  let products = rawProducts;
+  let effectiveTotal = totalCount;
+
+  if (stockStatus === "LOW_STOCK") {
+    const lowFiltered = rawProducts.filter(
+      (p) => Number(p.stockQty) <= Number(p.lowStockAt)
+    );
+    effectiveTotal = lowFiltered.length;
+    products = lowFiltered.slice((page - 1) * limit, page * limit);
+  }
+
+  let totalUnits = 0;
+  let lowStockCount = 0;
+  let outOfStockCount = 0;
+  let stockValue = 0;
+
+  for (const s of allStockStats) {
+    const qty = Number(s.stockQty);
+    const lowAt = Number(s.lowStockAt);
+    const unitCost = Number(s.costPrice) > 0 ? Number(s.costPrice) : Number(s.sellingPrice);
+    totalUnits += qty;
+    stockValue += qty * unitCost;
+    if (qty <= 0) outOfStockCount += 1;
+    if (qty <= lowAt) lowStockCount += 1;
+  }
+
+  return NextResponse.json({
+    products: products.map(serializeProduct),
+    pagination: {
+      page,
+      limit,
+      totalCount: effectiveTotal,
+      hasMore: page * limit < effectiveTotal,
+    },
+    categoryCounts: catGroups.map((g) => ({
+      category: g.category,
+      count: g._count.id,
+      units: Number(g._sum.stockQty ?? 0),
+    })),
+    stockSummary: {
+      totalSkus: allStockStats.length,
+      totalUnits: Number(totalUnits.toFixed(2)),
+      lowStockCount,
+      outOfStockCount,
+      stockValue: Number(stockValue.toFixed(2)),
+    },
+  });
+}
+
+export async function POST(request: Request) {
+  const session = await getSession();
+  const storeId = await getEffectiveStoreId(session);
+  if (!session || !storeId) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  try {
+    const body = await request.json();
+    const name = String(body?.name ?? "").trim();
+    if (!name) {
+      return NextResponse.json(
+        { error: "Product name is required." },
+        { status: 400 }
+      );
+    }
+
+    const category = String(body?.category ?? "General").trim() || "General";
+    const brand = String(body?.brand ?? "").trim() || null;
+    const size = String(body?.size ?? "").trim() || null;
+    const color = String(body?.color ?? "").trim() || null;
+    const fabric = String(body?.fabric ?? "").trim() || null;
+    const unit = String(body?.unit ?? "pcs").trim() || "pcs";
+    const packSize = String(body?.packSize ?? "").trim() || null;
+    const allowDecimalQty = Boolean(body?.allowDecimalQty);
+    const batchNo = String(body?.batchNo ?? "").trim() || null;
+    const expiryDate =
+      typeof body?.expiryDate === "string" && body.expiryDate.trim()
+        ? new Date(body.expiryDate)
+        : null;
+    const hsnCode = String(body?.hsnCode ?? "").trim() || null;
+    const costPrice = Math.max(0, Number(body?.costPrice ?? 0) || 0);
+    const sellingPrice = Math.max(0, Number(body?.sellingPrice ?? 0) || 0);
+    const mrp = Math.max(sellingPrice, Number(body?.mrp ?? sellingPrice) || 0);
+    const gstRate = Math.max(0, Number(body?.gstRate ?? 5) || 0);
+    const stockQty = Math.max(0, Number(Number(body?.stockQty ?? 0).toFixed(3)) || 0);
+    const lowStockAt = Math.max(0, Number(Number(body?.lowStockAt ?? 5).toFixed(3)) || 5);
+
+    if (sellingPrice <= 0) {
+      return NextResponse.json(
+        { error: "Selling price must be greater than 0." },
+        { status: 400 }
+      );
+    }
+
+    const barcode =
+      String(body?.barcode ?? "").trim() || generateBarcodeValue("890");
+    const sku =
+      String(body?.sku ?? "").trim().toUpperCase() ||
+      `SKU-${barcode.slice(-6)}`;
+
+    const existing = await prisma.product.findFirst({
+      where: {
+        storeId,
+        OR: [{ barcode }, { sku }],
+      },
+    });
+    if (existing) {
+      return NextResponse.json(
+        { error: "A product with this Barcode or SKU already exists." },
+        { status: 409 }
+      );
+    }
+
+    const created = await prisma.$transaction(async (tx) => {
+      const product = await tx.product.create({
+        data: {
+          storeId,
+          name,
+          sku,
+          barcode,
+          category,
+          brand,
+          size,
+          color,
+          fabric,
+          unit,
+          packSize,
+          allowDecimalQty,
+          batchNo,
+          expiryDate,
+          hsnCode,
+          costPrice,
+          mrp,
+          sellingPrice,
+          gstRate,
+          stockQty,
+          lowStockAt,
+          isActive: true,
+        },
+      });
+
+      if (stockQty > 0) {
+        await tx.stockMovement.create({
+          data: {
+            storeId,
+            productId: product.id,
+            type: "INWARD",
+            qtyDelta: stockQty,
+            balanceAfter: stockQty,
+            reference: "Opening Stock",
+            note: "Initial stock entry",
+          },
+        });
+      }
+
+      return product;
+    });
+
+    await prisma.masterBarcode
+      .upsert({
+        where: { barcode },
+        update: {
+          name,
+          brand,
+          category,
+          packSize,
+          unit,
+          hsnCode,
+          gstRate,
+          suggestedMrp: mrp,
+        },
+        create: {
+          barcode,
+          name,
+          brand,
+          category,
+          packSize,
+          unit,
+          hsnCode,
+          gstRate,
+          suggestedMrp: mrp,
+          source: "STORE_ADDED",
+        },
+      })
+      .catch(() => {});
+
+    return NextResponse.json(
+      { product: serializeProduct(created) },
+      { status: 201 }
+    );
+  } catch (error) {
+    console.error("Create product error:", error);
+    return NextResponse.json(
+      { error: "Failed to add product." },
+      { status: 500 }
+    );
+  }
+}
