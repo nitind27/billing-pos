@@ -93,6 +93,7 @@ model User {
   updatedAt    DateTime  @updatedAt
 
   @@index([storeId])
+  @@map("user")
 }
 
 model Store {
@@ -135,6 +136,7 @@ model Store {
 
   @@index([category])
   @@index([isActive])
+  @@map("store")
 }
 
 model Product {
@@ -171,6 +173,7 @@ model Product {
   @@unique([storeId, sku])
   @@index([storeId, category])
   @@index([storeId, isActive])
+  @@map("product")
 }
 
 model Customer {
@@ -191,6 +194,7 @@ model Customer {
 
   @@unique([storeId, phone])
   @@index([storeId, balanceDue])
+  @@map("customer")
 }
 
 model Invoice {
@@ -229,6 +233,7 @@ model Invoice {
   @@index([storeId, createdAt])
   @@index([storeId, status])
   @@index([storeId, paymentStatus])
+  @@map("invoice")
 }
 
 model InvoiceItem {
@@ -253,6 +258,7 @@ model InvoiceItem {
   lineTotal   Decimal  @db.Decimal(12, 2)
 
   @@index([invoiceId])
+  @@map("invoiceitem")
 }
 
 model MasterBarcode {
@@ -267,6 +273,8 @@ model MasterBarcode {
   suggestedMrp Decimal  @default(0) @db.Decimal(10, 2)
   source       String   @default("MASTER")
   updatedAt    DateTime @updatedAt
+
+  @@map("masterbarcode")
 }
 
 model LedgerEntry {
@@ -285,6 +293,7 @@ model LedgerEntry {
   createdAt    DateTime    @default(now())
 
   @@index([storeId, customerId, createdAt])
+  @@map("ledgerentry")
 }
 
 model StockMovement {
@@ -302,6 +311,7 @@ model StockMovement {
 
   @@index([storeId, productId, createdAt])
   @@index([storeId, createdAt])
+  @@map("stockmovement")
 }
 
 model SubscriptionPlan {
@@ -322,6 +332,8 @@ model SubscriptionPlan {
   stores            Store[]
   createdAt         DateTime     @default(now())
   updatedAt         DateTime     @updatedAt
+
+  @@map("subscriptionplan")
 }
 
 model StoreMessagingConfig {
@@ -343,6 +355,8 @@ model StoreMessagingConfig {
   autoSendInvoiceWhatsapp Boolean  @default(false)
   autoSendInvoiceSms      Boolean  @default(false)
   updatedAt               DateTime @updatedAt
+
+  @@map("storemessagingconfig")
 }
 
 model MessageLog {
@@ -362,6 +376,7 @@ model MessageLog {
 
   @@index([storeId, createdAt])
   @@index([storeId, channel])
+  @@map("messagelog")
 }
 
 model ScannerStation {
@@ -381,6 +396,7 @@ model ScannerStation {
   updatedAt       DateTime           @updatedAt
 
   @@index([storeId, updatedAt])
+  @@map("scannerstation")
 }
 
 model ScannerScanEvent {
@@ -399,6 +415,7 @@ model ScannerScanEvent {
 
   @@index([stationId, seq])
   @@index([storeId, createdAt])
+  @@map("scannerscanevent")
 }
 
 model UpiPaymentOrder {
@@ -421,4 +438,5 @@ model UpiPaymentOrder {
 
   @@index([storeId, createdAt])
   @@index([stationId, status])
+  @@map("upipaymentorder")
 }
