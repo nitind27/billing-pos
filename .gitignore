@@ -30,8 +30,12 @@ yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
 
-# env files (can opt-in for committing if needed)
+# env files (track .env, .env.example, .env.production; keep *.local ignored)
 .env*
+!.env
+!.env.example
+!.env.production
+.env*.local
 
 # vercel
 .vercel
