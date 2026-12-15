@@ -10,7 +10,9 @@ datasource db {
 enum UserRole {
   SUPER_ADMIN
   STORE_OWNER
+  MANAGER
   CASHIER
+  SCANNER_STAFF
 }
 
 enum StoreCategory {

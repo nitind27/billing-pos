@@ -13,6 +13,8 @@ import type {
   UserRole,
 } from "@prisma/client";
 
+export type { UserRole };
+
 export interface SubscriptionPlanDTO {
   id: string;
   name: string;
@@ -213,4 +215,27 @@ export interface AuthUserDTO {
   name: string;
   role: UserRole;
   storeId: string | null;
+}
+
+export interface StaffScannerDTO {
+  id: string;
+  code: string;
+  secretToken: string;
+  label: string;
+  activeScreen: string;
+  deviceName: string | null;
+  lastPhoneSeenAt: string | null;
+  phoneConnected: boolean;
+}
+
+export interface StaffMemberDTO {
+  id: string;
+  name: string;
+  email: string;
+  role: UserRole;
+  isActive: boolean;
+  storeId: string | null;
+  createdAt: string;
+  updatedAt: string;
+  scannerStation: StaffScannerDTO | null;
 }

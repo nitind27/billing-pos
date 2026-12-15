@@ -1,9 +1,15 @@
 import { SignJWT, jwtVerify } from "jose";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import type { UserRole } from "@prisma/client";
 
 export const AUTH_COOKIE_NAME = "vb_token";
 export const ACTIVE_STORE_COOKIE_NAME = "vb_active_store";
+
+export function isManagerOrOwner(role: UserRole): boolean {
+  return (
+    role === "SUPER_ADMIN" || role === "STORE_OWNER" || role === "MANAGER"
+  );
+}
 
 export function isSecureRequest(request: Request): boolean {
   const forwardedProto = request.headers.get("x-forwarded-proto");
@@ -62,6 +68,16 @@ export async function verifyAuthToken(
 }
 
 export async function getSession(): Promise<SessionPayload | null> {
+  const headerList = await headers();
+  const auth = headerList.get("authorization") || "";
+  if (auth.toLowerCase().startsWith("bearer ")) {
+    const bearerToken = auth.slice(7).trim();
+    if (bearerToken) {
+      const session = await verifyAuthToken(bearerToken);
+      if (session) return session;
+    }
+  }
+
   const cookieStore = await cookies();
   const token = cookieStore.get(AUTH_COOKIE_NAME)?.value;
   if (!token) return null;
@@ -70,8 +86,8 @@ export async function getSession(): Promise<SessionPayload | null> {
 
 /**
  * Resolves which storeId the current request should operate on.
- * - STORE_OWNER / CASHIER: always locked to their assigned storeId.
- * - SUPER_ADMIN: uses the `vb_active_store` cookie if set, else null.
+ * - STORE_OWNER / MANAGER / CASHIER / SCANNER_STAFF: locked to their assigned storeId.
+ * - SUPER_ADMIN: uses x-store-id header or `vb_active_store` cookie if set, else null.
  */
 export async function getEffectiveStoreId(
   session: SessionPayload | null
@@ -80,6 +96,9 @@ export async function getEffectiveStoreId(
   if (session.role !== "SUPER_ADMIN") {
     return session.storeId;
   }
+  const headerList = await headers();
+  const headerStoreId = headerList.get("x-store-id")?.trim();
+  if (headerStoreId) return headerStoreId;
   const cookieStore = await cookies();
   return cookieStore.get(ACTIVE_STORE_COOKIE_NAME)?.value ?? session.storeId ?? null;
 }

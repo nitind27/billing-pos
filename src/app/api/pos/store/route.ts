@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getEffectiveStoreId, getSession } from "@/lib/auth";
+import { getEffectiveStoreId, getSession, isManagerOrOwner } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { serializeStore } from "@/lib/serializers";
 
@@ -27,9 +27,9 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  if (session.role === "CASHIER") {
+  if (!isManagerOrOwner(session.role)) {
     return NextResponse.json(
-      { error: "Only store owner or admin can update store settings." },
+      { error: "Only store owner or manager can update store settings." },
       { status: 403 }
     );
   }

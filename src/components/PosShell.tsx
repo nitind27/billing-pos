@@ -13,6 +13,7 @@ import {
   Settings,
   ShoppingBag,
   Smartphone,
+  Users,
   Wifi,
   WifiOff,
 } from "lucide-react";
@@ -30,18 +31,28 @@ interface PosShellProps {
   children: React.ReactNode;
 }
 
-const getNavItems = (category: StoreDTO["category"]) => [
-  { href: "/pos", label: "Billing", icon: Calculator },
-  {
-    href: "/pos/products",
-    label: category === "GROCERY" ? "Grocery" : category === "CLOTH_RETAIL" ? "Garments" : "Products",
-    icon: Package,
-  },
-  { href: "/pos/invoices", label: "Bills", icon: ReceiptText },
-  { href: "/pos/ledger", label: "Ledger", icon: BookOpen },
-  { href: "/pos/dashboard", label: "Summary", icon: BarChart3 },
-  { href: "/pos/settings", label: "Settings", icon: Settings },
-];
+const getNavItems = (category: StoreDTO["category"], role: AuthUserDTO["role"]) => {
+  const canManage =
+    role === "SUPER_ADMIN" || role === "STORE_OWNER" || role === "MANAGER";
+  return [
+    { href: "/pos", label: "Billing", icon: Calculator },
+    {
+      href: "/pos/products",
+      label:
+        category === "GROCERY"
+          ? "Grocery"
+          : category === "CLOTH_RETAIL"
+          ? "Garments"
+          : "Products",
+      icon: Package,
+    },
+    { href: "/pos/invoices", label: "Bills", icon: ReceiptText },
+    { href: "/pos/ledger", label: "Ledger", icon: BookOpen },
+    { href: "/pos/dashboard", label: "Summary", icon: BarChart3 },
+    ...(canManage ? [{ href: "/pos/staff", label: "Staff", icon: Users }] : []),
+    { href: "/pos/settings", label: "Settings", icon: Settings },
+  ];
+};
 
 function subscribeOnline(callback: () => void) {
   window.addEventListener("online", callback);
@@ -103,7 +114,7 @@ export function PosShell({ user, store, children }: PosShellProps) {
   }
 
   const catMeta = STORE_CATEGORIES[store.category];
-  const navItems = getNavItems(store.category);
+  const navItems = getNavItems(store.category, user.role);
 
   return (
     <ScannerSyncProvider store={store}>

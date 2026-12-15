@@ -7,6 +7,8 @@ import {
   isSecureRequest,
   signAuthToken,
 } from "@/lib/auth";
+import { serializeStore } from "@/lib/serializers";
+import { serializeStation } from "@/lib/scanner-bus";
 
 export async function POST(request: Request) {
   try {
@@ -23,7 +25,7 @@ export async function POST(request: Request) {
 
     const user = await prisma.user.findUnique({
       where: { email },
-      include: { store: true },
+      include: { store: { include: { plan: true } } },
     });
 
     if (!user || !user.isActive) {
@@ -56,7 +58,26 @@ export async function POST(request: Request) {
       storeId: user.storeId,
     });
 
+    const linkedStation = user.storeId
+      ? (await prisma.scannerStation.findFirst({
+          where: { storeId: user.storeId, userId: user.id },
+          orderBy: { createdAt: "desc" },
+        })) ??
+        (await prisma.scannerStation.findFirst({
+          where: { storeId: user.storeId },
+          orderBy: { createdAt: "asc" },
+        }))
+      : null;
+
+    const redirectTo =
+      user.role === "SUPER_ADMIN"
+        ? "/admin"
+        : user.role === "SCANNER_STAFF"
+        ? "/pos/products"
+        : "/pos";
+
     const response = NextResponse.json({
+      token,
       user: {
         userId: user.id,
         email: user.email,
@@ -64,7 +85,9 @@ export async function POST(request: Request) {
         role: user.role,
         storeId: user.storeId,
       },
-      redirectTo: user.role === "SUPER_ADMIN" ? "/admin" : "/pos",
+      store: user.store ? serializeStore(user.store) : null,
+      scannerStation: linkedStation ? serializeStation(linkedStation) : null,
+      redirectTo,
     });
 
     const secureCookie = isSecureRequest(request);
