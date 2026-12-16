@@ -7,6 +7,8 @@ import type { InvoiceDTO, StoreDTO } from "@/types/pos";
 import { formatDateTime, formatINR } from "@/lib/format";
 import { InvoiceReceiptModal } from "@/components/InvoiceReceiptModal";
 
+import { useOfflineSync } from "@/components/OfflineSyncProvider";
+
 interface InvoicesHistoryClientProps {
   store: StoreDTO;
   initialInvoices: InvoiceDTO[];
@@ -16,6 +18,7 @@ export function InvoicesHistoryClient({
   store,
   initialInvoices,
 }: InvoicesHistoryClientProps) {
+  const offlineSync = useOfflineSync();
   const [invoices, setInvoices] = useState<InvoiceDTO[]>(initialInvoices);
   const [search, setSearch] = useState("");
   const [modeFilter, setModeFilter] = useState("ALL");
@@ -24,9 +27,26 @@ export function InvoicesHistoryClient({
     null
   );
 
+  const mergedInvoices = useMemo(() => {
+    const cached = offlineSync?.snapshot?.invoices ?? [];
+    if (cached.length === 0) return invoices;
+    const byId = new Map<string, InvoiceDTO>();
+    for (const inv of cached) {
+      if (inv.id.startsWith("offline_inv_") || invoices.length === 0) {
+        byId.set(inv.id, inv);
+      }
+    }
+    for (const inv of invoices) {
+      byId.set(inv.id, inv);
+    }
+    return Array.from(byId.values()).sort(
+      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    );
+  }, [invoices, offlineSync?.snapshot?.invoices]);
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return invoices.filter((inv) => {
+    return mergedInvoices.filter((inv) => {
       if (modeFilter !== "ALL" && inv.paymentMode !== modeFilter) return false;
       if (payStatusFilter !== "ALL" && inv.paymentStatus !== payStatusFilter)
         return false;
@@ -37,7 +57,7 @@ export function InvoicesHistoryClient({
         (inv.customerPhone ?? "").toLowerCase().includes(q)
       );
     });
-  }, [invoices, search, modeFilter, payStatusFilter]);
+  }, [mergedInvoices, search, modeFilter, payStatusFilter]);
 
   async function handleVoidInvoice(inv: InvoiceDTO) {
     if (

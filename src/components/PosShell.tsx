@@ -7,9 +7,11 @@ import {
   BarChart3,
   BookOpen,
   Calculator,
+  Clock,
   LogOut,
   Package,
   ReceiptText,
+  RefreshCw,
   Settings,
   ShoppingBag,
   Smartphone,
@@ -20,6 +22,10 @@ import {
 import { useSyncExternalStore } from "react";
 import type { AuthUserDTO, StoreDTO } from "@/types/pos";
 import { STORE_CATEGORIES } from "@/lib/categories";
+import {
+  OfflineSyncProvider,
+  useOfflineSync,
+} from "@/components/OfflineSyncProvider";
 import {
   ScannerSyncProvider,
   useScannerSync,
@@ -98,6 +104,50 @@ function HeaderScannerButton() {
   );
 }
 
+function HeaderSyncButton({ fallbackOnline }: { fallbackOnline: boolean }) {
+  const sync = useOfflineSync();
+  const isOnline = sync ? sync.online : fallbackOnline;
+  const pending = sync?.queue.length ?? 0;
+  const syncing = sync?.syncing ?? false;
+
+  return (
+    <button
+      type="button"
+      onClick={() => sync?.openSyncModal()}
+      title="Offline Mode & Scheduled Cron Sync"
+      className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer ${
+        syncing
+          ? "bg-indigo-500/25 text-indigo-200"
+          : !isOnline
+          ? "bg-amber-500/20 text-amber-300 hover:bg-amber-500/30"
+          : pending > 0
+          ? "bg-amber-500/20 text-amber-200 hover:bg-amber-500/30"
+          : "bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25"
+      }`}
+    >
+      {syncing ? (
+        <RefreshCw className="h-3 w-3 animate-spin" />
+      ) : isOnline ? (
+        <Wifi className="h-3 w-3" />
+      ) : (
+        <WifiOff className="h-3 w-3" />
+      )}
+      <span>
+        {syncing
+          ? "Syncing..."
+          : !isOnline
+          ? pending > 0
+            ? `Offline • ${pending}`
+            : "Offline"
+          : pending > 0
+          ? `Sync (${pending})`
+          : "Ready"}
+      </span>
+      <Clock className="hidden h-3 w-3 opacity-70 sm:inline" />
+    </button>
+  );
+}
+
 export function PosShell({ user, store, children }: PosShellProps) {
   const pathname = usePathname();
   const router = useRouter();
@@ -117,8 +167,9 @@ export function PosShell({ user, store, children }: PosShellProps) {
   const navItems = getNavItems(store.category, user.role);
 
   return (
-    <ScannerSyncProvider store={store}>
-      <div className="flex h-screen w-full flex-col overflow-hidden bg-[#F4F6F9]">
+    <OfflineSyncProvider store={store}>
+      <ScannerSyncProvider store={store}>
+        <div className="flex h-screen w-full flex-col overflow-hidden bg-[#F4F6F9]">
       {/* Slim Desktop Software Titlebar */}
       <header className="no-print flex h-12 shrink-0 items-center justify-between border-b border-slate-800 bg-slate-900 px-3 text-white sm:px-4">
         <div className="flex items-center gap-2.5 min-w-0">
@@ -151,20 +202,7 @@ export function PosShell({ user, store, children }: PosShellProps) {
 
         <div className="flex items-center gap-2">
           <HeaderScannerButton />
-          <div
-            className={`hidden items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium sm:flex ${
-              online
-                ? "bg-emerald-500/15 text-emerald-300"
-                : "bg-amber-500/20 text-amber-300"
-            }`}
-          >
-            {online ? (
-              <Wifi className="h-3 w-3" />
-            ) : (
-              <WifiOff className="h-3 w-3" />
-            )}
-            {online ? "Ready" : "Offline"}
-          </div>
+          <HeaderSyncButton fallbackOnline={online} />
 
           {user.role === "SUPER_ADMIN" && (
             <Link
@@ -241,7 +279,8 @@ export function PosShell({ user, store, children }: PosShellProps) {
           );
         })}
       </nav>
-    </div>
-    </ScannerSyncProvider>
+      </div>
+      </ScannerSyncProvider>
+    </OfflineSyncProvider>
   );
 }

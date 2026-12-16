@@ -442,3 +442,17 @@ model UpiPaymentOrder {
   @@index([stationId, status])
   @@map("upipaymentorder")
 }
+
+model OfflineSyncLog {
+  id         String   @id @default(cuid())
+  storeId    String
+  clientOpId String   @unique
+  opType     String
+  status     String   @default("SYNCED")
+  resultId   String?
+  errorMsg   String?  @db.Text
+  syncedAt   DateTime @default(now())
+
+  @@index([storeId, syncedAt])
+  @@map("offlinesynclog")
+}

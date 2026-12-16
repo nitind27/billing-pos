@@ -1,0 +1,391 @@
+import { NextResponse } from "next/server";
+import type { PaymentMode, StockMoveType } from "@prisma/client";
+import { getEffectiveStoreId, getSession } from "@/lib/auth";
+import { prisma } from "@/lib/prisma";
+import { generateBarcodeValue } from "@/lib/format";
+import { executeInvoiceCreation } from "@/lib/invoice-service";
+import { ensureOfflineSyncTable } from "@/lib/offline-sync-server";
+import {
+  serializeInvoice,
+  serializeProduct,
+  serializeStore,
+} from "@/lib/serializers";
+
+interface QueuedSyncOperation {
+  clientOpId: string;
+  type:
+    | "INVOICE_CREATE"
+    | "PRODUCT_CREATE"
+    | "STOCK_ADJUST"
+    | "CUSTOMER_CREATE"
+    | "LEDGER_PAYMENT";
+  createdAt?: string;
+  payload: Record<string, unknown>;
+}
+
+/**
+ * GET /api/pos/sync
+ * Downloads a full store snapshot (store profile, active products, customers, recent invoices)
+ * for local offline caching & immediate POS operation without internet.
+ */
+export async function GET() {
+  const session = await getSession();
+  const storeId = await getEffectiveStoreId(session);
+  if (!session || !storeId) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  await ensureOfflineSyncTable();
+
+  const [store, products, customers, invoices, recentSyncs] = await Promise.all(
+    [
+      prisma.store.findUnique({
+        where: { id: storeId },
+        include: { plan: true },
+      }),
+      prisma.product.findMany({
+        where: { storeId, isActive: true },
+        orderBy: [{ category: "asc" }, { name: "asc" }],
+      }),
+      prisma.customer.findMany({
+        where: { storeId },
+        orderBy: [{ balanceDue: "desc" }, { updatedAt: "desc" }],
+        include: {
+          _count: { select: { invoices: true, ledgerEntries: true } },
+        },
+      }),
+      prisma.invoice.findMany({
+        where: { storeId },
+        orderBy: { createdAt: "desc" },
+        take: 100,
+        include: {
+          items: true,
+          cashier: { select: { name: true } },
+          store: true,
+        },
+      }),
+      prisma.offlineSyncLog
+        .findMany({
+          where: { storeId },
+          orderBy: { syncedAt: "desc" },
+          take: 25,
+        })
+        .catch(() => []),
+    ]
+  );
+
+  if (!store) {
+    return NextResponse.json({ error: "Store not found." }, { status: 404 });
+  }
+
+  return NextResponse.json({
+    ok: true,
+    serverTime: new Date().toISOString(),
+    store: serializeStore(store),
+    products: products.map(serializeProduct),
+    customers: customers.map((c) => ({
+      id: c.id,
+      name: c.name,
+      phone: c.phone,
+      address: c.address,
+      totalBilled: Number(c.totalBilled),
+      totalPaid: Number(c.totalPaid),
+      balanceDue: Number(c.balanceDue),
+      updatedAt: c.updatedAt.toISOString(),
+      _count: c._count,
+    })),
+    invoices: invoices.map(serializeInvoice),
+    recentSyncs: recentSyncs.map((s) => ({
+      clientOpId: s.clientOpId,
+      opType: s.opType,
+      status: s.status,
+      resultId: s.resultId,
+      errorMsg: s.errorMsg,
+      syncedAt: s.syncedAt.toISOString(),
+    })),
+  });
+}
+
+/**
+ * POST /api/pos/sync
+ * Idempotently replays queued offline POS operations when scheduled cron fires or internet returns.
+ */
+export async function POST(request: Request) {
+  const session = await getSession();
+  const storeId = await getEffectiveStoreId(session);
+  if (!session || !storeId) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  await ensureOfflineSyncTable();
+
+  const body = await request.json().catch(() => ({}));
+  const operations = Array.isArray(body?.operations)
+    ? (body.operations as QueuedSyncOperation[])
+    : [];
+
+  const syncedIds: string[] = [];
+  const skippedDuplicates: string[] = [];
+  const failed: Array<{ clientOpId: string; error: string }> = [];
+  const tempProductIdMap = new Map<string, string>();
+  const tempCustomerIdMap = new Map<string, string>();
+
+  for (const op of operations) {
+    const clientOpId = String(op?.clientOpId ?? "").trim();
+    if (!clientOpId) continue;
+
+    // Idempotency check so cron/retry never double-posts a bill or stock delta
+    const existingLog = await prisma.offlineSyncLog
+      .findUnique({ where: { clientOpId } })
+      .catch(() => null);
+    if (existingLog) {
+      skippedDuplicates.push(clientOpId);
+      syncedIds.push(clientOpId);
+      continue;
+    }
+
+    try {
+      let resultId: string | null = null;
+      const payload = op.payload || {};
+
+      if (op.type === "PRODUCT_CREATE") {
+        const name = String(payload.name ?? "").trim();
+        const barcode =
+          String(payload.barcode ?? "").trim() || generateBarcodeValue("890");
+        const sellingPrice = Math.max(0, Number(payload.sellingPrice ?? 0) || 0);
+        const mrp = Math.max(
+          sellingPrice,
+          Number(payload.mrp ?? sellingPrice) || 0
+        );
+        const sku =
+          String(payload.sku ?? "").trim().toUpperCase() ||
+          `SKU-${barcode.slice(-6)}`;
+        const stockQty = Math.max(
+          0,
+          Number(Number(payload.stockQty ?? 0).toFixed(3)) || 0
+        );
+
+        const existingProd = await prisma.product.findFirst({
+          where: { storeId, OR: [{ barcode }, { sku }] },
+        });
+
+        const product = existingProd
+          ? existingProd
+          : await prisma.product.create({
+              data: {
+                storeId,
+                name: name || `Product ${barcode}`,
+                sku,
+                barcode,
+                category: String(payload.category ?? "General").trim() || "General",
+                brand: String(payload.brand ?? "").trim() || null,
+                packSize: String(payload.packSize ?? "").trim() || null,
+                size: String(payload.size ?? "").trim() || null,
+                unit: String(payload.unit ?? "pcs").trim() || "pcs",
+                allowDecimalQty: Boolean(payload.allowDecimalQty),
+                costPrice: Math.max(0, Number(payload.costPrice ?? 0) || 0),
+                mrp,
+                sellingPrice: sellingPrice > 0 ? sellingPrice : 1,
+                gstRate: Math.max(0, Number(payload.gstRate ?? 5) || 0),
+                stockQty,
+                lowStockAt: Math.max(0, Number(payload.lowStockAt ?? 5) || 5),
+                isActive: true,
+              },
+            });
+
+        resultId = product.id;
+        const localId = String(payload.localId ?? "").trim();
+        if (localId) tempProductIdMap.set(localId, product.id);
+      } else if (op.type === "STOCK_ADJUST") {
+        const rawPid = String(payload.productId ?? "").trim();
+        const productId = tempProductIdMap.get(rawPid) ?? rawPid;
+        const rawDelta = Number(payload.qtyDelta ?? 0);
+        const type: StockMoveType = ["INWARD", "ADJUSTMENT", "RETURN"].includes(
+          String(payload.type ?? "")
+        )
+          ? (payload.type as StockMoveType)
+          : "ADJUSTMENT";
+
+        const updated = await prisma.$transaction(async (tx) => {
+          const current = await tx.product.findFirst({
+            where: { id: productId, storeId },
+          });
+          if (!current) throw new Error("PRODUCT_NOT_FOUND");
+          const prevQty = Number(current.stockQty);
+          const nextQty = Math.max(
+            0,
+            Number((prevQty + rawDelta).toFixed(3))
+          );
+          const prod = await tx.product.update({
+            where: { id: current.id },
+            data: { stockQty: nextQty },
+          });
+          await tx.stockMovement.create({
+            data: {
+              storeId,
+              productId: current.id,
+              type,
+              qtyDelta: Number((nextQty - prevQty).toFixed(3)),
+              balanceAfter: nextQty,
+              reference: String(payload.reference ?? "Offline Sync"),
+              note:
+                String(payload.note ?? "").trim() || "Synced from offline queue",
+            },
+          });
+          return prod;
+        });
+        resultId = updated.id;
+      } else if (op.type === "CUSTOMER_CREATE") {
+        const name = String(payload.name ?? "").trim() || "Customer";
+        const phone = String(payload.phone ?? "").trim();
+        if (!phone) throw new Error("CUSTOMER_PHONE_REQUIRED");
+        const openingDue = Math.max(0, Number(payload.openingDue ?? 0) || 0);
+        const cust = await prisma.customer.upsert({
+          where: { storeId_phone: { storeId, phone } },
+          update: { name },
+          create: {
+            storeId,
+            name,
+            phone,
+            address: String(payload.address ?? "").trim() || null,
+            totalBilled: openingDue,
+            balanceDue: openingDue,
+          },
+        });
+        resultId = cust.id;
+        const localId = String(payload.localId ?? "").trim();
+        if (localId) tempCustomerIdMap.set(localId, cust.id);
+      } else if (op.type === "LEDGER_PAYMENT") {
+        const rawCid = String(payload.customerId ?? "").trim();
+        const customerId = tempCustomerIdMap.get(rawCid) ?? rawCid;
+        const amount = Math.max(0, Number(payload.amount ?? 0) || 0);
+        const mode: PaymentMode = ["CASH", "UPI", "CARD"].includes(
+          String(payload.paymentMode ?? "")
+        )
+          ? (payload.paymentMode as PaymentMode)
+          : "CASH";
+        if (amount <= 0) throw new Error("INVALID_PAYMENT_AMOUNT");
+
+        await prisma.$transaction(async (tx) => {
+          const customer = await tx.customer.findFirst({
+            where: { id: customerId, storeId },
+          });
+          if (!customer) throw new Error("CUSTOMER_NOT_FOUND");
+          const currentDue = Number(customer.balanceDue);
+          const nextBal = Number(Math.max(0, currentDue - amount).toFixed(2));
+          await tx.customer.update({
+            where: { id: customer.id },
+            data: {
+              totalPaid: { increment: amount },
+              balanceDue: nextBal,
+            },
+          });
+          await tx.ledgerEntry.create({
+            data: {
+              storeId,
+              customerId: customer.id,
+              type: "CREDIT",
+              amount,
+              paymentMode: mode,
+              balanceAfter: nextBal,
+              note:
+                String(payload.note ?? "").trim() ||
+                "Collected offline (auto-synced)",
+            },
+          });
+        });
+        resultId = customerId;
+      } else if (op.type === "INVOICE_CREATE") {
+        const rawItems = Array.isArray(payload.items) ? payload.items : [];
+        const mappedItems = rawItems.map((it) => {
+          const row = it as Record<string, unknown>;
+          const rawPid = String(row.productId ?? "");
+          return {
+            ...row,
+            productId: tempProductIdMap.get(rawPid) ?? rawPid,
+          };
+        });
+        const offlineNotePrefix = payload.offlineInvoiceNo
+          ? `[Offline #${payload.offlineInvoiceNo}] `
+          : "";
+        const mergedNotes =
+          `${offlineNotePrefix}${String(payload.notes ?? "").trim()}`.trim() ||
+          null;
+
+        const created = await executeInvoiceCreation({
+          storeId,
+          userId: session.userId,
+          skipAutoMessaging: true,
+          body: {
+            ...payload,
+            notes: mergedNotes,
+            items: mappedItems,
+          },
+        });
+        resultId = created.invoice.id;
+      } else {
+        throw new Error(`UNSUPPORTED_OP:${op.type}`);
+      }
+
+      await prisma.offlineSyncLog.create({
+        data: {
+          storeId,
+          clientOpId,
+          opType: op.type,
+          status: "SYNCED",
+          resultId,
+        },
+      });
+      syncedIds.push(clientOpId);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Sync failed";
+      failed.push({ clientOpId, error: msg });
+    }
+  }
+
+  // Return fresh snapshot so client cache matches server immediately after sync
+  const [store, products, customers, invoices] = await Promise.all([
+    prisma.store.findUnique({ where: { id: storeId }, include: { plan: true } }),
+    prisma.product.findMany({
+      where: { storeId, isActive: true },
+      orderBy: [{ category: "asc" }, { name: "asc" }],
+    }),
+    prisma.customer.findMany({
+      where: { storeId },
+      orderBy: [{ balanceDue: "desc" }, { updatedAt: "desc" }],
+      include: { _count: { select: { invoices: true, ledgerEntries: true } } },
+    }),
+    prisma.invoice.findMany({
+      where: { storeId },
+      orderBy: { createdAt: "desc" },
+      take: 100,
+      include: {
+        items: true,
+        cashier: { select: { name: true } },
+        store: true,
+      },
+    }),
+  ]);
+
+  return NextResponse.json({
+    ok: failed.length === 0,
+    syncedIds,
+    skippedDuplicates,
+    failed,
+    serverTime: new Date().toISOString(),
+    store: store ? serializeStore(store) : null,
+    products: products.map(serializeProduct),
+    customers: customers.map((c) => ({
+      id: c.id,
+      name: c.name,
+      phone: c.phone,
+      address: c.address,
+      totalBilled: Number(c.totalBilled),
+      totalPaid: Number(c.totalPaid),
+      balanceDue: Number(c.balanceDue),
+      updatedAt: c.updatedAt.toISOString(),
+      _count: c._count,
+    })),
+    invoices: invoices.map(serializeInvoice),
+  });
+}

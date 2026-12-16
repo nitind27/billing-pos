@@ -21,6 +21,8 @@ import type {
   LedgerEntryDTO,
 } from "@/types/pos";
 import { formatDateTime, formatINR } from "@/lib/format";
+import { useOfflineSync } from "@/components/OfflineSyncProvider";
+import { generateClientOpId } from "@/lib/offline-store";
 
 interface OpenInvoiceRow {
   id: string;
@@ -47,6 +49,7 @@ export function CustomerLedgerClient({
   initialCustomers,
   initialSummary,
 }: CustomerLedgerClientProps) {
+  const offlineSync = useOfflineSync();
   const [customers, setCustomers] =
     useState<CustomerLedgerSummaryDTO[]>(initialCustomers);
   const [summary, setSummary] = useState(initialSummary);
@@ -119,16 +122,23 @@ export function CustomerLedgerClient({
   const [addError, setAddError] = useState<string | null>(null);
 
   const reloadLedger = useCallback(async (qVal = search, fVal = filter) => {
-    const params = new URLSearchParams();
-    if (qVal.trim()) params.set("q", qVal.trim());
-    if (fVal !== "ALL") params.set("filter", fVal);
-    const res = await fetch(`/api/pos/ledger?${params.toString()}`);
-    if (res.ok) {
-      const data = await res.json();
-      setCustomers(data.customers);
-      setSummary(data.summary);
+    try {
+      const params = new URLSearchParams();
+      if (qVal.trim()) params.set("q", qVal.trim());
+      if (fVal !== "ALL") params.set("filter", fVal);
+      const res = await fetch(`/api/pos/ledger?${params.toString()}`);
+      if (res.ok) {
+        const data = await res.json();
+        setCustomers(data.customers);
+        setSummary(data.summary);
+      }
+    } catch {
+      const cached = offlineSync?.snapshot?.customers;
+      if (cached && cached.length > 0) {
+        setCustomers(cached);
+      }
     }
-  }, [search, filter]);
+  }, [search, filter, offlineSync?.snapshot?.customers]);
 
   async function openPassbook(cust: CustomerLedgerSummaryDTO) {
     setSelectedCustomer(cust);
@@ -159,13 +169,63 @@ export function CustomerLedgerClient({
     setEntrySuccess(null);
     setSubmittingEntry(true);
 
+    const amountNum = Number(entryAmount) || 0;
+    const queueOfflinePayment = () => {
+      if (entryType !== "CREDIT") {
+        setEntryError(
+          "Adding manual DEBIT charges requires internet. Collecting payments (CREDIT) works offline."
+        );
+        return;
+      }
+      if (amountNum <= 0) {
+        setEntryError("Enter a valid payment amount.");
+        return;
+      }
+      const nextDue = Number(
+        Math.max(0, selectedCustomer.balanceDue - amountNum).toFixed(2)
+      );
+      const nextCust: CustomerLedgerSummaryDTO = {
+        ...selectedCustomer,
+        totalPaid: Number((selectedCustomer.totalPaid + amountNum).toFixed(2)),
+        balanceDue: nextDue,
+        updatedAt: new Date().toISOString(),
+      };
+      setSelectedCustomer(nextCust);
+      setCustomers((prev) =>
+        prev.map((c) => (c.id === nextCust.id ? nextCust : c))
+      );
+      offlineSync?.updateCachedCustomers((prev) =>
+        prev.map((c) => (c.id === nextCust.id ? nextCust : c))
+      );
+      offlineSync?.enqueueOp({
+        type: "LEDGER_PAYMENT",
+        label: `Payment ${formatINR(amountNum)} • ${selectedCustomer.name}`,
+        payload: {
+          customerId: selectedCustomer.id,
+          amount: amountNum,
+          paymentMode: entryMode,
+          note: entryNote,
+        },
+      });
+      setEntrySuccess(
+        `Offline: Payment of ${formatINR(amountNum)} recorded & queued for sync ✓`
+      );
+      setEntryAmount("");
+      setEntryNote("");
+    };
+
     try {
+      if (typeof navigator !== "undefined" && !navigator.onLine) {
+        queueOfflinePayment();
+        return;
+      }
+
       const res = await fetch(`/api/pos/ledger/${selectedCustomer.id}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           type: entryType,
-          amount: Number(entryAmount) || 0,
+          amount: amountNum,
           paymentMode: entryMode,
           note: entryNote,
         }),
@@ -178,8 +238,8 @@ export function CustomerLedgerClient({
 
       setEntrySuccess(
         entryType === "CREDIT"
-          ? `Payment of ${formatINR(Number(entryAmount))} received.`
-          : `Credit charge of ${formatINR(Number(entryAmount))} added.`
+          ? `Payment of ${formatINR(amountNum)} received.`
+          : `Credit charge of ${formatINR(amountNum)} added.`
       );
       setEntryAmount("");
       setEntryNote("");
@@ -190,7 +250,7 @@ export function CustomerLedgerClient({
         reloadLedger(search, filter),
       ]);
     } catch {
-      setEntryError("Network error while updating ledger.");
+      queueOfflinePayment();
     } finally {
       setSubmittingEntry(false);
     }
@@ -200,7 +260,52 @@ export function CustomerLedgerClient({
     e.preventDefault();
     setAddError(null);
     setAddingCustomer(true);
+
+    const queueOfflineCustomer = () => {
+      if (!newCustomer.phone.trim()) {
+        setAddError("Customer phone number is required.");
+        return;
+      }
+      const localId = generateClientOpId("offline_cust");
+      const openingDue = Math.max(0, Number(newCustomer.openingDue) || 0);
+      const localCustomer: CustomerLedgerSummaryDTO = {
+        id: localId,
+        name: newCustomer.name.trim() || "Customer",
+        phone: newCustomer.phone.trim(),
+        address: newCustomer.address.trim() || null,
+        totalBilled: openingDue,
+        totalPaid: 0,
+        balanceDue: openingDue,
+        updatedAt: new Date().toISOString(),
+        _count: { invoices: 0, ledgerEntries: openingDue > 0 ? 1 : 0 },
+      };
+      setCustomers((prev) => [localCustomer, ...prev]);
+      offlineSync?.updateCachedCustomers((prev) => [localCustomer, ...prev]);
+      offlineSync?.enqueueOp({
+        type: "CUSTOMER_CREATE",
+        label: `New Customer • ${localCustomer.name}`,
+        payload: {
+          localId,
+          name: localCustomer.name,
+          phone: localCustomer.phone,
+          address: localCustomer.address,
+          openingDue,
+          note: newCustomer.note || "Opening balance entry",
+        },
+      });
+      setAddModalOpen(false);
+      setNewCustomer({ name: "", phone: "", address: "", openingDue: "", note: "" });
+      setSelectedCustomer(localCustomer);
+      setEntries([]);
+      setOpenInvoices([]);
+    };
+
     try {
+      if (typeof navigator !== "undefined" && !navigator.onLine) {
+        queueOfflineCustomer();
+        return;
+      }
+
       const res = await fetch("/api/pos/ledger", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -222,7 +327,7 @@ export function CustomerLedgerClient({
       await reloadLedger(search, filter);
       await openPassbook(data.customer);
     } catch {
-      setAddError("Network error while adding customer.");
+      queueOfflineCustomer();
     } finally {
       setAddingCustomer(false);
     }

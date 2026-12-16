@@ -1,4 +1,4 @@
-const CACHE_NAME = "vastrabill-pos-v2";
+const CACHE_NAME = "vastrabill-pos-v3";
 const STATIC_SHELL = ["/manifest.webmanifest", "/icons/icon-192.png", "/icons/icon-512.png"];
 
 self.addEventListener("install", (event) => {
@@ -60,10 +60,24 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Network-first for HTML pages so live inventory & bills stay fresh
-  if (request.mode === "navigate") {
+  // Network-first for POS pages & RSC payloads so live data stays fresh, with full offline fallback
+  if (request.mode === "navigate" || url.pathname.startsWith("/pos")) {
     event.respondWith(
-      fetch(request).catch(() => caches.match(request))
+      fetch(request)
+        .then((res) => {
+          if (res.ok && res.type === "basic") {
+            const copy = res.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+          }
+          return res;
+        })
+        .catch(async () => {
+          const exact = await caches.match(request);
+          if (exact) return exact;
+          const byPath = await caches.match(url.pathname);
+          if (byPath) return byPath;
+          return caches.match("/pos");
+        })
     );
   }
 });

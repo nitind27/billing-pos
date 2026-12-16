@@ -36,6 +36,8 @@ import { playScanBeep } from "@/lib/sound";
 import { MobileScannerModal } from "@/components/MobileScannerModal";
 import { InvoiceReceiptModal } from "@/components/InvoiceReceiptModal";
 import { QrCodeImage } from "@/components/QrCodeImage";
+import { useOfflineSync } from "@/components/OfflineSyncProvider";
+import { buildLocalOfflineInvoice } from "@/lib/offline-store";
 import {
   useScannerPaymentEvents,
   useScannerScreen,
@@ -181,6 +183,7 @@ export function PosBillingClient({
   const isInitialMountRef = useRef(true);
 
   const scannerSync = useScannerSync();
+  const offlineSync = useOfflineSync();
   const stationId = scannerSync?.station?.id ?? null;
   const phoneConnected = Boolean(scannerSync?.station?.phoneConnected);
 
@@ -189,7 +192,7 @@ export function PosBillingClient({
     setTimeout(() => setToast(null), 2400);
   }, []);
 
-  // Category-wise server-paginated loader (keeps DOM lightweight & zero lag)
+  // Category-wise server-paginated loader (with automatic offline snapshot fallback)
   const fetchCatalogPage = useCallback(
     async (opts: {
       q: string;
@@ -198,8 +201,33 @@ export function PosBillingClient({
       pageNum: number;
       append: boolean;
     }) => {
+      const filterOffline = () => {
+        const pool = offlineSync?.snapshot?.products ?? [];
+        if (pool.length === 0) return;
+        const ql = opts.q.trim().toLowerCase();
+        const filtered = pool.filter((p) => {
+          if (opts.category !== "ALL" && p.category !== opts.category) return false;
+          if (opts.size !== "ALL" && p.size !== opts.size) return false;
+          if (!ql) return true;
+          return (
+            p.name.toLowerCase().includes(ql) ||
+            (p.brand ?? "").toLowerCase().includes(ql) ||
+            p.barcode.toLowerCase().includes(ql) ||
+            p.sku.toLowerCase().includes(ql)
+          );
+        });
+        setProducts(filtered.slice(0, opts.pageNum * PAGE_SIZE));
+        setTotalCount(filtered.length);
+        setHasMore(filtered.length > opts.pageNum * PAGE_SIZE);
+        setPage(opts.pageNum);
+      };
+
       setLoadingCatalog(true);
       try {
+        if (typeof navigator !== "undefined" && !navigator.onLine) {
+          filterOffline();
+          return;
+        }
         const params = new URLSearchParams({
           page: String(opts.pageNum),
           limit: String(PAGE_SIZE),
@@ -209,7 +237,10 @@ export function PosBillingClient({
         if (opts.size !== "ALL") params.set("size", opts.size);
 
         const res = await fetch(`/api/pos/products?${params.toString()}`);
-        if (!res.ok) return;
+        if (!res.ok) {
+          filterOffline();
+          return;
+        }
         const data = await res.json();
         setProducts((prev) =>
           opts.append ? [...prev, ...data.products] : data.products
@@ -220,11 +251,13 @@ export function PosBillingClient({
         if (Array.isArray(data.categoryCounts)) {
           setCategoryCounts(data.categoryCounts);
         }
+      } catch {
+        filterOffline();
       } finally {
         setLoadingCatalog(false);
       }
     },
-    []
+    [offlineSync?.snapshot?.products]
   );
 
   useEffect(() => {
@@ -362,6 +395,29 @@ export function PosBillingClient({
         return;
       }
 
+      const cachedMatch = offlineSync?.snapshot?.products?.find(
+        (p) => p.barcode.toLowerCase() === clean || p.sku.toLowerCase() === clean
+      );
+      if (cachedMatch) {
+        setProducts((prev) =>
+          prev.some((p) => p.id === cachedMatch.id) ? prev : [cachedMatch, ...prev]
+        );
+        addToCart(cachedMatch);
+        setSearch("");
+        return;
+      }
+
+      if (typeof navigator !== "undefined" && !navigator.onLine) {
+        playScanBeep("warn");
+        setScannerOpen(false);
+        setSearch("");
+        const msg = `Offline: Barcode (${code}) not in local cache.`;
+        setError(msg);
+        setLastScanStatus(msg);
+        showToast(msg);
+        return;
+      }
+
       setLookingUp(true);
       setError(null);
       try {
@@ -388,12 +444,12 @@ export function PosBillingClient({
         setLastScanStatus(msg);
         showToast(msg);
       } catch {
-        setError(`Could not look up barcode "${code}".`);
+        setError(`Offline: Could not look up barcode "${code}".`);
       } finally {
         setLookingUp(false);
       }
     },
-    [products, addToCart, showToast]
+    [products, offlineSync?.snapshot?.products, addToCart, showToast]
   );
 
   async function handleSaveQuickAdd(e: React.FormEvent) {
@@ -801,7 +857,92 @@ export function PosBillingClient({
       setError(null);
       setSubmitting(true);
 
+      const resetBillUi = () => {
+        setAutoPrintInvoice(Boolean(options?.autoPrint));
+        setCart([]);
+        setCustomerName("");
+        setCustomerPhone("");
+        setBillNotes("");
+        setShowNoteInput(false);
+        setDiscountValue("");
+        setCashTendered("");
+        setSplitCash("");
+        setSplitUpi("");
+        setSplitCard("");
+        setCreditPaidNow("");
+        if (options?.clearPaidQrOnly || activePaymentQr?.status === "PAID") {
+          setActivePaymentQr(null);
+          setQrRemainingSec(0);
+        } else if (activePaymentQr) {
+          cancelActivePaymentQr();
+        }
+      };
+
+      const saveOfflineBill = () => {
+        const built = buildLocalOfflineInvoice({
+          store,
+          cashierName: store.ownerName || "Cashier",
+          customerName: customerName.trim() || "Walk-in Customer",
+          customerPhone: customerPhone.trim() || null,
+          notes: billNotes.trim() || null,
+          discountType,
+          discountValue: Number(discountValue) || 0,
+          paymentMode: effectiveMode,
+          paidAmount:
+            effectiveMode === "CREDIT" ? Number(creditPaidNow) || 0 : undefined,
+          upfrontMethod: creditUpfrontMethod,
+          cashPaid: Number(splitCash) || 0,
+          upiPaid: Number(splitUpi) || 0,
+          cardPaid: Number(splitCard) || 0,
+          items: cart.map((l) => ({
+            product: l.product,
+            qty: l.qty,
+            discountPct: l.discountPct,
+          })),
+        });
+
+        const updatedMap = new Map(built.updatedProducts.map((p) => [p.id, p]));
+        setProducts((prev) => prev.map((p) => updatedMap.get(p.id) ?? p));
+        offlineSync?.updateCachedProducts((prev) =>
+          prev.map((p) => updatedMap.get(p.id) ?? p)
+        );
+        offlineSync?.prependCachedInvoice(built.invoice);
+        offlineSync?.enqueueOp({
+          type: "INVOICE_CREATE",
+          label: `Bill #${built.invoice.invoiceNo} • ${formatINR(built.invoice.grandTotal)}`,
+          payload: {
+            offlineInvoiceNo: built.invoice.invoiceNo,
+            customerName: customerName.trim() || "Walk-in Customer",
+            customerPhone: customerPhone.trim() || null,
+            notes: billNotes.trim() || null,
+            discountType,
+            discountValue: Number(discountValue) || 0,
+            paymentMode: effectiveMode,
+            paidAmount:
+              effectiveMode === "CREDIT" ? Number(creditPaidNow) || 0 : undefined,
+            upfrontMethod: creditUpfrontMethod,
+            cashPaid: Number(splitCash) || 0,
+            upiPaid: Number(splitUpi) || 0,
+            cardPaid: Number(splitCard) || 0,
+            items: cart.map((l) => ({
+              productId: l.product.id,
+              qty: l.qty,
+              discountPct: l.discountPct,
+            })),
+          },
+        });
+
+        setCreatedInvoice(built.invoice);
+        resetBillUi();
+        showToast("Offline Mode: Bill saved & queued for cron sync ✓");
+      };
+
       try {
+        if (typeof navigator !== "undefined" && !navigator.onLine) {
+          saveOfflineBill();
+          return;
+        }
+
         const res = await fetch("/api/pos/invoices", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -837,29 +978,15 @@ export function PosBillingClient({
             (data.updatedProducts as ProductDTO[]).map((p) => [p.id, p])
           );
           setProducts((prev) => prev.map((p) => map.get(p.id) ?? p));
+          offlineSync?.updateCachedProducts((prev) =>
+            prev.map((p) => map.get(p.id) ?? p)
+          );
         }
-
-        setAutoPrintInvoice(Boolean(options?.autoPrint));
+        offlineSync?.prependCachedInvoice(data.invoice);
         setCreatedInvoice(data.invoice);
-        setCart([]);
-        setCustomerName("");
-        setCustomerPhone("");
-        setBillNotes("");
-        setShowNoteInput(false);
-        setDiscountValue("");
-        setCashTendered("");
-        setSplitCash("");
-        setSplitUpi("");
-        setSplitCard("");
-        setCreditPaidNow("");
-        if (options?.clearPaidQrOnly || activePaymentQr?.status === "PAID") {
-          setActivePaymentQr(null);
-          setQrRemainingSec(0);
-        } else if (activePaymentQr) {
-          cancelActivePaymentQr();
-        }
+        resetBillUi();
       } catch {
-        setError("Network error while saving bill.");
+        saveOfflineBill();
       } finally {
         setSubmitting(false);
       }
@@ -882,6 +1009,9 @@ export function PosBillingClient({
       splitCard,
       activePaymentQr,
       cancelActivePaymentQr,
+      store,
+      offlineSync,
+      showToast,
     ]
   );
 

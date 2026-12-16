@@ -26,6 +26,8 @@ import { formatDateTime, formatINR, generateBarcodeValue } from "@/lib/format";
 import { playScanBeep } from "@/lib/sound";
 import { BarcodeTagModal } from "@/components/BarcodeTagModal";
 import { MobileScannerModal } from "@/components/MobileScannerModal";
+import { useOfflineSync } from "@/components/OfflineSyncProvider";
+import { generateClientOpId } from "@/lib/offline-store";
 import {
   useScannerScreen,
   useScannerSync,
@@ -106,6 +108,7 @@ export function ProductsManagerClient({
   );
 
   const scannerSync = useScannerSync();
+  const offlineSync = useOfflineSync();
   const isInitialMountRef = useRef(true);
 
   const [form, setForm] = useState({
@@ -138,8 +141,35 @@ export function ProductsManagerClient({
       pageNum: number;
       append: boolean;
     }) => {
+      const filterOffline = () => {
+        const pool = offlineSync?.snapshot?.products ?? [];
+        if (pool.length === 0) return;
+        const ql = opts.q.trim().toLowerCase();
+        const filtered = pool.filter((p) => {
+          if (opts.category !== "ALL" && p.category !== opts.category) return false;
+          if (opts.status === "OUT_OF_STOCK" && p.stockQty > 0) return false;
+          if (opts.status === "LOW_STOCK" && (p.stockQty <= 0 || p.stockQty > p.lowStockAt)) return false;
+          if (opts.status === "IN_STOCK" && p.stockQty <= 0) return false;
+          if (!ql) return true;
+          return (
+            p.name.toLowerCase().includes(ql) ||
+            (p.brand ?? "").toLowerCase().includes(ql) ||
+            p.barcode.toLowerCase().includes(ql) ||
+            p.sku.toLowerCase().includes(ql)
+          );
+        });
+        setProducts(filtered.slice(0, opts.pageNum * PAGE_SIZE));
+        setTotalCount(filtered.length);
+        setHasMore(filtered.length > opts.pageNum * PAGE_SIZE);
+        setPage(opts.pageNum);
+      };
+
       setLoadingList(true);
       try {
+        if (typeof navigator !== "undefined" && !navigator.onLine) {
+          filterOffline();
+          return;
+        }
         const params = new URLSearchParams({
           page: String(opts.pageNum),
           limit: String(PAGE_SIZE),
@@ -149,7 +179,10 @@ export function ProductsManagerClient({
         if (opts.status !== "ALL") params.set("stockStatus", opts.status);
 
         const res = await fetch(`/api/pos/products?${params.toString()}`);
-        if (!res.ok) return;
+        if (!res.ok) {
+          filterOffline();
+          return;
+        }
         const data = await res.json();
         setProducts((prev) =>
           opts.append ? [...prev, ...data.products] : data.products
@@ -163,11 +196,13 @@ export function ProductsManagerClient({
         if (data.stockSummary) {
           setStockSummary(data.stockSummary);
         }
+      } catch {
+        filterOffline();
       } finally {
         setLoadingList(false);
       }
     },
-    []
+    [offlineSync?.snapshot?.products]
   );
 
   useEffect(() => {
@@ -400,7 +435,41 @@ export function ProductsManagerClient({
 
     const qtyDelta = stockAction === "INWARD" ? rawQty : -rawQty;
     setSavingStock(true);
+
+    const queueOfflineStock = () => {
+      const nextQty = Math.max(
+        0,
+        Number((stockProduct.stockQty + qtyDelta).toFixed(3))
+      );
+      const updated = { ...stockProduct, stockQty: nextQty };
+      setStockProduct(updated);
+      setProducts((prev) =>
+        prev.map((item) => (item.id === updated.id ? updated : item))
+      );
+      offlineSync?.updateCachedProducts((prev) =>
+        prev.map((item) => (item.id === updated.id ? updated : item))
+      );
+      offlineSync?.enqueueOp({
+        type: "STOCK_ADJUST",
+        label: `Stock ${qtyDelta > 0 ? "+" : ""}${qtyDelta} • ${stockProduct.name}`,
+        payload: {
+          productId: stockProduct.id,
+          type: stockAction === "INWARD" ? "INWARD" : "ADJUSTMENT",
+          qtyDelta,
+          reference: stockReason,
+        },
+      });
+      setScanToast(
+        `Offline: ${stockProduct.name} stock updated locally (${nextQty} ${stockProduct.unit}) • Queued for sync`
+      );
+      setTimeout(() => setScanToast(null), 3500);
+    };
+
     try {
+      if (typeof navigator !== "undefined" && !navigator.onLine) {
+        queueOfflineStock();
+        return;
+      }
       const res = await fetch(`/api/pos/products/${stockProduct.id}/stock`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -418,11 +487,18 @@ export function ProductsManagerClient({
             item.id === data.product.id ? data.product : item
           )
         );
+        offlineSync?.updateCachedProducts((prev) =>
+          prev.map((item) =>
+            item.id === data.product.id ? data.product : item
+          )
+        );
         if (data.movement) {
           setMovements((prev) => [data.movement, ...prev]);
         }
         await refreshCurrentView();
       }
+    } catch {
+      queueOfflineStock();
     } finally {
       setSavingStock(false);
     }
@@ -487,17 +563,76 @@ export function ProductsManagerClient({
     e.preventDefault();
     setFormError(null);
     setSaving(true);
-    try {
-      const payload = {
-        ...form,
-        expiryDate: form.expiryDate || null,
-        costPrice: Number(form.costPrice) || 0,
-        mrp: Number(form.mrp) || Number(form.sellingPrice) || 0,
-        sellingPrice: Number(form.sellingPrice) || 0,
-        gstRate: Number(form.gstRate) || 0,
-        stockQty: Number(form.stockQty) || 0,
-        lowStockAt: Number(form.lowStockAt) || 5,
+    const payload = {
+      ...form,
+      expiryDate: form.expiryDate || null,
+      costPrice: Number(form.costPrice) || 0,
+      mrp: Number(form.mrp) || Number(form.sellingPrice) || 0,
+      sellingPrice: Number(form.sellingPrice) || 0,
+      gstRate: Number(form.gstRate) || 0,
+      stockQty: Number(form.stockQty) || 0,
+      lowStockAt: Number(form.lowStockAt) || 5,
+    };
+
+    const queueOfflineCreate = () => {
+      if (editingProduct) {
+        setFormError(
+          "Editing existing items requires internet. You can add new items or adjust stock offline."
+        );
+        return;
+      }
+      const localId = generateClientOpId("offline_prod");
+      const cleanBarcode =
+        payload.barcode.trim() || generateBarcodeValue(isGrocery ? "890" : "200");
+      const cleanSku =
+        payload.sku.trim().toUpperCase() || `SKU-${cleanBarcode.slice(-6)}`;
+      const localProduct: ProductDTO = {
+        id: localId,
+        storeId: store.id,
+        name: payload.name.trim() || `Product ${cleanBarcode}`,
+        sku: cleanSku,
+        barcode: cleanBarcode,
+        category: payload.category || "General",
+        brand: payload.brand.trim() || null,
+        size: payload.size.trim() || null,
+        color: payload.color.trim() || null,
+        fabric: payload.fabric.trim() || null,
+        unit: payload.unit.trim() || "pcs",
+        packSize: payload.packSize.trim() || null,
+        allowDecimalQty: Boolean(payload.allowDecimalQty),
+        batchNo: null,
+        expiryDate: payload.expiryDate,
+        hsnCode: payload.hsnCode.trim() || null,
+        costPrice: payload.costPrice,
+        mrp: payload.mrp,
+        sellingPrice: payload.sellingPrice,
+        gstRate: payload.gstRate,
+        stockQty: payload.stockQty,
+        lowStockAt: payload.lowStockAt,
+        isActive: true,
       };
+      setProducts((prev) => [localProduct, ...prev]);
+      offlineSync?.updateCachedProducts((prev) => [localProduct, ...prev]);
+      offlineSync?.enqueueOp({
+        type: "PRODUCT_CREATE",
+        label: `New Product • ${localProduct.name}`,
+        payload: {
+          localId,
+          ...payload,
+          barcode: cleanBarcode,
+          sku: cleanSku,
+        },
+      });
+      setModalOpen(false);
+      setScanToast(`Offline: "${localProduct.name}" saved locally & queued for sync`);
+      setTimeout(() => setScanToast(null), 3500);
+    };
+
+    try {
+      if (typeof navigator !== "undefined" && !navigator.onLine) {
+        queueOfflineCreate();
+        return;
+      }
 
       const url = editingProduct
         ? `/api/pos/products/${editingProduct.id}`
@@ -515,10 +650,18 @@ export function ProductsManagerClient({
         return;
       }
 
+      if (data.product) {
+        offlineSync?.updateCachedProducts((prev) => {
+          const exists = prev.some((item) => item.id === data.product.id);
+          return exists
+            ? prev.map((item) => (item.id === data.product.id ? data.product : item))
+            : [data.product, ...prev];
+        });
+      }
       await refreshCurrentView();
       setModalOpen(false);
     } catch {
-      setFormError("Network error while saving item.");
+      queueOfflineCreate();
     } finally {
       setSaving(false);
     }
@@ -532,17 +675,46 @@ export function ProductsManagerClient({
         item.id === p.id ? { ...item, stockQty: nextQty } : item
       )
     );
-    const res = await fetch(`/api/pos/products/${p.id}/stock`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        type: delta > 0 ? "INWARD" : "ADJUSTMENT",
-        qtyDelta: delta,
-        reference: "Quick counter adjust",
-      }),
-    });
-    if (res.ok) {
-      await refreshCurrentView();
+    offlineSync?.updateCachedProducts((prev) =>
+      prev.map((item) =>
+        item.id === p.id ? { ...item, stockQty: nextQty } : item
+      )
+    );
+
+    const queueOfflineQuick = () => {
+      offlineSync?.enqueueOp({
+        type: "STOCK_ADJUST",
+        label: `Stock ${delta > 0 ? "+" : ""}${delta} • ${p.name}`,
+        payload: {
+          productId: p.id,
+          type: delta > 0 ? "INWARD" : "ADJUSTMENT",
+          qtyDelta: delta,
+          reference: "Quick counter adjust",
+        },
+      });
+    };
+
+    try {
+      if (typeof navigator !== "undefined" && !navigator.onLine) {
+        queueOfflineQuick();
+        return;
+      }
+      const res = await fetch(`/api/pos/products/${p.id}/stock`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          type: delta > 0 ? "INWARD" : "ADJUSTMENT",
+          qtyDelta: delta,
+          reference: "Quick counter adjust",
+        }),
+      });
+      if (res.ok) {
+        await refreshCurrentView();
+      } else {
+        queueOfflineQuick();
+      }
+    } catch {
+      queueOfflineQuick();
     }
   }
 
