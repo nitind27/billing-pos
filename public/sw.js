@@ -1,4 +1,4 @@
-const CACHE_NAME = "vastrabill-pos-v6";
+const CACHE_NAME = "vastrabill-pos-v7";
 const STATIC_SHELL = [
   "/login",
   "/manifest.webmanifest",
@@ -40,10 +40,14 @@ async function fetchWithTimeout(request, ms = 8000) {
   }
 }
 
-function stripVaryResponse(res, bodyBuffer) {
+function cleanCachedResponse(res, bodyBuffer) {
   const headers = new Headers(res.headers);
+  // Remove headers that conflict with decoded body buffers or RSC Vary matching
   headers.delete("vary");
   headers.delete("cache-control");
+  headers.delete("content-encoding");
+  headers.delete("content-length");
+  headers.delete("transfer-encoding");
   return new Response(bodyBuffer, {
     status: res.status,
     statusText: res.statusText,
@@ -58,7 +62,7 @@ async function cacheHtmlAndReferencedAssets(pathKey, res) {
     if (!ct.includes("text/html")) return;
 
     const htmlText = await res.text();
-    const cleanRes = stripVaryResponse(res, htmlText);
+    const cleanRes = cleanCachedResponse(res, htmlText);
     const cache = await caches.open(CACHE_NAME);
     await cache.put(new Request(self.location.origin + pathKey), cleanRes);
 
@@ -87,7 +91,7 @@ async function cacheRscResponse(pathKey, res) {
   try {
     if (!res || !res.ok || res.redirected || res.type !== "basic") return;
     const buf = await res.arrayBuffer();
-    const cleanRes = stripVaryResponse(res, buf);
+    const cleanRes = cleanCachedResponse(res, buf);
     const cache = await caches.open(CACHE_NAME);
     await cache.put(
       new Request(self.location.origin + "/__rsc" + pathKey),
@@ -163,8 +167,12 @@ self.addEventListener("fetch", (event) => {
 
     event.respondWith(
       (async () => {
+        const cachedRsc = await caches.match(
+          self.location.origin + "/__rsc" + url.pathname,
+          { ignoreVary: true }
+        );
         try {
-          const res = await fetchWithTimeout(request, 6000);
+          const res = await fetchWithTimeout(request, cachedRsc ? 2200 : 8000);
           if (res.ok && !res.redirected) {
             cacheRscResponse(url.pathname, res.clone()).finally(finishBg);
           } else {
@@ -173,10 +181,6 @@ self.addEventListener("fetch", (event) => {
           return res;
         } catch {
           finishBg();
-          const cachedRsc = await caches.match(
-            self.location.origin + "/__rsc" + url.pathname,
-            { ignoreVary: true }
-          );
           if (cachedRsc) return cachedRsc;
           // Forces Next.js <Link> to cleanly navigate as HTML -> instant offline cache hit!
           return Response.error();
@@ -201,8 +205,12 @@ self.addEventListener("fetch", (event) => {
 
     event.respondWith(
       (async () => {
+        const cachedExact = await caches.match(
+          self.location.origin + url.pathname,
+          { ignoreVary: true }
+        );
         try {
-          const res = await fetchWithTimeout(request, 8000);
+          const res = await fetchWithTimeout(request, cachedExact ? 2500 : 9000);
           if (res.ok && res.type === "basic") {
             const finalPath = res.redirected
               ? new URL(res.url).pathname
@@ -216,11 +224,7 @@ self.addEventListener("fetch", (event) => {
           return res;
         } catch {
           finishBg();
-          const exact = await caches.match(
-            self.location.origin + url.pathname,
-            { ignoreVary: true }
-          );
-          if (exact) return exact;
+          if (cachedExact) return cachedExact;
 
           const posFallback = await caches.match(
             self.location.origin + "/pos",

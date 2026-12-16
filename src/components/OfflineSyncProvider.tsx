@@ -406,8 +406,8 @@ export function OfflineSyncProvider({
       if (cancelled) return;
 
       // Gently warm-cache POS routes 1-by-1 in background so page load stays instant
-      if (!sessionStorage.getItem("vb_pwa_warm_v6")) {
-        sessionStorage.setItem("vb_pwa_warm_v6", "1");
+      if (!sessionStorage.getItem("vb_pwa_warm_v7")) {
+        sessionStorage.setItem("vb_pwa_warm_v7", "1");
         const routes = [
           "/pos",
           "/pos/products",
@@ -423,10 +423,10 @@ export function OfflineSyncProvider({
             credentials: "same-origin",
             headers: { Accept: "text/html" },
           }).catch(() => {});
-          await new Promise((res) => window.setTimeout(res, 250));
+          await new Promise((res) => window.setTimeout(res, 450));
         }
       }
-    }, 600);
+    }, 1800);
     return () => {
       cancelled = true;
       window.clearTimeout(t);
