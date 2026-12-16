@@ -412,18 +412,18 @@ export function OfflineSyncProvider({
       "/pos/staff",
     ];
     try {
-      const reg = await navigator.serviceWorker?.ready;
-      const targetSw = navigator.serviceWorker?.controller ?? reg?.active;
-      if (targetSw) {
-        targetSw.postMessage({ type: "PRECACHE_POS_SHELL", routes });
-      }
-      for (const r of routes) {
+      await navigator.serviceWorker?.ready;
+      for (let i = 0; i < routes.length; i += 2) {
         if (!navigator.onLine) break;
-        await fetch(r, {
-          credentials: "same-origin",
-          headers: { Accept: "text/html" },
-        }).catch(() => {});
-        await new Promise((res) => window.setTimeout(res, 150));
+        const chunk = routes.slice(i, i + 2);
+        await Promise.allSettled(
+          chunk.map((r) =>
+            fetch(r, {
+              credentials: "same-origin",
+              headers: { Accept: "text/html" },
+            })
+          )
+        );
       }
       try {
         localStorage.setItem(`vb_pwa_offline_ready_v8_${store.id}`, "1");
