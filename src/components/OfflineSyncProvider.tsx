@@ -28,6 +28,14 @@ import type {
   StoreDTO,
 } from "@/types/pos";
 import {
+  idbLoadQueue,
+  idbLoadSchedule,
+  idbLoadSnapshot,
+  idbSaveQueue,
+  idbSaveSchedule,
+  idbSaveSnapshot,
+} from "@/lib/offline-db";
+import {
   generateClientOpId,
   loadOfflineQueue,
   loadOfflineSnapshot,
@@ -132,11 +140,30 @@ export function OfflineSyncProvider({
     scheduleRef.current = schedule;
   }, [schedule]);
 
+  // Hydrate full non-5MB-limited IndexedDB local store on mount
+  useEffect(() => {
+    let cancelled = false;
+    Promise.all([
+      idbLoadSnapshot(store.id),
+      idbLoadQueue(store.id),
+      idbLoadSchedule(store.id),
+    ]).then(([snap, q, sched]) => {
+      if (cancelled) return;
+      if (snap) setSnapshot(snap);
+      if (q.length > 0) setQueue(q);
+      setSchedule(sched);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [store.id]);
+
   const updateSchedule = useCallback(
     (partial: Partial<SyncScheduleConfig>) => {
       setSchedule((prev) => {
         const next = { ...prev, ...partial };
         saveSyncSchedule(store.id, next);
+        void idbSaveSchedule(store.id, next);
         return next;
       });
     },
@@ -158,6 +185,7 @@ export function OfflineSyncProvider({
         cachedAt: data.serverTime || new Date().toISOString(),
       };
       saveOfflineSnapshot(store.id, nextSnap);
+      void idbSaveSnapshot(store.id, nextSnap);
       setSnapshot(nextSnap);
       return true;
     } catch {
@@ -215,6 +243,7 @@ export function OfflineSyncProvider({
           (op) => !syncedSet.has(op.clientOpId)
         );
         saveOfflineQueue(store.id, remaining);
+        void idbSaveQueue(store.id, remaining);
         setQueue(remaining);
 
         if (data.store) {
@@ -226,6 +255,7 @@ export function OfflineSyncProvider({
             cachedAt: data.serverTime || new Date().toISOString(),
           };
           saveOfflineSnapshot(store.id, nextSnap);
+          void idbSaveSnapshot(store.id, nextSnap);
           setSnapshot(nextSnap);
         }
 
@@ -273,6 +303,7 @@ export function OfflineSyncProvider({
       setQueue((prev) => {
         const next = [...prev, op];
         saveOfflineQueue(store.id, next);
+        void idbSaveQueue(store.id, next);
         return next;
       });
       return op;
@@ -285,6 +316,7 @@ export function OfflineSyncProvider({
       setQueue((prev) => {
         const next = prev.filter((op) => op.clientOpId !== clientOpId);
         saveOfflineQueue(store.id, next);
+        void idbSaveQueue(store.id, next);
         return next;
       });
     },
@@ -307,6 +339,7 @@ export function OfflineSyncProvider({
           cachedAt: new Date().toISOString(),
         };
         saveOfflineSnapshot(store.id, next);
+        void idbSaveSnapshot(store.id, next);
         return next;
       });
     },
@@ -329,6 +362,7 @@ export function OfflineSyncProvider({
           cachedAt: new Date().toISOString(),
         };
         saveOfflineSnapshot(store.id, next);
+        void idbSaveSnapshot(store.id, next);
         return next;
       });
     },
@@ -351,6 +385,7 @@ export function OfflineSyncProvider({
           cachedAt: new Date().toISOString(),
         };
         saveOfflineSnapshot(store.id, next);
+        void idbSaveSnapshot(store.id, next);
         return next;
       });
     },
@@ -486,8 +521,8 @@ export function OfflineSyncProvider({
                   </h3>
                   <p className="text-[11px] text-slate-300">
                     {online
-                      ? "Online — Ready to sync queued local data to server"
-                      : "Offline — Billing, Stock & Printing continue working locally"}
+                      ? "Online — IndexedDB Local Storage Active & Ready to Sync"
+                      : "Offline — Working locally from IndexedDB Browser Storage"}
                   </p>
                 </div>
               </div>
