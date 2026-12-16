@@ -1,4 +1,4 @@
-const CACHE_NAME = "vastrabill-pos-v5";
+const CACHE_NAME = "vastrabill-pos-v6";
 const STATIC_SHELL = [
   "/login",
   "/manifest.webmanifest",
@@ -30,7 +30,7 @@ self.addEventListener("activate", (event) => {
   );
 });
 
-async function fetchWithTimeout(request, ms = 2800) {
+async function fetchWithTimeout(request, ms = 8000) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), ms);
   try {
@@ -53,18 +53,19 @@ function stripVaryResponse(res, bodyBuffer) {
 
 async function cacheHtmlAndReferencedAssets(pathKey, res) {
   try {
-    if (!res || !res.ok || res.redirected || res.type !== "basic") return;
+    if (!res || !res.ok || res.type !== "basic") return;
     const ct = (res.headers.get("content-type") || "").toLowerCase();
     if (!ct.includes("text/html")) return;
 
-    const htmlText = await res.clone().text();
+    const htmlText = await res.text();
     const cleanRes = stripVaryResponse(res, htmlText);
     const cache = await caches.open(CACHE_NAME);
     await cache.put(new Request(self.location.origin + pathKey), cleanRes);
 
-    // Pre-cache every JS/CSS static bundle referenced in this HTML shell
+    // Pre-cache every JS/CSS/font static asset referenced in this HTML shell
     const assetMatches =
-      htmlText.match(/\/_next\/static\/[^"'\s\\)>]+\.(?:js|css|woff2?)/g) || [];
+      htmlText.match(/\/_next\/static\/[a-zA-Z0-9_.\-/]+\.(?:js|css|woff2?)/g) ||
+      [];
     const uniqueAssets = Array.from(new Set(assetMatches));
     await Promise.allSettled(
       uniqueAssets.map(async (assetPath) => {
@@ -85,7 +86,7 @@ async function cacheHtmlAndReferencedAssets(pathKey, res) {
 async function cacheRscResponse(pathKey, res) {
   try {
     if (!res || !res.ok || res.redirected || res.type !== "basic") return;
-    const buf = await res.clone().arrayBuffer();
+    const buf = await res.arrayBuffer();
     const cleanRes = stripVaryResponse(res, buf);
     const cache = await caches.open(CACHE_NAME);
     await cache.put(
@@ -104,7 +105,7 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
-  // Dynamic API calls are handled directly by OfflineSyncProvider / local queue
+  // Dynamic API calls are handled directly by OfflineSyncProvider / IndexedDB queue
   if (url.pathname.startsWith("/api/")) return;
 
   // Cache-first for static icons & manifest
@@ -134,13 +135,17 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(
       caches.match(url.href, { ignoreVary: true }).then((cached) => {
         if (cached) return cached;
-        return fetchWithTimeout(request, 5000).then((res) => {
-          if (res.ok) {
-            const copy = res.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(url.href, copy));
-          }
-          return res;
-        });
+        return fetchWithTimeout(request, 8000)
+          .then((res) => {
+            if (res.ok) {
+              const copy = res.clone();
+              caches
+                .open(CACHE_NAME)
+                .then((cache) => cache.put(url.href, copy));
+            }
+            return res;
+          })
+          .catch(() => new Response("", { status: 504 }));
       })
     );
     return;
@@ -150,44 +155,67 @@ self.addEventListener("fetch", (event) => {
   const isRsc =
     request.headers.get("RSC") === "1" || url.searchParams.has("_rsc");
   if (isRsc && (url.pathname.startsWith("/pos") || url.pathname === "/login")) {
+    let finishBg;
+    const bgPromise = new Promise((r) => {
+      finishBg = r;
+    });
+    event.waitUntil(bgPromise);
+
     event.respondWith(
-      fetchWithTimeout(request, 2500)
-        .then((res) => {
+      (async () => {
+        try {
+          const res = await fetchWithTimeout(request, 6000);
           if (res.ok && !res.redirected) {
-            event.waitUntil(cacheRscResponse(url.pathname, res.clone()));
+            cacheRscResponse(url.pathname, res.clone()).finally(finishBg);
+          } else {
+            finishBg();
           }
           return res;
-        })
-        .catch(async () => {
+        } catch {
+          finishBg();
           const cachedRsc = await caches.match(
             self.location.origin + "/__rsc" + url.pathname,
             { ignoreVary: true }
           );
           if (cachedRsc) return cachedRsc;
-          // Returning network error causes Next.js <Link> to cleanly fall back to MPA navigate -> cached HTML!
+          // Forces Next.js <Link> to cleanly navigate as HTML -> instant offline cache hit!
           return Response.error();
-        })
+        }
+      })()
     );
     return;
   }
 
-  // Full HTML page navigations & warm-up HTML fetches for /pos* and /login
+  // Full HTML page navigations & warm-up HTML fetches
   if (
     request.mode === "navigate" ||
     url.pathname.startsWith("/pos") ||
-    url.pathname === "/login"
+    url.pathname === "/login" ||
+    url.pathname === "/"
   ) {
+    let finishBg;
+    const bgPromise = new Promise((r) => {
+      finishBg = r;
+    });
+    event.waitUntil(bgPromise);
+
     event.respondWith(
-      fetchWithTimeout(request, 2800)
-        .then((res) => {
-          if (res.ok && !res.redirected && res.type === "basic") {
-            event.waitUntil(
-              cacheHtmlAndReferencedAssets(url.pathname, res.clone())
+      (async () => {
+        try {
+          const res = await fetchWithTimeout(request, 8000);
+          if (res.ok && res.type === "basic") {
+            const finalPath = res.redirected
+              ? new URL(res.url).pathname
+              : url.pathname;
+            cacheHtmlAndReferencedAssets(finalPath, res.clone()).finally(
+              finishBg
             );
+          } else {
+            finishBg();
           }
           return res;
-        })
-        .catch(async () => {
+        } catch {
+          finishBg();
           const exact = await caches.match(
             self.location.origin + url.pathname,
             { ignoreVary: true }
@@ -207,13 +235,14 @@ self.addEventListener("fetch", (event) => {
           if (loginFallback) return loginFallback;
 
           return new Response(
-            "<html><body style='font-family:sans-serif;padding:24px'><h2>Offline Mode</h2><p>Please open POS once while connected to internet to cache pages for offline use.</p></body></html>",
+            "<html><body style='font-family:sans-serif;padding:24px'><h2>Offline Mode</h2><p>Please open POS once while online to cache screens for offline billing.</p></body></html>",
             {
               status: 503,
               headers: { "Content-Type": "text/html; charset=utf-8" },
             }
           );
-        })
+        }
+      })()
     );
   }
 });

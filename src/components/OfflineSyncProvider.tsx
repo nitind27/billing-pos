@@ -392,14 +392,22 @@ export function OfflineSyncProvider({
     [store]
   );
 
-  // Initial warm-up of offline cache & POS PWA routes when opening POS online
+  // Initial warm-up of offline cache & staggered POS PWA routes when opening POS online
   useEffect(() => {
     if (!online) return;
-    const t = window.setTimeout(() => {
-      refreshSnapshot();
-      // Silently warm-cache all POS routes & bundles in Service Worker so offline switching works even without prior clicks
-      if (!sessionStorage.getItem("vb_pwa_warm_v5")) {
-        sessionStorage.setItem("vb_pwa_warm_v5", "1");
+    let cancelled = false;
+    const t = window.setTimeout(async () => {
+      const lastWarmRaw = sessionStorage.getItem("vb_last_sync_snap_ms");
+      const lastWarmMs = lastWarmRaw ? Number(lastWarmRaw) : 0;
+      if (!lastWarmMs || Date.now() - lastWarmMs > 45_000) {
+        sessionStorage.setItem("vb_last_sync_snap_ms", String(Date.now()));
+        await refreshSnapshot();
+      }
+      if (cancelled) return;
+
+      // Gently warm-cache POS routes 1-by-1 in background so page load stays instant
+      if (!sessionStorage.getItem("vb_pwa_warm_v6")) {
+        sessionStorage.setItem("vb_pwa_warm_v6", "1");
         const routes = [
           "/pos",
           "/pos/products",
@@ -409,17 +417,20 @@ export function OfflineSyncProvider({
           "/pos/settings",
           "/pos/staff",
         ];
-        void Promise.allSettled(
-          routes.map((r) =>
-            fetch(r, {
-              credentials: "same-origin",
-              headers: { Accept: "text/html" },
-            })
-          )
-        );
+        for (const r of routes) {
+          if (cancelled || !navigator.onLine) break;
+          await fetch(r, {
+            credentials: "same-origin",
+            headers: { Accept: "text/html" },
+          }).catch(() => {});
+          await new Promise((res) => window.setTimeout(res, 250));
+        }
       }
-    }, 250);
-    return () => window.clearTimeout(t);
+    }, 600);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(t);
+    };
   }, [online, refreshSnapshot]);
 
   // Auto-sync when internet reconnects
