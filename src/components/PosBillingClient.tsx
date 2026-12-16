@@ -632,9 +632,46 @@ export function PosBillingClient({
   const triggerUpiQr = useCallback(
     async (amount: number) => {
       if (amount <= 0) return;
+      const buildOfflineUpiQr = (): boolean => {
+        if (!store.upiId?.trim()) return false;
+        const upiId = store.upiId.trim();
+        const upiName = (store.upiName || store.name || "Store").trim();
+        const upiLink = buildUpiLink({
+          upiId,
+          upiName,
+          amount,
+          invoiceNo: `OFF${String(Date.now()).slice(-5)}`,
+        });
+        const expIso = new Date(Date.now() + 5 * 60_000).toISOString();
+        setLiveShowUpiQrOnScanner(true);
+        setActivePaymentQr({
+          orderId: `off_qr_${Date.now()}`,
+          amount,
+          currency: "INR",
+          status: "ACTIVE",
+          qrBase64: null,
+          upiUri: upiLink,
+          upiId,
+          upiName,
+          storeName: store.name,
+          stationLabel: "Offline Counter",
+          expiresAt: expIso,
+          paidAt: null,
+          createdAt: new Date().toISOString(),
+        });
+        setQrRemainingSec(300);
+        return true;
+      };
+
       setGeneratingQr(true);
       setQrError(null);
       try {
+        if (typeof navigator !== "undefined" && !navigator.onLine) {
+          if (!buildOfflineUpiQr()) {
+            setQrError("Offline mode: Add Store UPI ID in Settings to generate local UPI QR.");
+          }
+          return;
+        }
         const res = await fetch("/api/pos/payments/upi-qr", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -670,12 +707,14 @@ export function PosBillingClient({
           );
         }
       } catch {
-        setQrError("Network error while generating UPI QR.");
+        if (!buildOfflineUpiQr()) {
+          setQrError("Offline: Could not reach server for UPI QR.");
+        }
       } finally {
         setGeneratingQr(false);
       }
     },
-    [stationId, phoneConnected, showToast]
+    [phoneConnected, showToast, stationId, store.name, store.upiId, store.upiName]
   );
 
   const confirmUpiQrPaid = useCallback(async () => {

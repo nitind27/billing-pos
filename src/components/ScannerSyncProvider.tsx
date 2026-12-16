@@ -159,6 +159,7 @@ export function ScannerSyncProvider({
   useEffect(() => {
     let cancelled = false;
     async function initStation() {
+      if (typeof navigator !== "undefined" && !navigator.onLine) return;
       let savedId = "";
       try {
         savedId = localStorage.getItem(getStorageKey(store.id)) || "";
@@ -169,37 +170,41 @@ export function ScannerSyncProvider({
       const params = new URLSearchParams();
       if (savedId) params.set("stationId", savedId);
 
-      const res = await fetch(`/api/scanner/station?${params.toString()}`);
-      if (!res.ok || cancelled) return;
-      const data = await res.json();
-      if (cancelled || !data.station) return;
-
-      const loaded: ScannerStationDTO = data.station;
-      setStation(loaded);
-      setLabelDraft(loaded.label);
-
       try {
-        localStorage.setItem(getStorageKey(store.id), loaded.id);
+        const res = await fetch(`/api/scanner/station?${params.toString()}`);
+        if (!res.ok || cancelled) return;
+        const data = await res.json();
+        if (cancelled || !data.station) return;
+
+        const loaded: ScannerStationDTO = data.station;
+        setStation(loaded);
+        setLabelDraft(loaded.label);
+
+        try {
+          localStorage.setItem(getStorageKey(store.id), loaded.id);
+        } catch {
+          // Ignore storage errors
+        }
+
+        const origins: string[] = Array.isArray(data.suggestedOrigins)
+          ? data.suggestedOrigins
+          : [];
+        setSuggestedOrigins(origins);
+        const browserOrigin =
+          typeof window !== "undefined" ? window.location.origin : "";
+        const isLocal =
+          typeof window !== "undefined" &&
+          (window.location.hostname === "localhost" ||
+            window.location.hostname === "127.0.0.1");
+        setSelectedOrigin(
+          isLocal && origins.length > 0 ? origins[0] : browserOrigin || origins[0] || ""
+        );
+
+        if (activeScreenRef.current !== "OTHER") {
+          syncActiveScreenToServer(activeScreenRef.current, loaded.id);
+        }
       } catch {
-        // Ignore storage errors
-      }
-
-      const origins: string[] = Array.isArray(data.suggestedOrigins)
-        ? data.suggestedOrigins
-        : [];
-      setSuggestedOrigins(origins);
-      const browserOrigin =
-        typeof window !== "undefined" ? window.location.origin : "";
-      const isLocal =
-        typeof window !== "undefined" &&
-        (window.location.hostname === "localhost" ||
-          window.location.hostname === "127.0.0.1");
-      setSelectedOrigin(
-        isLocal && origins.length > 0 ? origins[0] : browserOrigin || origins[0] || ""
-      );
-
-      if (activeScreenRef.current !== "OTHER") {
-        syncActiveScreenToServer(activeScreenRef.current, loaded.id);
+        // Offline or unreachable server — skip scanner pairing silently
       }
     }
 
@@ -261,7 +266,9 @@ export function ScannerSyncProvider({
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 
     const connect = () => {
-      if (closed) return;
+      if (closed || (typeof navigator !== "undefined" && !navigator.onLine)) {
+        return;
+      }
       const url = `/api/scanner/stream?stationId=${encodeURIComponent(
         station.id
       )}&afterSeq=${lastSeqRef.current}`;

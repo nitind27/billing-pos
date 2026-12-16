@@ -362,9 +362,9 @@ export function OfflineSyncProvider({
     if (!online) return;
     const t = window.setTimeout(() => {
       refreshSnapshot();
-      // Silently warm-cache all POS routes in Service Worker so offline switching works even without prior clicks
-      if (!sessionStorage.getItem("vb_pwa_routes_warmed")) {
-        sessionStorage.setItem("vb_pwa_routes_warmed", "1");
+      // Silently warm-cache all POS routes & bundles in Service Worker so offline switching works even without prior clicks
+      if (!sessionStorage.getItem("vb_pwa_warm_v5")) {
+        sessionStorage.setItem("vb_pwa_warm_v5", "1");
         const routes = [
           "/pos",
           "/pos/products",
@@ -375,7 +375,12 @@ export function OfflineSyncProvider({
           "/pos/staff",
         ];
         void Promise.allSettled(
-          routes.map((r) => fetch(r, { credentials: "same-origin" }))
+          routes.map((r) =>
+            fetch(r, {
+              credentials: "same-origin",
+              headers: { Accept: "text/html" },
+            })
+          )
         );
       }
     }, 250);
