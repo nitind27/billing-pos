@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import {
   ArrowDownLeft,
   ArrowUpRight,
@@ -55,6 +55,19 @@ export function CustomerLedgerClient({
   const [summary, setSummary] = useState(initialSummary);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<"ALL" | "DUE" | "SETTLED">("ALL");
+
+  const displayedCustomers = useMemo(() => {
+    const cached = offlineSync?.snapshot?.customers;
+    if (!cached || cached.length === 0) return customers;
+    const snapMap = new Map(cached.map((c) => [c.id, c]));
+    const updated = customers.map((c) => snapMap.get(c.id) ?? c);
+    if (!search.trim() && filter === "ALL") {
+      const existingIds = new Set(updated.map((c) => c.id));
+      const extras = cached.filter((c) => !existingIds.has(c.id));
+      if (extras.length > 0) return [...extras, ...updated];
+    }
+    return updated;
+  }, [offlineSync, customers, search, filter]);
 
   const [selectedCustomer, setSelectedCustomer] =
     useState<CustomerLedgerSummaryDTO | null>(null);
@@ -453,7 +466,7 @@ export function CustomerLedgerClient({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {customers.map((c) => {
+                {displayedCustomers.map((c) => {
                   const isSelected = selectedCustomer?.id === c.id;
                   return (
                     <tr

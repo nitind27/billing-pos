@@ -125,6 +125,14 @@ export function OfflineSyncProvider({
     loadSyncSchedule(store.id)
   );
   const [syncing, setSyncing] = useState(false);
+  const [offlineShellReady, setOfflineShellReady] = useState<boolean>(() => {
+    if (typeof window === "undefined") return false;
+    try {
+      return localStorage.getItem(`vb_pwa_offline_ready_v8_${store.id}`) === "1";
+    } catch {
+      return false;
+    }
+  });
   const [modalOpen, setModalOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -392,7 +400,61 @@ export function OfflineSyncProvider({
     [store]
   );
 
-  // Initial warm-up of offline cache & staggered POS PWA routes when opening POS online
+  const precacheAllPos = useCallback(async () => {
+    if (typeof navigator === "undefined" || !navigator.onLine) return false;
+    const routes = [
+      "/pos",
+      "/pos/products",
+      "/pos/invoices",
+      "/pos/ledger",
+      "/pos/dashboard",
+      "/pos/settings",
+      "/pos/staff",
+    ];
+    try {
+      const reg = await navigator.serviceWorker?.ready;
+      const targetSw = navigator.serviceWorker?.controller ?? reg?.active;
+      if (targetSw) {
+        targetSw.postMessage({ type: "PRECACHE_POS_SHELL", routes });
+      }
+      for (const r of routes) {
+        if (!navigator.onLine) break;
+        await fetch(r, {
+          credentials: "same-origin",
+          headers: { Accept: "text/html" },
+        }).catch(() => {});
+        await new Promise((res) => window.setTimeout(res, 150));
+      }
+      try {
+        localStorage.setItem(`vb_pwa_offline_ready_v8_${store.id}`, "1");
+      } catch {
+        // Ignore
+      }
+      setOfflineShellReady(true);
+      return true;
+    } catch {
+      return false;
+    }
+  }, [store.id]);
+
+  // Listen for SW pre-cache completion message
+  useEffect(() => {
+    if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return;
+    const onMsg = (ev: MessageEvent) => {
+      if (ev.data?.type === "PRECACHE_POS_DONE") {
+        try {
+          localStorage.setItem(`vb_pwa_offline_ready_v8_${store.id}`, "1");
+        } catch {
+          // Ignore
+        }
+        setOfflineShellReady(true);
+      }
+    };
+    navigator.serviceWorker.addEventListener("message", onMsg);
+    return () => navigator.serviceWorker.removeEventListener("message", onMsg);
+  }, [store.id]);
+
+  // Initial warm-up of IndexedDB & all 7 POS PWA routes on very first load
   useEffect(() => {
     if (!online) return;
     let cancelled = false;
@@ -405,33 +467,18 @@ export function OfflineSyncProvider({
       }
       if (cancelled) return;
 
-      // Gently warm-cache POS routes 1-by-1 in background so page load stays instant
-      if (!sessionStorage.getItem("vb_pwa_warm_v7")) {
-        sessionStorage.setItem("vb_pwa_warm_v7", "1");
-        const routes = [
-          "/pos",
-          "/pos/products",
-          "/pos/invoices",
-          "/pos/ledger",
-          "/pos/dashboard",
-          "/pos/settings",
-          "/pos/staff",
-        ];
-        for (const r of routes) {
-          if (cancelled || !navigator.onLine) break;
-          await fetch(r, {
-            credentials: "same-origin",
-            headers: { Accept: "text/html" },
-          }).catch(() => {});
-          await new Promise((res) => window.setTimeout(res, 450));
-        }
+      const alreadyReady =
+        localStorage.getItem(`vb_pwa_offline_ready_v8_${store.id}`) === "1";
+      if (!alreadyReady || !sessionStorage.getItem("vb_pwa_warm_v8")) {
+        sessionStorage.setItem("vb_pwa_warm_v8", "1");
+        await precacheAllPos();
       }
-    }, 1800);
+    }, 800);
     return () => {
       cancelled = true;
       window.clearTimeout(t);
     };
-  }, [online, refreshSnapshot]);
+  }, [online, refreshSnapshot, precacheAllPos, store.id]);
 
   // Auto-sync when internet reconnects
   useEffect(() => {
@@ -532,8 +579,8 @@ export function OfflineSyncProvider({
                   </h3>
                   <p className="text-[11px] text-slate-300">
                     {online
-                      ? "Online — IndexedDB Local Storage Active & Ready to Sync"
-                      : "Offline — Working locally from IndexedDB Browser Storage"}
+                      ? `Online — IndexedDB + PWA Cache ${offlineShellReady ? "Ready ✓" : "Warming..."}`
+                      : "Offline — Running at full speed from IndexedDB & PWA Cache"}
                   </p>
                 </div>
               </div>
@@ -694,17 +741,20 @@ export function OfflineSyncProvider({
                   type="button"
                   disabled={!online || syncing}
                   onClick={async () => {
-                    const ok = await refreshSnapshot();
+                    const [ok] = await Promise.all([
+                      refreshSnapshot(),
+                      precacheAllPos(),
+                    ]);
                     setNotice(
                       ok
-                        ? "Offline catalog & customer cache updated!"
+                        ? "Offline catalog & all 7 PWA screens cached ✓ Ready for no-internet mode!"
                         : "Could not refresh offline cache."
                     );
                   }}
                   className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-50 cursor-pointer"
                 >
                   <Download className="h-4 w-4" />
-                  Update Offline Cache
+                  Cache All Offline
                 </button>
               </div>
 

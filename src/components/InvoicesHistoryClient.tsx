@@ -31,12 +31,10 @@ export function InvoicesHistoryClient({
     const cached = offlineSync?.snapshot?.invoices ?? [];
     if (cached.length === 0) return invoices;
     const byId = new Map<string, InvoiceDTO>();
-    for (const inv of cached) {
-      if (inv.id.startsWith("offline_inv_") || invoices.length === 0) {
-        byId.set(inv.id, inv);
-      }
-    }
     for (const inv of invoices) {
+      byId.set(inv.id, inv);
+    }
+    for (const inv of cached) {
       byId.set(inv.id, inv);
     }
     return Array.from(byId.values()).sort(

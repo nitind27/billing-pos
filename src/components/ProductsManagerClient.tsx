@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   ArrowDownLeft,
@@ -118,6 +118,21 @@ export function ProductsManagerClient({
   const scannerSync = useScannerSync();
   const offlineSync = useOfflineSync();
   const isInitialMountRef = useRef(true);
+
+  const displayedProducts = useMemo(() => {
+    const snapProds = offlineSync?.snapshot?.products;
+    if (!snapProds || snapProds.length === 0) return products;
+    const snapMap = new Map(snapProds.map((p) => [p.id, p]));
+    const updated = products.map((p) => snapMap.get(p.id) ?? p);
+    if (!search.trim() && categoryFilter === "ALL" && stockStatus === "ALL" && page === 1) {
+      const existingIds = new Set(updated.map((p) => p.id));
+      const offlineExtras = snapProds.filter(
+        (p) => !existingIds.has(p.id) && p.id.startsWith("offline_prod_")
+      );
+      if (offlineExtras.length > 0) return [...offlineExtras, ...updated];
+    }
+    return updated;
+  }, [offlineSync, products, search, categoryFilter, stockStatus, page]);
 
   const [form, setForm] = useState({
     name: "",
@@ -988,7 +1003,7 @@ export function ProductsManagerClient({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {products.map((p) => {
+              {displayedProducts.map((p) => {
                 const isLow = p.stockQty <= p.lowStockAt;
                 const isOut = p.stockQty <= 0;
                 const isHighlighted = highlightedProductId === p.id;
@@ -1144,7 +1159,7 @@ export function ProductsManagerClient({
             </tbody>
           </table>
 
-          {!loadingList && products.length === 0 && (
+          {!loadingList && displayedProducts.length === 0 && (
             <div className="py-12 text-center text-sm text-slate-500">
               No items match your filter.
             </div>

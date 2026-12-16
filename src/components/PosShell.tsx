@@ -158,6 +158,13 @@ export function PosShell({ user, store, children }: PosShellProps) {
   );
 
   async function handleLogout() {
+    try {
+      navigator.serviceWorker?.controller?.postMessage({
+        type: "CLEAR_POS_CACHE",
+      });
+    } catch {
+      // Ignore
+    }
     await fetch("/api/auth/logout", { method: "POST" });
     router.push("/login");
     router.refresh();

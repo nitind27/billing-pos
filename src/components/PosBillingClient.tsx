@@ -277,6 +277,21 @@ export function PosBillingClient({
     return () => clearTimeout(timer);
   }, [search, activeCategory, activeSize, fetchCatalogPage]);
 
+  const displayedProducts = useMemo(() => {
+    const snapProds = offlineSync?.snapshot?.products;
+    if (!snapProds || snapProds.length === 0) return products;
+    const snapMap = new Map(snapProds.map((p) => [p.id, p]));
+    const updated = products.map((p) => snapMap.get(p.id) ?? p);
+    if (!search.trim() && activeCategory === "ALL" && activeSize === "ALL" && page === 1) {
+      const existingIds = new Set(updated.map((p) => p.id));
+      const extras = snapProds.filter((p) => !existingIds.has(p.id));
+      if (extras.length > 0) {
+        return [...extras.filter((p) => p.id.startsWith("offline_prod_")), ...updated];
+      }
+    }
+    return updated;
+  }, [offlineSync, products, search, activeCategory, activeSize, page]);
+
   const sizes = useMemo(() => {
     if (!isCloth) return [];
     const base = ["ALL", "XS", "S", "M", "L", "XL", "XXL", "30", "32", "34", "Free Size"];
@@ -1309,7 +1324,7 @@ export function PosBillingClient({
             )}
 
             <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 xl:grid-cols-4">
-              {products.map((p) => {
+              {displayedProducts.map((p) => {
                 const inCart = cart.find((c) => c.product.id === p.id);
                 const lowStock = p.stockQty <= p.lowStockAt;
                 const outOfStock = p.stockQty <= 0;
@@ -1428,7 +1443,7 @@ export function PosBillingClient({
               </div>
             )}
 
-            {!loadingCatalog && products.length === 0 && (
+            {!loadingCatalog && displayedProducts.length === 0 && (
               <div className="mt-10 rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-500">
                 No matching items found. Press{" "}
                 <strong className="text-slate-700">Enter</strong> after scanning
