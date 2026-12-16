@@ -357,11 +357,27 @@ export function OfflineSyncProvider({
     [store]
   );
 
-  // Initial warm-up of offline cache when opening POS online
+  // Initial warm-up of offline cache & POS PWA routes when opening POS online
   useEffect(() => {
     if (!online) return;
     const t = window.setTimeout(() => {
       refreshSnapshot();
+      // Silently warm-cache all POS routes in Service Worker so offline switching works even without prior clicks
+      if (!sessionStorage.getItem("vb_pwa_routes_warmed")) {
+        sessionStorage.setItem("vb_pwa_routes_warmed", "1");
+        const routes = [
+          "/pos",
+          "/pos/products",
+          "/pos/invoices",
+          "/pos/ledger",
+          "/pos/dashboard",
+          "/pos/settings",
+          "/pos/staff",
+        ];
+        void Promise.allSettled(
+          routes.map((r) => fetch(r, { credentials: "same-origin" }))
+        );
+      }
     }, 250);
     return () => window.clearTimeout(t);
   }, [online, refreshSnapshot]);

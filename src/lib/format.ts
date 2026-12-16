@@ -37,8 +37,19 @@ export function slugify(text: string): string {
 }
 
 export function generateBarcodeValue(prefix = "890"): string {
-  const randomDigits = Math.floor(100000000 + Math.random() * 900000000);
-  return `${prefix}${randomDigits}`;
+  const cleanPrefix = prefix.replace(/\D/g, "").slice(0, 3).padEnd(3, "8");
+  const bodyLen = 12 - cleanPrefix.length;
+  let body = cleanPrefix;
+  for (let i = 0; i < bodyLen; i++) {
+    body += Math.floor(Math.random() * 10).toString();
+  }
+  let sum = 0;
+  for (let i = 0; i < 12; i++) {
+    const digit = Number(body[i]);
+    sum += i % 2 === 0 ? digit : digit * 3;
+  }
+  const checkDigit = (10 - (sum % 10)) % 10;
+  return `${body}${checkDigit}`;
 }
 
 export function buildUpiLink(params: {

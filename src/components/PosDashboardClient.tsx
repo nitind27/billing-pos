@@ -1,5 +1,6 @@
 "use client";
 
+import { useMemo } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
@@ -15,6 +16,7 @@ import {
 } from "lucide-react";
 import type { InvoiceDTO, ProductDTO, StoreDTO } from "@/types/pos";
 import { formatDateTime, formatINR } from "@/lib/format";
+import { useOfflineSync } from "@/components/OfflineSyncProvider";
 
 interface PosDashboardClientProps {
   store: StoreDTO;
@@ -36,10 +38,113 @@ interface PosDashboardClientProps {
 
 export function PosDashboardClient({
   store,
-  summary,
-  lowStockProducts,
-  recentInvoices,
+  summary: initialSummary,
+  lowStockProducts: initialLowStock,
+  recentInvoices: initialRecent,
 }: PosDashboardClientProps) {
+  const offlineSync = useOfflineSync();
+
+  const { summary, lowStockProducts, recentInvoices } = useMemo(() => {
+    const snap = offlineSync?.snapshot;
+    if (!snap) {
+      return {
+        summary: initialSummary,
+        lowStockProducts: initialLowStock,
+        recentInvoices: initialRecent,
+      };
+    }
+
+    const offlineInvs = snap.invoices.filter((i) =>
+      i.id.startsWith("offline_inv_")
+    );
+    const shouldUseCached =
+      !offlineSync.online || offlineInvs.length > 0 || offlineSync.queue.length > 0;
+    if (!shouldUseCached) {
+      return {
+        summary: initialSummary,
+        lowStockProducts: initialLowStock,
+        recentInvoices: initialRecent,
+      };
+    }
+
+    const today = new Date();
+    const isToday = (iso: string) => {
+      const d = new Date(iso);
+      return (
+        d.getFullYear() === today.getFullYear() &&
+        d.getMonth() === today.getMonth() &&
+        d.getDate() === today.getDate()
+      );
+    };
+
+    if (!offlineSync.online) {
+      const todayPaid = snap.invoices.filter(
+        (i) => i.status === "PAID" && isToday(i.createdAt)
+      );
+      let sales = 0;
+      let tax = 0;
+      let credit = 0;
+      let cash = 0;
+      let upi = 0;
+      let card = 0;
+      for (const inv of todayPaid) {
+        sales += inv.grandTotal;
+        tax += inv.taxAmount;
+        credit += inv.dueAmount;
+        cash += inv.cashPaid;
+        upi += inv.upiPaid;
+        card += inv.cardPaid;
+      }
+      const low = snap.products.filter((p) => p.stockQty <= p.lowStockAt);
+      const dueSum = snap.customers.reduce((s, c) => s + c.balanceDue, 0);
+      return {
+        summary: {
+          todaySales: sales,
+          todayBills: todayPaid.length,
+          todayTax: tax,
+          todayCreditGiven: credit,
+          totalReceivableDue: dueSum,
+          cashTotal: cash,
+          upiTotal: upi,
+          cardTotal: card,
+          totalProducts: snap.products.length,
+          lowStockCount: low.length,
+        },
+        lowStockProducts: low.slice(0, 10),
+        recentInvoices: snap.invoices.slice(0, 8),
+      };
+    }
+
+    // Online + un-synced offline bills: merge deltas onto server KPIs
+    const extraToday = offlineInvs.filter((i) => isToday(i.createdAt));
+    return {
+      summary: {
+        ...initialSummary,
+        todaySales:
+          initialSummary.todaySales +
+          extraToday.reduce((s, i) => s + i.grandTotal, 0),
+        todayBills: initialSummary.todayBills + extraToday.length,
+        todayTax:
+          initialSummary.todayTax +
+          extraToday.reduce((s, i) => s + i.taxAmount, 0),
+        todayCreditGiven:
+          initialSummary.todayCreditGiven +
+          extraToday.reduce((s, i) => s + i.dueAmount, 0),
+        cashTotal:
+          initialSummary.cashTotal +
+          extraToday.reduce((s, i) => s + i.cashPaid, 0),
+        upiTotal:
+          initialSummary.upiTotal +
+          extraToday.reduce((s, i) => s + i.upiPaid, 0),
+        cardTotal:
+          initialSummary.cardTotal +
+          extraToday.reduce((s, i) => s + i.cardPaid, 0),
+      },
+      lowStockProducts: initialLowStock,
+      recentInvoices: [...offlineInvs, ...initialRecent].slice(0, 8),
+    };
+  }, [offlineSync, initialSummary, initialLowStock, initialRecent]);
+
   return (
     <div className="h-full overflow-y-auto p-4 sm:p-6 space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
