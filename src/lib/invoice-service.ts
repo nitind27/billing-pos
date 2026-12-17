@@ -77,6 +77,12 @@ export async function executeInvoiceCreation(params: {
       const qty = product.allowDecimalQty
         ? Math.max(0.05, Number(rawQty.toFixed(3)))
         : Math.max(1, Math.floor(rawQty));
+      const availableStock = Number(product.stockQty);
+      if (!skipAutoMessaging && (availableStock <= 0 || qty > availableStock)) {
+        throw new Error(
+          `INSUFFICIENT_STOCK:${product.name} (${availableStock} ${product.unit} available)`
+        );
+      }
       const discountPct = Math.min(
         100,
         Math.max(0, Number(item.discountPct ?? 0) || 0)

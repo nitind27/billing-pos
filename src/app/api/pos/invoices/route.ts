@@ -97,6 +97,16 @@ export async function POST(request: Request) {
         { status: 400 }
       );
     }
+    if (
+      error instanceof Error &&
+      error.message.startsWith("INSUFFICIENT_STOCK:")
+    ) {
+      const detail = error.message.slice("INSUFFICIENT_STOCK:".length);
+      return NextResponse.json(
+        { error: `Insufficient stock for ${detail}. Cannot bill more than available stock.` },
+        { status: 400 }
+      );
+    }
     console.error("Create invoice error:", error);
     return NextResponse.json(
       { error: "Failed to generate bill." },

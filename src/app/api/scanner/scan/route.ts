@@ -108,16 +108,43 @@ export async function POST(request: Request) {
 
     if (effectiveMode === "BILLING") {
       if (lookup.inStore && lookup.product) {
-        action = "BILL_ADD";
-        productId = lookup.product.id;
-        productName = lookup.product.name;
-        message = `Added ${lookup.product.name} (x${qty}) to bill`;
-        payload = {
-          product: lookup.product,
-          qty,
-          barcode,
-          message,
-        };
+        const available = Number(lookup.product.stockQty) || 0;
+        if (available <= 0) {
+          action = "BILL_NOT_FOUND";
+          found = false;
+          productId = lookup.product.id;
+          productName = lookup.product.name;
+          message = `${lookup.product.name} is out of stock (0 ${lookup.product.unit} available).`;
+          payload = {
+            product: lookup.product,
+            barcode,
+            qty,
+            message,
+          };
+        } else if (qty > available) {
+          action = "BILL_NOT_FOUND";
+          found = false;
+          productId = lookup.product.id;
+          productName = lookup.product.name;
+          message = `Only ${available} ${lookup.product.unit} in stock for ${lookup.product.name} (scanned x${qty}).`;
+          payload = {
+            product: lookup.product,
+            barcode,
+            qty,
+            message,
+          };
+        } else {
+          action = "BILL_ADD";
+          productId = lookup.product.id;
+          productName = lookup.product.name;
+          message = `Added ${lookup.product.name} (x${qty}) to bill`;
+          payload = {
+            product: lookup.product,
+            qty,
+            barcode,
+            message,
+          };
+        }
       } else {
         action = "BILL_NOT_FOUND";
         productName = null;

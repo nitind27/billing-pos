@@ -303,30 +303,52 @@ export function PosBillingClient({
   }, [products, isCloth]);
 
   const addToCart = useCallback(
-    (product: ProductDTO, quantityToAdd?: number) => {
+    (product: ProductDTO, quantityToAdd?: number): boolean => {
+      const available = Number(product.stockQty) || 0;
+      if (available <= 0) {
+        playScanBeep("warn");
+        const msg = `${product.name} is out of stock (0 ${product.unit} available).`;
+        setError(msg);
+        setLastScanStatus(msg);
+        showToast(msg);
+        return false;
+      }
+
+      const existing = cart.find((c) => c.product.id === product.id);
+      const step =
+        typeof quantityToAdd === "number" && quantityToAdd > 0
+          ? quantityToAdd
+          : product.allowDecimalQty
+          ? 0.5
+          : 1;
+      const requestedTotal = existing
+        ? Number((existing.qty + step).toFixed(3))
+        : step;
+
+      if (requestedTotal > available) {
+        playScanBeep("warn");
+        const msg = `Max stock limit reached for ${product.name} (Only ${available} ${product.unit} in stock).`;
+        setError(msg);
+        setLastScanStatus(msg);
+        showToast(msg);
+        return false;
+      }
+
       setError(null);
       setCart((prev) => {
         const idx = prev.findIndex((c) => c.product.id === product.id);
         if (idx >= 0) {
           const updated = [...prev];
-          const step =
-            typeof quantityToAdd === "number" && quantityToAdd > 0
-              ? quantityToAdd
-              : product.allowDecimalQty
-              ? 0.5
-              : 1;
+          const nextQty = Number((updated[idx].qty + step).toFixed(3));
+          if (nextQty > available) return prev;
           updated[idx] = {
             ...updated[idx],
             product,
-            qty: Number((updated[idx].qty + step).toFixed(3)),
+            qty: nextQty,
           };
           return updated;
         }
-        const initialQty =
-          typeof quantityToAdd === "number" && quantityToAdd > 0
-            ? quantityToAdd
-            : 1;
-        return [...prev, { product, qty: initialQty, discountPct: 0 }];
+        return [...prev, { product, qty: requestedTotal, discountPct: 0 }];
       });
       playScanBeep("success");
       const variantLabel = product.packSize
@@ -345,8 +367,9 @@ export function PosBillingClient({
         `Added: ${fullLabel}${qtySuffix} · ${formatINR(product.sellingPrice)}`
       );
       showToast(`Added ${fullLabel}${qtySuffix}`);
+      return true;
     },
-    [showToast]
+    [cart, showToast]
   );
 
   // Live Flutter Mobile Scanner events for Billing (zero page reload)
@@ -894,6 +917,15 @@ export function PosBillingClient({
       options?: { autoPrint?: boolean; clearPaidQrOnly?: boolean }
     ) => {
       if (cart.length === 0 || submitting) return;
+      const overStockLine = cart.find(
+        (l) => l.qty > (Number(l.product.stockQty) || 0) || l.product.stockQty <= 0
+      );
+      if (overStockLine) {
+        setError(
+          `Cannot bill "${overStockLine.product.name}": only ${overStockLine.product.stockQty} ${overStockLine.product.unit} available in stock.`
+        );
+        return;
+      }
       const effectiveMode = overrideMode ?? paymentMode;
 
       if (
@@ -1328,6 +1360,9 @@ export function PosBillingClient({
                 const inCart = cart.find((c) => c.product.id === p.id);
                 const lowStock = p.stockQty <= p.lowStockAt;
                 const outOfStock = p.stockQty <= 0;
+                const atMaxStock =
+                  !outOfStock && Boolean(inCart && inCart.qty >= p.stockQty);
+                const isCardDisabled = outOfStock || atMaxStock;
                 const offPct =
                   p.mrp > p.sellingPrice
                     ? Math.round(((p.mrp - p.sellingPrice) / p.mrp) * 100)
@@ -1337,12 +1372,24 @@ export function PosBillingClient({
                   <button
                     key={p.id}
                     type="button"
+                    disabled={isCardDisabled}
                     onClick={() => addToCart(p)}
-                    className={`group relative flex flex-col justify-between rounded-xl border bg-white p-3 text-left transition active:scale-[0.98] cursor-pointer ${
+                    title={
+                      outOfStock
+                        ? "Out of stock"
+                        : atMaxStock
+                        ? `Max stock (${p.stockQty} ${p.unit}) already in bill`
+                        : "Add to bill"
+                    }
+                    className={`group relative flex flex-col justify-between rounded-xl border bg-white p-3 text-left transition ${
+                      isCardDisabled
+                        ? "cursor-not-allowed opacity-55"
+                        : "cursor-pointer active:scale-[0.98]"
+                    } ${
                       inCart
                         ? "border-emerald-500 ring-2 ring-emerald-100"
                         : outOfStock
-                        ? "border-rose-200 bg-rose-50/30 hover:border-rose-400"
+                        ? "border-rose-200 bg-rose-50/30"
                         : "border-slate-200 hover:border-emerald-400 hover:shadow-sm"
                     }`}
                   >
@@ -1411,8 +1458,12 @@ export function PosBillingClient({
                         )}
                       </div>
                       {inCart && (
-                        <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-emerald-600 px-1.5 text-[10px] font-bold text-white tabular-nums">
-                          {inCart.qty}
+                        <span
+                          className={`flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[10px] font-bold text-white tabular-nums ${
+                            atMaxStock ? "bg-amber-600" : "bg-emerald-600"
+                          }`}
+                        >
+                          {atMaxStock ? `${inCart.qty} MAX` : inCart.qty}
                         </span>
                       )}
                     </div>
@@ -1591,7 +1642,9 @@ export function PosBillingClient({
                   line.qty *
                   (1 - line.discountPct / 100);
                 const step = line.product.allowDecimalQty ? 0.25 : 1;
-                const exceedsStock = line.qty > line.product.stockQty;
+                const availableStock = Math.max(0, Number(line.product.stockQty) || 0);
+                const exceedsStock = line.qty > availableStock;
+                const atMaxStock = line.qty >= availableStock;
 
                 return (
                   <div key={line.product.id} className="py-2.5 space-y-1.5">
@@ -1612,9 +1665,17 @@ export function PosBillingClient({
                             · {formatINR(line.product.sellingPrice)}/
                             {line.product.unit}
                           </span>
-                          {exceedsStock && (
-                            <span className="rounded bg-amber-100 px-1 font-semibold text-amber-800">
-                              Stock: {line.product.stockQty}
+                          {(atMaxStock || exceedsStock) && (
+                            <span
+                              className={`rounded px-1 font-semibold ${
+                                exceedsStock
+                                  ? "bg-rose-100 text-rose-800"
+                                  : "bg-amber-100 text-amber-800"
+                              }`}
+                            >
+                              {exceedsStock
+                                ? `Exceeds Stock (${availableStock})`
+                                : `Max Stock (${availableStock})`}
                             </span>
                           )}
                         </div>
@@ -1646,11 +1707,16 @@ export function PosBillingClient({
                             type="number"
                             step="0.05"
                             min="0.05"
+                            max={availableStock > 0 ? availableStock : 0.05}
                             value={line.qty}
                             onChange={(e) => {
-                              const val = Math.max(
+                              const rawVal = Math.max(
                                 0.05,
                                 Number(e.target.value) || 0.05
+                              );
+                              const val = Math.min(
+                                availableStock > 0 ? availableStock : 0.05,
+                                rawVal
                               );
                               setCart((prev) =>
                                 prev.map((c) =>
@@ -1669,19 +1735,23 @@ export function PosBillingClient({
                         )}
                         <button
                           type="button"
+                          disabled={atMaxStock}
+                          title={
+                            atMaxStock
+                              ? `Max available stock reached (${availableStock})`
+                              : "Increase quantity"
+                          }
                           onClick={() =>
                             setCart((prev) =>
-                              prev.map((c) =>
-                                c.product.id === line.product.id
-                                  ? {
-                                      ...c,
-                                      qty: Number((c.qty + step).toFixed(3)),
-                                    }
-                                  : c
-                              )
+                              prev.map((c) => {
+                                if (c.product.id !== line.product.id) return c;
+                                const nextQty = Number((c.qty + step).toFixed(3));
+                                if (nextQty > availableStock) return c;
+                                return { ...c, qty: nextQty };
+                              })
                             )
                           }
-                          className="rounded p-1 text-slate-600 hover:bg-white cursor-pointer"
+                          className="rounded p-1 text-slate-600 hover:bg-white cursor-pointer disabled:cursor-not-allowed disabled:opacity-35"
                         >
                           <Plus className="h-3 w-3" />
                         </button>
