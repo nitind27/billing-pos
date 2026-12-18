@@ -1,4 +1,9 @@
+import { ensureOfflineSyncTable } from "@/lib/offline-sync-server";
 import { prisma } from "@/lib/prisma";
+import {
+  cacheExternalImageToLocal,
+  findAndStoreProductImage,
+} from "@/lib/product-image-service";
 import { serializeProduct } from "@/lib/serializers";
 import type { ProductDTO } from "@/types/pos";
 
@@ -11,6 +16,9 @@ interface OpenFactsProduct {
   brands?: string;
   quantity?: string;
   categories?: string;
+  image_front_url?: string;
+  image_url?: string;
+  image_front_small_url?: string;
 }
 
 interface UpcItemDbItem {
@@ -20,6 +28,7 @@ interface UpcItemDbItem {
   size?: string;
   msrp?: number | string;
   highest_recorded_price?: number | string;
+  images?: string[];
 }
 
 export interface BarcodeSuggestion {
@@ -32,6 +41,7 @@ export interface BarcodeSuggestion {
   hsnCode: string;
   gstRate: number;
   mrp: number;
+  imageUrl?: string | null;
 }
 
 export interface BarcodeLookupResult {
@@ -130,6 +140,7 @@ export async function lookupBarcodeForStore(
   storeId: string,
   rawCode: string
 ): Promise<BarcodeLookupResult> {
+  await ensureOfflineSyncTable();
   const code = rawCode.trim();
 
   const qrSuggestion = parseStructuredQr(code);
@@ -144,15 +155,39 @@ export async function lookupBarcodeForStore(
   });
 
   if (storeProduct) {
+    let hydratedProduct = storeProduct;
+    if (!storeProduct.imageUrl) {
+      const autoImg = await findAndStoreProductImage({
+        barcode: storeProduct.barcode,
+        name: storeProduct.name,
+        brand: storeProduct.brand,
+      }).catch(() => ({ imageUrl: null, source: "NONE", candidates: [] }));
+      if (autoImg.imageUrl) {
+        hydratedProduct = await prisma.product
+          .update({
+            where: { id: storeProduct.id },
+            data: { imageUrl: autoImg.imageUrl },
+          })
+          .catch(() => storeProduct);
+      }
+    }
     return {
       source: "STORE",
       inStore: true,
-      product: serializeProduct(storeProduct),
+      product: serializeProduct(hydratedProduct),
       suggestion: null,
     };
   }
 
   if (qrSuggestion) {
+    if (!qrSuggestion.imageUrl) {
+      const autoImg = await findAndStoreProductImage({
+        barcode: qrSuggestion.barcode,
+        name: qrSuggestion.name,
+        brand: qrSuggestion.brand,
+      }).catch(() => ({ imageUrl: null, source: "NONE", candidates: [] }));
+      qrSuggestion.imageUrl = autoImg.imageUrl;
+    }
     return {
       source: "QR_DATA",
       inStore: false,
@@ -166,6 +201,34 @@ export async function lookupBarcodeForStore(
   });
 
   if (master) {
+    let masterImg = master.imageUrl ?? null;
+    if (!masterImg) {
+      const autoImg = await findAndStoreProductImage({
+        barcode: master.barcode,
+        name: master.name,
+        brand: master.brand,
+      }).catch(() => ({ imageUrl: null, source: "NONE", candidates: [] }));
+      if (autoImg.imageUrl) {
+        masterImg = autoImg.imageUrl;
+        await prisma.masterBarcode
+          .update({
+            where: { barcode: master.barcode },
+            data: { imageUrl: masterImg },
+          })
+          .catch(() => {});
+      }
+    } else if (/^https?:\/\//i.test(masterImg)) {
+      const cached = await cacheExternalImageToLocal(masterImg, master.barcode);
+      if (cached) {
+        masterImg = cached;
+        await prisma.masterBarcode
+          .update({
+            where: { barcode: master.barcode },
+            data: { imageUrl: cached },
+          })
+          .catch(() => {});
+      }
+    }
     return {
       source: master.source,
       inStore: false,
@@ -180,6 +243,7 @@ export async function lookupBarcodeForStore(
         hsnCode: master.hsnCode ?? "2106",
         gstRate: Number(master.gstRate),
         mrp: Number(master.suggestedMrp),
+        imageUrl: masterImg,
       },
     };
   }
@@ -239,6 +303,11 @@ export async function lookupBarcodeForStore(
           ""
         ).trim();
         if (data?.status === 1 && resolvedName) {
+          const rawImg =
+            p?.image_front_url ||
+            p?.image_url ||
+            p?.image_front_small_url ||
+            "";
           return {
             source: ep.source,
             name: resolvedName,
@@ -249,6 +318,7 @@ export async function lookupBarcodeForStore(
               : ep.defaultCat,
             gstRate: ep.defaultGst,
             mrp: 0,
+            imageCandidates: rawImg ? [rawImg] : [] as string[],
           };
         }
         return null;
@@ -283,6 +353,9 @@ export async function lookupBarcodeForStore(
             : "General",
           gstRate: 12,
           mrp: Number.isFinite(msrpNum) && msrpNum > 0 ? msrpNum : 0,
+          imageCandidates: Array.isArray(item?.images)
+            ? item.images.filter((u): u is string => typeof u === "string")
+            : [] as string[],
         };
       } catch {
         return null;
@@ -302,6 +375,13 @@ export async function lookupBarcodeForStore(
     const hit = openFactsHit ?? upcHit;
 
     if (hit) {
+      const imgResult = await findAndStoreProductImage({
+        barcode: lookupKey,
+        name: hit.name,
+        brand: hit.brand,
+        preferredUrls: hit.imageCandidates,
+      }).catch(() => ({ imageUrl: null, source: "NONE", candidates: [] }));
+
       await prisma.masterBarcode
         .upsert({
           where: { barcode: lookupKey },
@@ -312,6 +392,7 @@ export async function lookupBarcodeForStore(
             category: hit.category,
             source: hit.source,
             ...(hit.mrp > 0 ? { suggestedMrp: hit.mrp } : {}),
+            ...(imgResult.imageUrl ? { imageUrl: imgResult.imageUrl } : {}),
           },
           create: {
             barcode: lookupKey,
@@ -323,6 +404,7 @@ export async function lookupBarcodeForStore(
             hsnCode: "2106",
             gstRate: hit.gstRate,
             suggestedMrp: hit.mrp,
+            imageUrl: imgResult.imageUrl,
             source: hit.source,
           },
         })
@@ -342,6 +424,31 @@ export async function lookupBarcodeForStore(
           hsnCode: "2106",
           gstRate: hit.gstRate,
           mrp: hit.mrp,
+          imageUrl: imgResult.imageUrl,
+        },
+      };
+    }
+
+    // Even if product name wasn't in OpenFacts/UPCitemdb, try Google/Bing image search by barcode
+    const barcodeImg = await findAndStoreProductImage({
+      barcode: lookupKey,
+    }).catch(() => ({ imageUrl: null, source: "NONE", candidates: [] }));
+    if (barcodeImg.imageUrl) {
+      return {
+        source: "WEB_IMAGE_SEARCH",
+        inStore: false,
+        product: null,
+        suggestion: {
+          barcode: lookupKey,
+          name: "",
+          brand: "",
+          category: "General",
+          packSize: "",
+          unit: "pcs",
+          hsnCode: "2106",
+          gstRate: 5,
+          mrp: 0,
+          imageUrl: barcodeImg.imageUrl,
         },
       };
     }

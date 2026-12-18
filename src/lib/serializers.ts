@@ -91,6 +91,7 @@ export function serializeProduct(p: Product): ProductDTO {
     batchNo: p.batchNo,
     expiryDate: p.expiryDate ? p.expiryDate.toISOString() : null,
     hsnCode: p.hsnCode,
+    imageUrl: p.imageUrl ?? null,
     costPrice: Number(p.costPrice),
     mrp: Number(p.mrp),
     sellingPrice: Number(p.sellingPrice),

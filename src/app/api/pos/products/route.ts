@@ -1,9 +1,14 @@
 import { NextResponse } from "next/server";
 import type { Prisma } from "@prisma/client";
 import { getEffectiveStoreId, getSession } from "@/lib/auth";
-import { prisma } from "@/lib/prisma";
-import { serializeProduct } from "@/lib/serializers";
 import { generateBarcodeValue } from "@/lib/format";
+import { ensureOfflineSyncTable } from "@/lib/offline-sync-server";
+import { prisma } from "@/lib/prisma";
+import {
+  findAndStoreProductImage,
+  normalizeAndCacheImageUrl,
+} from "@/lib/product-image-service";
+import { serializeProduct } from "@/lib/serializers";
 
 export async function GET(request: Request) {
   const session = await getSession();
@@ -170,11 +175,24 @@ export async function POST(request: Request) {
       );
     }
 
+    await ensureOfflineSyncTable();
     const barcode =
       String(body?.barcode ?? "").trim() || generateBarcodeValue("890");
     const sku =
       String(body?.sku ?? "").trim().toUpperCase() ||
       `SKU-${barcode.slice(-6)}`;
+
+    let imageUrl = await normalizeAndCacheImageUrl(body?.imageUrl, barcode).catch(
+      () => null
+    );
+    if (!imageUrl) {
+      const autoImg = await findAndStoreProductImage({
+        barcode,
+        name,
+        brand,
+      }).catch(() => ({ imageUrl: null, source: "NONE", candidates: [] }));
+      imageUrl = autoImg.imageUrl;
+    }
 
     const existing = await prisma.product.findFirst({
       where: {
@@ -207,6 +225,7 @@ export async function POST(request: Request) {
           batchNo,
           expiryDate,
           hsnCode,
+          imageUrl,
           costPrice,
           mrp,
           sellingPrice,
@@ -244,6 +263,7 @@ export async function POST(request: Request) {
           packSize,
           unit,
           hsnCode,
+          ...(imageUrl ? { imageUrl } : {}),
           gstRate,
           suggestedMrp: mrp,
         },
@@ -255,6 +275,7 @@ export async function POST(request: Request) {
           packSize,
           unit,
           hsnCode,
+          imageUrl,
           gstRate,
           suggestedMrp: mrp,
           source: "STORE_ADDED",

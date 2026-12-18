@@ -114,6 +114,7 @@ export interface ProductDTO {
   batchNo: string | null;
   expiryDate: string | null;
   hsnCode: string | null;
+  imageUrl: string | null;
   costPrice: number;
   mrp: number;
   sellingPrice: number;

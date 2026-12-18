@@ -159,6 +159,7 @@ model Product {
   batchNo         String?
   expiryDate      DateTime?
   hsnCode         String?
+  imageUrl        String?       @db.Text
   costPrice       Decimal       @default(0) @db.Decimal(10, 2)
   mrp             Decimal       @db.Decimal(10, 2)
   sellingPrice    Decimal       @db.Decimal(10, 2)
@@ -271,6 +272,7 @@ model MasterBarcode {
   packSize     String?
   unit         String   @default("pcs")
   hsnCode      String?
+  imageUrl     String?  @db.Text
   gstRate      Decimal  @default(5) @db.Decimal(5, 2)
   suggestedMrp Decimal  @default(0) @db.Decimal(10, 2)
   source       String   @default("MASTER")

@@ -11,6 +11,8 @@ import {
   Download,
   Edit3,
   History,
+  Image as ImageIcon,
+  Link2,
   Loader2,
   Plus,
   Printer,
@@ -20,6 +22,7 @@ import {
   Sparkles,
   Tag,
   Trash2,
+  Upload,
   X,
 } from "lucide-react";
 import type { ProductDTO, StockMovementDTO, StoreDTO } from "@/types/pos";
@@ -30,6 +33,7 @@ import { playScanBeep } from "@/lib/sound";
 import { BarcodeCanvas } from "@/components/BarcodeCanvas";
 import { BarcodeTagModal } from "@/components/BarcodeTagModal";
 import { MobileScannerModal } from "@/components/MobileScannerModal";
+import { ProductThumb } from "@/components/ProductThumb";
 import { useOfflineSync } from "@/components/OfflineSyncProvider";
 import { generateClientOpId } from "@/lib/offline-store";
 import {
@@ -101,6 +105,10 @@ export function ProductsManagerClient({
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [imageBusy, setImageBusy] = useState(false);
+  const [imageNote, setImageNote] = useState<string | null>(null);
+  const [manualUrlDraft, setManualUrlDraft] = useState("");
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Stock Movement / Inward-Adjustment Modal
   const [stockProduct, setStockProduct] = useState<ProductDTO | null>(null);
@@ -146,6 +154,7 @@ export function ProductsManagerClient({
     allowDecimalQty: false,
     expiryDate: "",
     hsnCode: catMeta.defaultHsn,
+    imageUrl: "",
     barcode: "",
     sku: "",
     costPrice: "",
@@ -308,6 +317,8 @@ export function ProductsManagerClient({
       const newBarcode = ev.barcode;
       setEditingProduct(null);
       setFormError(null);
+      setImageNote(null);
+      setManualUrlDraft(sug?.imageUrl || "");
       setForm({
         name: sug?.name || "",
         category:
@@ -324,6 +335,7 @@ export function ProductsManagerClient({
         allowDecimalQty: false,
         expiryDate: "",
         hsnCode: sug?.hsnCode || catMeta.defaultHsn,
+        imageUrl: sug?.imageUrl || "",
         barcode: newBarcode,
         sku: `SKU-${newBarcode.slice(-6)}`,
         costPrice: "",
@@ -339,6 +351,13 @@ export function ProductsManagerClient({
           : `Phone scanned new barcode "${newBarcode}". Enter name & price to add to stock.`
       );
       setModalOpen(true);
+      if (!sug?.imageUrl) {
+        void autoFindProductImage({
+          barcode: newBarcode,
+          name: sug?.name || "",
+          brand: sug?.brand || "",
+        });
+      }
     }
   });
 
@@ -347,6 +366,8 @@ export function ProductsManagerClient({
     setEditingProduct(null);
     setFormError(null);
     setLookupBanner(null);
+    setImageNote(null);
+    setManualUrlDraft("");
     setForm({
       name: "",
       category:
@@ -362,6 +383,7 @@ export function ProductsManagerClient({
       allowDecimalQty: false,
       expiryDate: "",
       hsnCode: catMeta.defaultHsn,
+      imageUrl: "",
       barcode: isGrocery ? "" : newBarcode,
       sku: `SKU-${newBarcode.slice(-6)}`,
       costPrice: "",
@@ -378,6 +400,8 @@ export function ProductsManagerClient({
     setEditingProduct(p);
     setFormError(null);
     setLookupBanner(null);
+    setImageNote(null);
+    setManualUrlDraft(p.imageUrl || "");
     setForm({
       name: p.name,
       category: p.category,
@@ -390,6 +414,7 @@ export function ProductsManagerClient({
       allowDecimalQty: p.allowDecimalQty,
       expiryDate: p.expiryDate ? p.expiryDate.slice(0, 10) : "",
       hsnCode: p.hsnCode || "",
+      imageUrl: p.imageUrl || "",
       barcode: p.barcode,
       sku: p.sku,
       costPrice: String(p.costPrice),
@@ -406,6 +431,8 @@ export function ProductsManagerClient({
     const newBarcode = generateBarcodeValue("890");
     setEditingProduct(null);
     setFormError(null);
+    setImageNote(null);
+    setManualUrlDraft(p.imageUrl || "");
     setLookupBanner(
       `Cloned "${p.name}". Select the next size or color and save to generate a new barcode.`
     );
@@ -421,6 +448,7 @@ export function ProductsManagerClient({
       allowDecimalQty: p.allowDecimalQty,
       expiryDate: p.expiryDate ? p.expiryDate.slice(0, 10) : "",
       hsnCode: p.hsnCode || "",
+      imageUrl: p.imageUrl || "",
       barcode: newBarcode,
       sku: `SKU-${newBarcode.slice(-6)}`,
       costPrice: String(p.costPrice),
@@ -527,11 +555,124 @@ export function ProductsManagerClient({
     }
   }
 
+  async function autoFindProductImage(opts?: {
+    barcode?: string;
+    name?: string;
+    brand?: string;
+  }) {
+    const barcode = (opts?.barcode ?? form.barcode).trim();
+    const name = (opts?.name ?? form.name).trim();
+    const brand = (opts?.brand ?? form.brand).trim();
+    if (!barcode && !name) {
+      setImageNote("Enter barcode or product name first to auto-find image.");
+      return;
+    }
+    setImageBusy(true);
+    setImageNote("Searching product photo automatically...");
+    try {
+      const res = await fetch("/api/pos/product-image", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "search",
+          barcode,
+          query: name,
+          brand,
+          productId: editingProduct?.id || undefined,
+        }),
+      });
+      const data = await res.json();
+      if (data?.ok && data.imageUrl) {
+        setForm((f) => ({ ...f, imageUrl: data.imageUrl }));
+        setManualUrlDraft(data.imageUrl);
+        setImageNote("Auto image found & cached cleanly!");
+      } else {
+        setImageNote(
+          "No image found automatically — use Choose File or paste an Image URL below."
+        );
+      }
+    } catch {
+      setImageNote(
+        "Image search unavailable offline — choose file or paste an Image URL."
+      );
+    } finally {
+      setImageBusy(false);
+    }
+  }
+
+  async function handleUploadImageFile(file: File | null) {
+    if (!file) return;
+    setImageBusy(true);
+    setImageNote("Uploading image...");
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      if (form.barcode.trim()) fd.append("barcode", form.barcode.trim());
+      if (form.name.trim()) fd.append("name", form.name.trim());
+      if (editingProduct?.id) fd.append("productId", editingProduct.id);
+
+      const res = await fetch("/api/pos/product-image", {
+        method: "POST",
+        body: fd,
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.imageUrl) {
+        setImageNote(data?.error || "Upload failed. Choose JPG/PNG/WEBP under 5 MB.");
+        return;
+      }
+      setForm((f) => ({ ...f, imageUrl: data.imageUrl }));
+      setManualUrlDraft(data.imageUrl);
+      setImageNote("Image uploaded & saved!");
+    } catch {
+      setImageNote("Upload failed. Check connection.");
+    } finally {
+      setImageBusy(false);
+    }
+  }
+
+  async function applyManualImageUrl() {
+    const raw = manualUrlDraft.trim();
+    if (!raw) {
+      setForm((f) => ({ ...f, imageUrl: "" }));
+      setImageNote(null);
+      return;
+    }
+    setImageBusy(true);
+    setImageNote("Caching image URL...");
+    try {
+      const res = await fetch("/api/pos/product-image", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "fromUrl",
+          url: raw,
+          barcode: form.barcode.trim(),
+          productId: editingProduct?.id || undefined,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data?.imageUrl) {
+        setForm((f) => ({ ...f, imageUrl: data.imageUrl }));
+        setManualUrlDraft(data.imageUrl);
+        setImageNote("Image URL saved!");
+      } else {
+        setForm((f) => ({ ...f, imageUrl: raw }));
+        setImageNote(data?.error || "Using direct URL preview.");
+      }
+    } catch {
+      setForm((f) => ({ ...f, imageUrl: raw }));
+      setImageNote("Offline: Saved URL path cleanly.");
+    } finally {
+      setImageBusy(false);
+    }
+  }
+
   async function lookupBarcodeIntoForm(code: string) {
     const clean = code.trim();
     if (!clean) return;
     setFormError(null);
-    setLookupBanner("Looking up barcode...");
+    setImageNote(null);
+    setLookupBanner("Looking up barcode & product photo...");
     try {
       const res = await fetch(
         `/api/pos/barcode-lookup?code=${encodeURIComponent(clean)}`
@@ -546,6 +687,7 @@ export function ProductsManagerClient({
       }
       const sug = data?.suggestion;
       if (sug) {
+        const sugImg = typeof sug.imageUrl === "string" ? sug.imageUrl : "";
         setForm((f) => ({
           ...f,
           barcode: clean,
@@ -559,14 +701,28 @@ export function ProductsManagerClient({
           gstRate: String(sug.gstRate ?? f.gstRate),
           mrp: sug.mrp ? String(sug.mrp) : f.mrp,
           sellingPrice: sug.mrp ? String(sug.mrp) : f.sellingPrice,
+          imageUrl: sugImg || f.imageUrl,
         }));
+        if (sugImg) {
+          setManualUrlDraft(sugImg);
+          setImageNote("Auto-fetched product image & saved path!");
+        }
         setLookupBanner(
           data.source === "OPENFOODFACTS"
-            ? `Auto-filled "${sug.name}" from OpenFoodFacts Live API!`
+            ? `Auto-filled "${sug.name || clean}" + image from OpenFoodFacts!`
             : data.source === "OPENBEAUTYFACTS"
-            ? `Auto-filled "${sug.name}" from OpenBeautyFacts Live API!`
-            : `Auto-filled "${sug.name}" from Master Catalog!`
+            ? `Auto-filled "${sug.name || clean}" + image from OpenBeautyFacts!`
+            : sug.name
+            ? `Auto-filled "${sug.name}" from Master Catalog!`
+            : `Scanned barcode ${clean}${sugImg ? " & auto-loaded photo!" : " — enter details."}`
         );
+        if (!sugImg) {
+          void autoFindProductImage({
+            barcode: clean,
+            name: sug.name || "",
+            brand: sug.brand || "",
+          });
+        }
       } else {
         setForm((f) => ({
           ...f,
@@ -574,8 +730,9 @@ export function ProductsManagerClient({
           sku: `SKU-${clean.slice(-6)}`,
         }));
         setLookupBanner(
-          `Barcode ${clean} scanned. Enter product name and price to save.`
+          `Barcode ${clean} scanned. Searching image or enter product details.`
         );
+        void autoFindProductImage({ barcode: clean });
       }
     } catch {
       setLookupBanner("Lookup failed; enter details manually.");
@@ -626,6 +783,7 @@ export function ProductsManagerClient({
         batchNo: null,
         expiryDate: payload.expiryDate,
         hsnCode: payload.hsnCode.trim() || null,
+        imageUrl: payload.imageUrl.trim() || null,
         costPrice: payload.costPrice,
         mrp: payload.mrp,
         sellingPrice: payload.sellingPrice,
@@ -1031,29 +1189,38 @@ export function ProductsManagerClient({
                       />
                     </td>
                     <td className="px-4 py-3">
-                      <div className="font-bold text-slate-900">{p.name}</div>
-                      <div className="mt-0.5 flex flex-wrap gap-1 text-[10px] text-slate-500">
-                        {p.packSize && (
-                          <span className="rounded bg-amber-50 px-1.5 py-0.5 font-semibold text-amber-800">
-                            {p.packSize}
-                          </span>
-                        )}
-                        {p.size && (
-                          <span className="rounded bg-indigo-50 px-1.5 py-0.5 font-semibold text-indigo-700">
-                            Size: {p.size}
-                          </span>
-                        )}
-                        {p.color && (
-                          <span className="rounded bg-slate-100 px-1.5 py-0.5">
-                            {p.color}
-                          </span>
-                        )}
-                        {p.brand && <span>· {p.brand}</span>}
-                        {p.expiryDate && (
-                          <span className="text-slate-400">
-                            · Exp: {p.expiryDate.slice(0, 7)}
-                          </span>
-                        )}
+                      <div className="flex items-center gap-3">
+                        <ProductThumb
+                          src={p.imageUrl}
+                          alt={p.name}
+                          sizeClass="h-10 w-10"
+                        />
+                        <div className="min-w-0">
+                          <div className="font-bold text-slate-900">{p.name}</div>
+                          <div className="mt-0.5 flex flex-wrap gap-1 text-[10px] text-slate-500">
+                            {p.packSize && (
+                              <span className="rounded bg-amber-50 px-1.5 py-0.5 font-semibold text-amber-800">
+                                {p.packSize}
+                              </span>
+                            )}
+                            {p.size && (
+                              <span className="rounded bg-indigo-50 px-1.5 py-0.5 font-semibold text-indigo-700">
+                                Size: {p.size}
+                              </span>
+                            )}
+                            {p.color && (
+                              <span className="rounded bg-slate-100 px-1.5 py-0.5">
+                                {p.color}
+                              </span>
+                            )}
+                            {p.brand && <span>· {p.brand}</span>}
+                            {p.expiryDate && (
+                              <span className="text-slate-400">
+                                · Exp: {p.expiryDate.slice(0, 7)}
+                              </span>
+                            )}
+                          </div>
+                        </div>
                       </div>
                     </td>
                     <td className="px-4 py-3 font-medium text-slate-700">
@@ -1439,6 +1606,109 @@ export function ProductsManagerClient({
                     />
                   </div>
                 )}
+              </div>
+
+              {/* Auto-Fetched or Manual Product Image (Choose File / Paste URL) */}
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                  <label className="flex items-center gap-1.5 font-bold text-slate-700">
+                    <ImageIcon className="h-3.5 w-3.5 text-emerald-600" />
+                    Product Image (Auto-Fetched on Scan / Manual File or URL)
+                  </label>
+                  {form.imageUrl && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setForm((f) => ({ ...f, imageUrl: "" }));
+                        setManualUrlDraft("");
+                        setImageNote(null);
+                      }}
+                      className="text-[11px] font-semibold text-rose-600 hover:underline cursor-pointer"
+                    >
+                      Remove Image
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex items-start gap-3">
+                  <ProductThumb
+                    src={form.imageUrl}
+                    alt={form.name || "Product"}
+                    sizeClass="h-16 w-16"
+                    roundedClass="rounded-xl"
+                  />
+                  <div className="min-w-0 flex-1 space-y-2">
+                    <div className="flex flex-wrap gap-1.5">
+                      <button
+                        type="button"
+                        disabled={imageBusy}
+                        onClick={() => void autoFindProductImage()}
+                        className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-indigo-700 disabled:opacity-60 cursor-pointer"
+                      >
+                        {imageBusy ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Sparkles className="h-3.5 w-3.5" />
+                        )}
+                        Auto Find Image
+                      </button>
+
+                      <input
+                        ref={fileInputRef}
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0] ?? null;
+                          void handleUploadImageFile(file);
+                          e.target.value = "";
+                        }}
+                      />
+                      <button
+                        type="button"
+                        disabled={imageBusy}
+                        onClick={() => fileInputRef.current?.click()}
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-800 hover:bg-slate-100 disabled:opacity-60 cursor-pointer"
+                      >
+                        <Upload className="h-3.5 w-3.5 text-emerald-600" />
+                        Choose File
+                      </button>
+                    </div>
+
+                    <div className="flex gap-1.5">
+                      <div className="relative flex-1">
+                        <Link2 className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400" />
+                        <input
+                          type="text"
+                          value={manualUrlDraft}
+                          onChange={(e) => setManualUrlDraft(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.preventDefault();
+                              void applyManualImageUrl();
+                            }
+                          }}
+                          placeholder="Or paste Image URL (https://...) if not found"
+                          className="w-full rounded-lg border border-slate-300 bg-white py-1.5 pl-8 pr-2 text-[11px] outline-none focus:border-emerald-600"
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        disabled={imageBusy}
+                        onClick={() => void applyManualImageUrl()}
+                        className="shrink-0 rounded-lg bg-slate-900 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-slate-800 disabled:opacity-60 cursor-pointer"
+                      >
+                        Apply URL
+                      </button>
+                    </div>
+
+                    {imageNote && (
+                      <p className="text-[11px] font-medium text-emerald-700">
+                        {imageNote}
+                      </p>
+                    )}
+                  </div>
+                </div>
               </div>
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

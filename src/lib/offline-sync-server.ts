@@ -49,6 +49,19 @@ export async function ensureOfflineSyncTable(): Promise<void> {
         INDEX \`returnexchange_storeId_originalInvoiceId_idx\`(\`storeId\`, \`originalInvoiceId\`)
       ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci
     `);
+    // Ensure product & masterbarcode have imageUrl column on existing MySQL databases
+    const ensureImageCol = async (tableName: string) => {
+      const cols = (await prisma.$queryRawUnsafe(
+        `SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '${tableName}' AND COLUMN_NAME = 'imageUrl'`
+      )) as Array<{ COLUMN_NAME: string }>;
+      if (!Array.isArray(cols) || cols.length === 0) {
+        await prisma.$executeRawUnsafe(
+          `ALTER TABLE \`${tableName}\` ADD COLUMN \`imageUrl\` TEXT NULL`
+        );
+      }
+    };
+    await ensureImageCol("product").catch(() => {});
+    await ensureImageCol("masterbarcode").catch(() => {});
     syncTableEnsured = true;
   } catch {
     // Ignore if already exists or lacking DDL privileges

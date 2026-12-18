@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { getEffectiveStoreId, getSession } from "@/lib/auth";
+import { ensureOfflineSyncTable } from "@/lib/offline-sync-server";
 import { prisma } from "@/lib/prisma";
+import { normalizeAndCacheImageUrl } from "@/lib/product-image-service";
 import { serializeProduct } from "@/lib/serializers";
 
 export async function PATCH(
@@ -14,6 +16,7 @@ export async function PATCH(
   }
 
   try {
+    await ensureOfflineSyncTable();
     const { id } = await context.params;
     const existing = await prisma.product.findFirst({
       where: { id, storeId },
@@ -23,6 +26,12 @@ export async function PATCH(
     }
 
     const body = await request.json();
+    const normalizedImageUrl =
+      body.imageUrl !== undefined
+        ? await normalizeAndCacheImageUrl(body.imageUrl, existing.barcode).catch(
+            () => null
+          )
+        : undefined;
 
     const updated = await prisma.product.update({
       where: { id },
@@ -67,6 +76,9 @@ export async function PATCH(
           : {}),
         ...(typeof body.hsnCode === "string"
           ? { hsnCode: body.hsnCode.trim() || null }
+          : {}),
+        ...(normalizedImageUrl !== undefined
+          ? { imageUrl: normalizedImageUrl }
           : {}),
         ...(body.costPrice !== undefined
           ? { costPrice: Math.max(0, Number(body.costPrice) || 0) }

@@ -23,6 +23,7 @@ import { formatDateTime, formatINR } from "@/lib/format";
 import { generateClientOpId } from "@/lib/offline-store";
 import { playScanBeep } from "@/lib/sound";
 import { MobileScannerModal } from "@/components/MobileScannerModal";
+import { ProductThumb } from "@/components/ProductThumb";
 import { useOfflineSync } from "@/components/OfflineSyncProvider";
 
 interface ReturnExchangeModalProps {
@@ -864,8 +865,14 @@ function ReturnExchangeModalInner({
                       {exchangeCart.map((ex) => (
                         <div
                           key={ex.product.id}
-                          className="flex items-center justify-between py-1.5 text-xs"
+                          className="flex items-center justify-between gap-2 py-1.5 text-xs"
                         >
+                          <ProductThumb
+                            src={ex.product.imageUrl}
+                            alt={ex.product.name}
+                            sizeClass="h-7 w-7"
+                            roundedClass="rounded-md"
+                          />
                           <div className="min-w-0 flex-1 truncate font-bold">
                             {ex.product.name} ({formatINR(ex.product.sellingPrice)})
                           </div>

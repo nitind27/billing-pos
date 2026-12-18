@@ -1,4 +1,4 @@
-const CACHE_NAME = "vastrabill-pos-v10";
+const CACHE_NAME = "vastrabill-pos-v11";
 const STATIC_SHELL = [
   "/login",
   "/manifest.webmanifest",
@@ -177,8 +177,9 @@ self.addEventListener("fetch", (event) => {
     url.searchParams.has("_rsc");
   if (isRsc) return;
 
-  // Cache-first for static icons & manifest
+  // Cache-first for uploaded/auto-fetched product images (works offline in PWA)
   if (
+    url.pathname.startsWith("/api/uploads/products/") ||
     url.pathname.startsWith("/icons/") ||
     url.pathname === "/manifest.webmanifest"
   ) {

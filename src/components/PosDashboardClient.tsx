@@ -17,6 +17,7 @@ import {
 import type { InvoiceDTO, ProductDTO, StoreDTO } from "@/types/pos";
 import { formatDateTime, formatINR } from "@/lib/format";
 import { useOfflineSync } from "@/components/OfflineSyncProvider";
+import { ProductThumb } from "@/components/ProductThumb";
 
 interface PosDashboardClientProps {
   store: StoreDTO;
@@ -345,12 +346,22 @@ export function PosDashboardClient({
             {lowStockProducts.map((p) => (
               <div
                 key={p.id}
-                className="flex items-center justify-between py-2.5"
+                className="flex items-center justify-between gap-3 py-2.5"
               >
-                <div>
-                  <div className="font-semibold text-slate-900">{p.name}</div>
-                  <div className="text-[11px] text-slate-500">
-                    {[p.size, p.color, p.sku].filter(Boolean).join(" · ")}
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <ProductThumb
+                    src={p.imageUrl}
+                    alt={p.name}
+                    sizeClass="h-9 w-9"
+                    roundedClass="rounded-lg"
+                  />
+                  <div className="min-w-0">
+                    <div className="truncate font-semibold text-slate-900">
+                      {p.name}
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      {[p.size, p.color, p.sku].filter(Boolean).join(" · ")}
+                    </div>
                   </div>
                 </div>
                 <span

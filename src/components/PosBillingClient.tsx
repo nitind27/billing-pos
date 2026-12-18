@@ -36,6 +36,7 @@ import { buildUpiLink, formatINR } from "@/lib/format";
 import { playScanBeep } from "@/lib/sound";
 import { MobileScannerModal } from "@/components/MobileScannerModal";
 import { InvoiceReceiptModal } from "@/components/InvoiceReceiptModal";
+import { ProductThumb } from "@/components/ProductThumb";
 import { QrCodeImage } from "@/components/QrCodeImage";
 import { ReturnExchangeModal } from "@/components/ReturnExchangeModal";
 import { useOfflineSync } from "@/components/OfflineSyncProvider";
@@ -1426,9 +1427,19 @@ export function PosBillingClient({
                         </span>
                       </div>
 
-                      <h3 className="mt-2 line-clamp-2 text-xs font-bold leading-snug text-slate-900">
-                        {p.name}
-                      </h3>
+                      <div className="mt-2 flex items-start gap-2.5">
+                        <ProductThumb
+                          src={p.imageUrl}
+                          alt={p.name}
+                          sizeClass="h-12 w-12"
+                          roundedClass="rounded-lg"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <h3 className="line-clamp-2 text-xs font-bold leading-snug text-slate-900">
+                            {p.name}
+                          </h3>
+                        </div>
+                      </div>
 
                       <div className="mt-1.5 flex flex-wrap items-center gap-1">
                         {p.packSize && (
@@ -1727,6 +1738,12 @@ export function PosBillingClient({
                 return (
                   <div key={line.product.id} className="py-2.5 space-y-1.5">
                     <div className="flex items-center justify-between gap-2">
+                      <ProductThumb
+                        src={line.product.imageUrl}
+                        alt={line.product.name}
+                        sizeClass="h-9 w-9"
+                        roundedClass="rounded-lg"
+                      />
                       <div className="min-w-0 flex-1">
                         <div className="truncate text-xs font-bold text-slate-900">
                           {line.product.name}

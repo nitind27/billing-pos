@@ -201,6 +201,10 @@ export async function POST(request: Request) {
                 gstRate: Math.max(0, Number(payload.gstRate ?? 5) || 0),
                 stockQty,
                 lowStockAt: Math.max(0, Number(payload.lowStockAt ?? 5) || 5),
+                imageUrl:
+                  typeof payload.imageUrl === "string" && payload.imageUrl.trim()
+                    ? payload.imageUrl.trim().slice(0, 1000)
+                    : null,
                 isActive: true,
               },
             });
