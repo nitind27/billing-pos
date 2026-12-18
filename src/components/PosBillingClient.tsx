@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  ArrowLeftRight,
   Banknote,
   BookOpen,
   Camera,
@@ -36,6 +37,7 @@ import { playScanBeep } from "@/lib/sound";
 import { MobileScannerModal } from "@/components/MobileScannerModal";
 import { InvoiceReceiptModal } from "@/components/InvoiceReceiptModal";
 import { QrCodeImage } from "@/components/QrCodeImage";
+import { ReturnExchangeModal } from "@/components/ReturnExchangeModal";
 import { useOfflineSync } from "@/components/OfflineSyncProvider";
 import { buildLocalOfflineInvoice } from "@/lib/offline-store";
 import {
@@ -147,6 +149,8 @@ export function PosBillingClient({
   const [error, setError] = useState<string | null>(null);
   const [createdInvoice, setCreatedInvoice] = useState<InvoiceDTO | null>(null);
   const [autoPrintInvoice, setAutoPrintInvoice] = useState(false);
+  const [returnModalOpen, setReturnModalOpen] = useState(false);
+  const [customerLookupOpen, setCustomerLookupOpen] = useState(false);
 
   const [activePaymentQr, setActivePaymentQr] = useState<PaymentQrDTO | null>(
     null
@@ -1291,6 +1295,15 @@ export function PosBillingClient({
                   </span>
                 </button>
               )}
+              <button
+                type="button"
+                onClick={() => setReturnModalOpen(true)}
+                className="flex shrink-0 items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2.5 text-xs font-semibold text-indigo-800 transition hover:bg-indigo-100 cursor-pointer"
+                title="Product Return & Exchange (With Bill QR / Barcode Scan)"
+              >
+                <ArrowLeftRight className="h-4 w-4 text-indigo-600" />
+                <span className="hidden sm:inline">Return / Exch</span>
+              </button>
             </div>
 
             {/* Category Filter Pills with Live Item Counts */}
@@ -1576,14 +1589,19 @@ export function PosBillingClient({
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
+            <div className="relative grid grid-cols-2 gap-2">
               <div className="relative">
                 <User className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
                 <input
                   ref={customerInputRef}
                   type="text"
                   value={customerName}
-                  onChange={(e) => setCustomerName(e.target.value)}
+                  onFocus={() => setCustomerLookupOpen(true)}
+                  onBlur={() => setTimeout(() => setCustomerLookupOpen(false), 180)}
+                  onChange={(e) => {
+                    setCustomerName(e.target.value);
+                    setCustomerLookupOpen(true);
+                  }}
                   placeholder="Customer Name [F3]"
                   className="w-full rounded-lg border border-slate-300 bg-white py-1.5 pl-8 pr-2 text-xs text-slate-900 outline-none focus:border-emerald-600"
                 />
@@ -1592,7 +1610,12 @@ export function PosBillingClient({
                 ref={phoneInputRef}
                 type="tel"
                 value={customerPhone}
-                onChange={(e) => setCustomerPhone(e.target.value)}
+                onFocus={() => setCustomerLookupOpen(true)}
+                onBlur={() => setTimeout(() => setCustomerLookupOpen(false), 180)}
+                onChange={(e) => {
+                  setCustomerPhone(e.target.value);
+                  setCustomerLookupOpen(true);
+                }}
                 placeholder={
                   paymentMode === "CREDIT"
                     ? "Mobile Number * (Required)"
@@ -1604,6 +1627,61 @@ export function PosBillingClient({
                     : "border-slate-300"
                 }`}
               />
+
+              {(() => {
+                const cachedCusts = offlineSync?.snapshot?.customers ?? [];
+                const q = (customerPhone || customerName).trim().toLowerCase();
+                if (!customerLookupOpen || !q || cachedCusts.length === 0) {
+                  const matchedDue = customerPhone.trim()
+                    ? cachedCusts.find(
+                        (c) =>
+                          c.phone === customerPhone.trim() && c.balanceDue > 0
+                      )
+                    : null;
+                  if (!matchedDue) return null;
+                  return (
+                    <div className="col-span-2 flex items-center justify-between rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-900">
+                      <span>Saved Customer: {matchedDue.name}</span>
+                      <span>Prev Due: {formatINR(matchedDue.balanceDue)}</span>
+                    </div>
+                  );
+                }
+                const hits = cachedCusts
+                  .filter(
+                    (c) =>
+                      c.phone.toLowerCase().includes(q) ||
+                      c.name.toLowerCase().includes(q)
+                  )
+                  .slice(0, 4);
+                if (hits.length === 0) return null;
+                return (
+                  <div className="absolute left-0 right-0 top-9 z-20 rounded-xl border border-slate-200 bg-white p-1 shadow-lg">
+                    {hits.map((c) => (
+                      <button
+                        key={c.id}
+                        type="button"
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          setCustomerName(c.name);
+                          setCustomerPhone(c.phone);
+                          setCustomerLookupOpen(false);
+                        }}
+                        className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs hover:bg-slate-100 cursor-pointer"
+                      >
+                        <span>
+                          <strong className="text-slate-900">{c.name}</strong>{" "}
+                          <span className="text-slate-500">· {c.phone}</span>
+                        </span>
+                        {c.balanceDue > 0 && (
+                          <span className="rounded bg-rose-50 px-1.5 py-0.5 text-[10px] font-bold text-rose-700">
+                            Due {formatINR(c.balanceDue)}
+                          </span>
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                );
+              })()}
             </div>
 
             {showNoteInput && (
@@ -2542,6 +2620,23 @@ export function PosBillingClient({
           setCreatedInvoice(null);
           setAutoPrintInvoice(false);
         }}
+      />
+
+      {/* Return & Exchange Modal (with Barcode & Receipt QR Scan) */}
+      <ReturnExchangeModal
+        open={returnModalOpen}
+        store={store}
+        allProducts={displayedProducts}
+        onCompleted={(_ret, updatedProducts) => {
+          if (updatedProducts.length > 0) {
+            const map = new Map(updatedProducts.map((p) => [p.id, p]));
+            setProducts((prev) => prev.map((p) => map.get(p.id) ?? p));
+          }
+          showToast(
+            `${_ret.type === "EXCHANGE" ? "Exchange" : "Return"} #${_ret.returnNo} saved ✓`
+          );
+        }}
+        onClose={() => setReturnModalOpen(false)}
       />
     </div>
   );

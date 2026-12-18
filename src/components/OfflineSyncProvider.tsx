@@ -25,6 +25,7 @@ import type {
   CustomerLedgerSummaryDTO,
   InvoiceDTO,
   ProductDTO,
+  ReturnExchangeDTO,
   StoreDTO,
 } from "@/types/pos";
 import {
@@ -65,6 +66,7 @@ interface OfflineSyncContextValue {
   }) => QueuedOfflineOp;
   updateCachedProducts: (updater: (prev: ProductDTO[]) => ProductDTO[]) => void;
   prependCachedInvoice: (invoice: InvoiceDTO) => void;
+  prependCachedReturn: (ret: ReturnExchangeDTO) => void;
   updateCachedCustomers: (
     updater: (prev: CustomerLedgerSummaryDTO[]) => CustomerLedgerSummaryDTO[]
   ) => void;
@@ -190,6 +192,7 @@ export function OfflineSyncProvider({
         products: Array.isArray(data.products) ? data.products : [],
         customers: Array.isArray(data.customers) ? data.customers : [],
         invoices: Array.isArray(data.invoices) ? data.invoices : [],
+        returns: Array.isArray(data.returns) ? data.returns : [],
         cachedAt: data.serverTime || new Date().toISOString(),
       };
       saveOfflineSnapshot(store.id, nextSnap);
@@ -362,11 +365,36 @@ export function OfflineSyncProvider({
           products: [],
           customers: [],
           invoices: [],
+          returns: [],
           cachedAt: new Date().toISOString(),
         };
         const next = {
           ...base,
           invoices: [invoice, ...base.invoices].slice(0, 120),
+          cachedAt: new Date().toISOString(),
+        };
+        saveOfflineSnapshot(store.id, next);
+        void idbSaveSnapshot(store.id, next);
+        return next;
+      });
+    },
+    [store]
+  );
+
+  const prependCachedReturn = useCallback(
+    (ret: ReturnExchangeDTO) => {
+      setSnapshot((prev) => {
+        const base: OfflineSnapshot = prev ?? {
+          store,
+          products: [],
+          customers: [],
+          invoices: [],
+          returns: [],
+          cachedAt: new Date().toISOString(),
+        };
+        const next = {
+          ...base,
+          returns: [ret, ...(base.returns ?? [])].slice(0, 80),
           cachedAt: new Date().toISOString(),
         };
         saveOfflineSnapshot(store.id, next);
@@ -535,6 +563,7 @@ export function OfflineSyncProvider({
       enqueueOp,
       updateCachedProducts,
       prependCachedInvoice,
+      prependCachedReturn,
       updateCachedCustomers,
       syncNow,
       refreshSnapshot,
@@ -550,6 +579,7 @@ export function OfflineSyncProvider({
       enqueueOp,
       updateCachedProducts,
       prependCachedInvoice,
+      prependCachedReturn,
       updateCachedCustomers,
       syncNow,
       refreshSnapshot,

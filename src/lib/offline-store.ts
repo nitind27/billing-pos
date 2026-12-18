@@ -7,6 +7,7 @@ import type {
   CustomerLedgerSummaryDTO,
   InvoiceDTO,
   ProductDTO,
+  ReturnExchangeDTO,
   StoreDTO,
 } from "@/types/pos";
 
@@ -15,7 +16,8 @@ export type OfflineOpType =
   | "PRODUCT_CREATE"
   | "STOCK_ADJUST"
   | "CUSTOMER_CREATE"
-  | "LEDGER_PAYMENT";
+  | "LEDGER_PAYMENT"
+  | "RETURN_EXCHANGE";
 
 export interface QueuedOfflineOp {
   clientOpId: string;
@@ -30,6 +32,7 @@ export interface OfflineSnapshot {
   products: ProductDTO[];
   customers: CustomerLedgerSummaryDTO[];
   invoices: InvoiceDTO[];
+  returns?: ReturnExchangeDTO[];
   cachedAt: string;
 }
 

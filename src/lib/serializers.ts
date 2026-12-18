@@ -2,12 +2,15 @@ import type {
   Invoice,
   InvoiceItem,
   Product,
+  ReturnExchange,
   Store,
   SubscriptionPlan,
 } from "@prisma/client";
 import type {
   InvoiceDTO,
   ProductDTO,
+  ReturnExchangeDTO,
+  ReturnLineItemDTO,
   StoreDTO,
   SubscriptionPlanDTO,
 } from "@/types/pos";
@@ -148,5 +151,36 @@ export function serializeInvoice(
     })),
     cashier: inv.cashier ?? null,
     store: inv.store ? serializeStore(inv.store) : undefined,
+  };
+}
+
+export function serializeReturnExchange(row: ReturnExchange): ReturnExchangeDTO {
+  const parseLines = (raw: string): ReturnLineItemDTO[] => {
+    try {
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? (parsed as ReturnLineItemDTO[]) : [];
+    } catch {
+      return [];
+    }
+  };
+  return {
+    id: row.id,
+    storeId: row.storeId,
+    returnNo: row.returnNo,
+    type: row.type === "EXCHANGE" ? "EXCHANGE" : "RETURN",
+    originalInvoiceId: row.originalInvoiceId,
+    originalInvoiceNo: row.originalInvoiceNo,
+    customerId: row.customerId,
+    customerName: row.customerName,
+    customerPhone: row.customerPhone,
+    returnedItems: parseLines(row.returnedItemsJson),
+    exchangedItems: parseLines(row.exchangedItemsJson),
+    returnTotal: Number(row.returnTotal),
+    exchangeTotal: Number(row.exchangeTotal),
+    netAmount: Number(row.netAmount),
+    settlementMode: row.settlementMode,
+    reason: row.reason,
+    cashierName: row.cashierName,
+    createdAt: row.createdAt.toISOString(),
   };
 }

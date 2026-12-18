@@ -5,9 +5,11 @@ import { prisma } from "@/lib/prisma";
 import { generateBarcodeValue } from "@/lib/format";
 import { executeInvoiceCreation } from "@/lib/invoice-service";
 import { ensureOfflineSyncTable } from "@/lib/offline-sync-server";
+import { executeReturnExchange } from "@/lib/return-exchange-service";
 import {
   serializeInvoice,
   serializeProduct,
+  serializeReturnExchange,
   serializeStore,
 } from "@/lib/serializers";
 
@@ -18,7 +20,8 @@ interface QueuedSyncOperation {
     | "PRODUCT_CREATE"
     | "STOCK_ADJUST"
     | "CUSTOMER_CREATE"
-    | "LEDGER_PAYMENT";
+    | "LEDGER_PAYMENT"
+    | "RETURN_EXCHANGE";
   createdAt?: string;
   payload: Record<string, unknown>;
 }
@@ -37,8 +40,8 @@ export async function GET() {
 
   await ensureOfflineSyncTable();
 
-  const [store, products, customers, invoices, recentSyncs] = await Promise.all(
-    [
+  const [store, products, customers, invoices, returns, recentSyncs] =
+    await Promise.all([
       prisma.store.findUnique({
         where: { id: storeId },
         include: { plan: true },
@@ -64,6 +67,13 @@ export async function GET() {
           store: true,
         },
       }),
+      prisma.returnExchange
+        .findMany({
+          where: { storeId },
+          orderBy: { createdAt: "desc" },
+          take: 60,
+        })
+        .catch(() => []),
       prisma.offlineSyncLog
         .findMany({
           where: { storeId },
@@ -95,6 +105,7 @@ export async function GET() {
       _count: c._count,
     })),
     invoices: invoices.map(serializeInvoice),
+    returns: returns.map(serializeReturnExchange),
     recentSyncs: recentSyncs.map((s) => ({
       clientOpId: s.clientOpId,
       opType: s.opType,
@@ -129,6 +140,7 @@ export async function POST(request: Request) {
   const failed: Array<{ clientOpId: string; error: string }> = [];
   const tempProductIdMap = new Map<string, string>();
   const tempCustomerIdMap = new Map<string, string>();
+  const tempInvoiceIdMap = new Map<string, string>();
 
   for (const op of operations) {
     const clientOpId = String(op?.clientOpId ?? "").trim();
@@ -323,6 +335,42 @@ export async function POST(request: Request) {
           },
         });
         resultId = created.invoice.id;
+        const offInvId = String(payload.localId ?? "").trim();
+        if (offInvId) tempInvoiceIdMap.set(offInvId, created.invoice.id);
+        const offInvNo = String(payload.offlineInvoiceNo ?? "").trim();
+        if (offInvNo) tempInvoiceIdMap.set(offInvNo, created.invoice.id);
+      } else if (op.type === "RETURN_EXCHANGE") {
+        const rawInvId = String(payload.originalInvoiceId ?? "").trim();
+        const rawInvNo = String(payload.originalInvoiceNo ?? "").trim();
+        const mappedInvId =
+          tempInvoiceIdMap.get(rawInvId) ??
+          tempInvoiceIdMap.get(rawInvNo) ??
+          (rawInvId || null);
+        const mappedRet = Array.isArray(payload.returnedItems)
+          ? payload.returnedItems.map((r) => {
+              const row = r as Record<string, unknown>;
+              const pid = String(row.productId ?? "");
+              return { ...row, productId: tempProductIdMap.get(pid) ?? pid };
+            })
+          : [];
+        const mappedEx = Array.isArray(payload.exchangedItems)
+          ? payload.exchangedItems.map((e) => {
+              const row = e as Record<string, unknown>;
+              const pid = String(row.productId ?? "");
+              return { ...row, productId: tempProductIdMap.get(pid) ?? pid };
+            })
+          : [];
+        const res = await executeReturnExchange({
+          storeId,
+          cashierName: session.name,
+          body: {
+            ...payload,
+            originalInvoiceId: mappedInvId,
+            returnedItems: mappedRet,
+            exchangedItems: mappedEx,
+          },
+        });
+        resultId = res.returnRecord.id;
       } else {
         throw new Error(`UNSUPPORTED_OP:${op.type}`);
       }
@@ -344,7 +392,7 @@ export async function POST(request: Request) {
   }
 
   // Return fresh snapshot so client cache matches server immediately after sync
-  const [store, products, customers, invoices] = await Promise.all([
+  const [store, products, customers, invoices, returns] = await Promise.all([
     prisma.store.findUnique({ where: { id: storeId }, include: { plan: true } }),
     prisma.product.findMany({
       where: { storeId, isActive: true },
@@ -365,6 +413,13 @@ export async function POST(request: Request) {
         store: true,
       },
     }),
+    prisma.returnExchange
+      .findMany({
+        where: { storeId },
+        orderBy: { createdAt: "desc" },
+        take: 60,
+      })
+      .catch(() => []),
   ]);
 
   return NextResponse.json({
@@ -387,5 +442,6 @@ export async function POST(request: Request) {
       _count: c._count,
     })),
     invoices: invoices.map(serializeInvoice),
+    returns: returns.map(serializeReturnExchange),
   });
 }

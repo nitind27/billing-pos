@@ -456,3 +456,29 @@ model OfflineSyncLog {
   @@index([storeId, syncedAt])
   @@map("offlinesynclog")
 }
+
+model ReturnExchange {
+  id                 String   @id @default(cuid())
+  storeId            String
+  returnNo           String
+  type               String   @default("RETURN") // RETURN | EXCHANGE
+  originalInvoiceId  String?
+  originalInvoiceNo  String
+  customerId         String?
+  customerName       String   @default("Walk-in Customer")
+  customerPhone      String?
+  returnedItemsJson  String   @db.LongText
+  exchangedItemsJson String   @db.LongText
+  returnTotal        Decimal  @db.Decimal(12, 2)
+  exchangeTotal      Decimal  @default(0) @db.Decimal(12, 2)
+  netAmount          Decimal  @db.Decimal(12, 2) // >0 customer pays, <0 store refunds
+  settlementMode     String   @default("CASH")
+  reason             String?
+  cashierName        String?
+  createdAt          DateTime @default(now())
+
+  @@unique([storeId, returnNo])
+  @@index([storeId, createdAt])
+  @@index([storeId, originalInvoiceId])
+  @@map("returnexchange")
+}

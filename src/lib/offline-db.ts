@@ -2,6 +2,7 @@ import type {
   CustomerLedgerSummaryDTO,
   InvoiceDTO,
   ProductDTO,
+  ReturnExchangeDTO,
   StoreDTO,
 } from "@/types/pos";
 import {
@@ -138,6 +139,10 @@ export async function idbLoadSnapshot(
       storeId
     );
     const storeProfile = await getMeta<StoreDTO>(metaStore, `store_${storeId}`);
+    const returns = await getMeta<ReturnExchangeDTO[]>(
+      metaStore,
+      `returns_${storeId}`
+    );
     const cachedAt = await getMeta<string>(metaStore, `cachedAt_${storeId}`);
 
     if (storeProfile) {
@@ -151,6 +156,7 @@ export async function idbLoadSnapshot(
             (a, b) =>
               new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
           ),
+        returns: Array.isArray(returns) ? returns : [],
         cachedAt: cachedAt ?? new Date().toISOString(),
       };
     }
@@ -193,6 +199,10 @@ export async function idbSaveSnapshot(
     ]);
 
     metaStore.put({ key: `store_${storeId}`, value: snapshot.store });
+    metaStore.put({
+      key: `returns_${storeId}`,
+      value: snapshot.returns ?? [],
+    });
     metaStore.put({ key: `cachedAt_${storeId}`, value: snapshot.cachedAt });
 
     for (const p of snapshot.products) {

@@ -1,4 +1,4 @@
-const CACHE_NAME = "vastrabill-pos-v9";
+const CACHE_NAME = "vastrabill-pos-v10";
 const STATIC_SHELL = [
   "/login",
   "/manifest.webmanifest",

@@ -2,10 +2,11 @@
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
-import { Ban, BookOpen, Eye, Printer, Search } from "lucide-react";
+import { ArrowLeftRight, Ban, BookOpen, Eye, Printer, Search } from "lucide-react";
 import type { InvoiceDTO, StoreDTO } from "@/types/pos";
 import { formatDateTime, formatINR } from "@/lib/format";
 import { InvoiceReceiptModal } from "@/components/InvoiceReceiptModal";
+import { ReturnExchangeModal } from "@/components/ReturnExchangeModal";
 
 import { useOfflineSync } from "@/components/OfflineSyncProvider";
 
@@ -26,6 +27,9 @@ export function InvoicesHistoryClient({
   const [selectedInvoice, setSelectedInvoice] = useState<InvoiceDTO | null>(
     null
   );
+  const [returnTargetInvoice, setReturnTargetInvoice] =
+    useState<InvoiceDTO | null>(null);
+  const [returnModalOpen, setReturnModalOpen] = useState(false);
 
   const mergedInvoices = useMemo(() => {
     const cached = offlineSync?.snapshot?.invoices ?? [];
@@ -91,6 +95,17 @@ export function InvoicesHistoryClient({
             </p>
           </div>
           <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => {
+                setReturnTargetInvoice(null);
+                setReturnModalOpen(true);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700 cursor-pointer"
+            >
+              <ArrowLeftRight className="h-3.5 w-3.5" />
+              Return / Exchange (Scan)
+            </button>
             <Link
               href="/pos/ledger"
               className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-emerald-500 hover:text-emerald-700"
@@ -228,14 +243,28 @@ export function InvoicesHistoryClient({
                         <Printer className="h-3.5 w-3.5" />
                       </button>
                       {inv.status === "PAID" && (
-                        <button
-                          type="button"
-                          onClick={() => handleVoidInvoice(inv)}
-                          className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 cursor-pointer"
-                          title="Cancel / Void Bill"
-                        >
-                          <Ban className="h-3.5 w-3.5" />
-                        </button>
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setReturnTargetInvoice(inv);
+                              setReturnModalOpen(true);
+                            }}
+                            className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2 py-1.5 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100 cursor-pointer"
+                            title="Return or Exchange Items in this Bill"
+                          >
+                            <ArrowLeftRight className="h-3.5 w-3.5" />
+                            Return
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleVoidInvoice(inv)}
+                            className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 cursor-pointer"
+                            title="Cancel / Void Bill"
+                          >
+                            <Ban className="h-3.5 w-3.5" />
+                          </button>
+                        </>
                       )}
                     </div>
                   </td>
@@ -256,6 +285,16 @@ export function InvoicesHistoryClient({
         invoice={selectedInvoice}
         store={store}
         onClose={() => setSelectedInvoice(null)}
+      />
+
+      <ReturnExchangeModal
+        open={returnModalOpen}
+        store={store}
+        initialInvoice={returnTargetInvoice}
+        onClose={() => {
+          setReturnModalOpen(false);
+          setReturnTargetInvoice(null);
+        }}
       />
     </div>
   );

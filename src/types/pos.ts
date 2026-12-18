@@ -209,6 +209,37 @@ export interface StockMovementDTO {
   createdAt: string;
 }
 
+export interface ReturnLineItemDTO {
+  productId: string | null;
+  productName: string;
+  barcode: string | null;
+  unit: string;
+  qty: number;
+  unitPrice: number;
+  lineTotal: number;
+}
+
+export interface ReturnExchangeDTO {
+  id: string;
+  storeId: string;
+  returnNo: string;
+  type: "RETURN" | "EXCHANGE";
+  originalInvoiceId: string | null;
+  originalInvoiceNo: string;
+  customerId: string | null;
+  customerName: string;
+  customerPhone: string | null;
+  returnedItems: ReturnLineItemDTO[];
+  exchangedItems: ReturnLineItemDTO[];
+  returnTotal: number;
+  exchangeTotal: number;
+  netAmount: number;
+  settlementMode: string;
+  reason: string | null;
+  cashierName: string | null;
+  createdAt: string;
+}
+
 export interface AuthUserDTO {
   userId: string;
   email: string;
