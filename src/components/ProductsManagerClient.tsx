@@ -108,7 +108,9 @@ export function ProductsManagerClient({
   const [imageBusy, setImageBusy] = useState(false);
   const [imageNote, setImageNote] = useState<string | null>(null);
   const [manualUrlDraft, setManualUrlDraft] = useState("");
+  const [imageCandidates, setImageCandidates] = useState<string[]>([]);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const nameImageTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Stock Movement / Inward-Adjustment Modal
   const [stockProduct, setStockProduct] = useState<ProductDTO | null>(null);
@@ -582,13 +584,17 @@ export function ProductsManagerClient({
         }),
       });
       const data = await res.json();
+      const candList = Array.isArray(data?.candidates)
+        ? data.candidates.filter((c: unknown): c is string => typeof c === "string")
+        : [];
+      setImageCandidates(candList);
       if (data?.ok && data.imageUrl) {
         setForm((f) => ({ ...f, imageUrl: data.imageUrl }));
         setManualUrlDraft(data.imageUrl);
-        setImageNote("Auto image found & cached cleanly!");
+        setImageNote("Original product image found & cached!");
       } else {
         setImageNote(
-          "No image found automatically — use Choose File or paste an Image URL below."
+          "No verified image found yet — type full product name, Choose File, or paste Image URL."
         );
       }
     } catch {
@@ -630,8 +636,8 @@ export function ProductsManagerClient({
     }
   }
 
-  async function applyManualImageUrl() {
-    const raw = manualUrlDraft.trim();
+  async function applyManualImageUrl(overrideUrl?: string) {
+    const raw = (overrideUrl ?? manualUrlDraft).trim();
     if (!raw) {
       setForm((f) => ({ ...f, imageUrl: "" }));
       setImageNote(null);
@@ -1702,6 +1708,34 @@ export function ProductsManagerClient({
                       </button>
                     </div>
 
+                    {imageCandidates.length > 1 && (
+                      <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                        <span className="text-[10px] font-semibold text-slate-500">
+                          Verified matches:
+                        </span>
+                        {imageCandidates.slice(0, 4).map((cand, idx) => (
+                          <button
+                            key={cand}
+                            type="button"
+                            onClick={() => void applyManualImageUrl(cand)}
+                            className={`rounded-lg border p-0.5 cursor-pointer transition ${
+                              form.imageUrl === cand
+                                ? "border-emerald-600 ring-2 ring-emerald-200"
+                                : "border-slate-200 hover:border-emerald-400"
+                            }`}
+                            title={`Use image option ${idx + 1}`}
+                          >
+                            <ProductThumb
+                              src={cand}
+                              alt={`Match ${idx + 1}`}
+                              sizeClass="h-9 w-9"
+                              roundedClass="rounded-md"
+                            />
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
                     {imageNote && (
                       <p className="text-[11px] font-medium text-emerald-700">
                         {imageNote}
@@ -1719,9 +1753,22 @@ export function ProductsManagerClient({
                   <input
                     required
                     value={form.name}
-                    onChange={(e) =>
-                      setForm((f) => ({ ...f, name: e.target.value }))
-                    }
+                    onChange={(e) => {
+                      const nextName = e.target.value;
+                      setForm((f) => ({ ...f, name: nextName }));
+                      if (nameImageTimerRef.current) {
+                        clearTimeout(nameImageTimerRef.current);
+                      }
+                      if (!editingProduct && !form.imageUrl && nextName.trim().length >= 3) {
+                        nameImageTimerRef.current = setTimeout(() => {
+                          void autoFindProductImage({
+                            barcode: form.barcode,
+                            name: nextName,
+                            brand: form.brand,
+                          });
+                        }, 650);
+                      }
+                    }}
                     placeholder={
                       isGrocery
                         ? "e.g. Colgate Strong Teeth Toothpaste"

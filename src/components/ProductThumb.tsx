@@ -70,7 +70,7 @@ function ProductThumbInner({
       alt={alt}
       loading="lazy"
       onError={() => setFailed(true)}
-      className={`shrink-0 border border-slate-200 bg-white object-cover ${sizeClass} ${roundedClass}`}
+      className={`shrink-0 border border-slate-200 bg-white object-contain p-0.5 ${sizeClass} ${roundedClass}`}
     />
   );
 }

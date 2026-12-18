@@ -21,6 +21,95 @@ const MIME_BY_EXT: Record<string, string> = {
   ".gif": "image/gif",
 };
 
+const REJECT_PATTERNS = [
+  "wallpapers.com",
+  "fineartamerica",
+  "pictorem.com",
+  "jaredweberphotography",
+  "applescoop.org",
+  "yahoo.com",
+  "polygon.com",
+  "logo.wine",
+  "shutterstock",
+  "dreamstime",
+  "istockphoto",
+  "gettyimages",
+  "alamy.com",
+  "123rf.com",
+  "depositphotos",
+  "unsplash.com",
+  "pexels.com",
+  "pixabay.com",
+  "youtube.com",
+  "ytimg.com",
+  "favicon",
+  "sprite",
+  ".svg",
+  "bing.com/rp/",
+  "battleworld",
+  "chicago-skyline",
+  "chicago-river",
+];
+
+const BOOST_DOMAINS = [
+  "openfoodfacts",
+  "media-amazon",
+  "amazon.",
+  "flixcart",
+  "flipkart",
+  "bigbasket",
+  "bbassets",
+  "jiomart",
+  "blinkit",
+  "grofers",
+  "dmart",
+  "zeptonow",
+  "imimg.com",
+  "indiamart",
+  "rdclick",
+  "akinoncloudcdn",
+  "shopify",
+  "britannia",
+  "parle",
+  "martnkart",
+  "aapkabazar",
+  "walmartimages",
+];
+
+const STOP_WORDS = new Set([
+  "pack",
+  "packet",
+  "pcs",
+  "pc",
+  "gm",
+  "gram",
+  "grams",
+  "kg",
+  "ml",
+  "ltr",
+  "litre",
+  "the",
+  "and",
+  "for",
+  "with",
+  "buy",
+  "online",
+  "price",
+  "india",
+  "product",
+  "store",
+  "item",
+]);
+
+function tokenizeQuery(text: string): string[] {
+  const words = text
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, " ")
+    .split(/\s+/)
+    .filter((w) => w.length >= 2 && !STOP_WORDS.has(w));
+  return [...new Set(words)];
+}
+
 export function getMimeFromFilename(filename: string): string {
   const ext = path.extname(filename).toLowerCase();
   return MIME_BY_EXT[ext] ?? "image/jpeg";
@@ -39,7 +128,6 @@ function detectExtension(contentType: string | null, buf: Buffer, urlHint = ""):
   const mime = (contentType ?? "").split(";")[0].trim().toLowerCase();
   if (EXT_BY_MIME[mime]) return EXT_BY_MIME[mime];
 
-  // Magic-byte verification so non-image HTML/block pages are rejected cleanly
   if (buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
     return "jpg";
   }
@@ -121,7 +209,11 @@ export async function cacheExternalImageToLocal(
     if (lenHeader > MAX_IMAGE_BYTES) return null;
 
     const contentType = res.headers.get("content-type");
-    if (contentType && !contentType.toLowerCase().includes("image") && !contentType.toLowerCase().includes("octet-stream")) {
+    if (
+      contentType &&
+      !contentType.toLowerCase().includes("image") &&
+      !contentType.toLowerCase().includes("octet-stream")
+    ) {
       return null;
     }
 
@@ -133,83 +225,145 @@ export async function cacheExternalImageToLocal(
   }
 }
 
-export async function searchWebProductImageCandidates(
-  query: string
-): Promise<string[]> {
-  const cleanQuery = query.trim();
-  if (!cleanQuery) return [];
-  const candidates: string[] = [];
+interface ScoredCandidate {
+  url: string;
+  score: number;
+}
 
-  const pushUnique = (raw?: string | null) => {
-    if (!raw) return;
-    const u = raw.trim().replace(/&amp;/g, "&");
+export async function searchVerifiedProductImages(opts: {
+  barcode?: string | null;
+  name?: string | null;
+  brand?: string | null;
+}): Promise<string[]> {
+  const barcode = (opts.barcode ?? "").trim();
+  const name = (opts.name ?? "").trim();
+  const brand = (opts.brand ?? "").trim();
+  const fullNameQuery = [brand, name].filter(Boolean).join(" ").trim() || name;
+  const nameTokens = tokenizeQuery(fullNameQuery);
+
+  // Never query loose generic words when neither barcode nor >=2 char name exists
+  if (!barcode && nameTokens.length === 0) return [];
+
+  const scored: ScoredCandidate[] = [];
+  const addScored = (rawUrl: string | null | undefined, haystack: string, baseScore: number) => {
+    if (!rawUrl) return;
+    const u = rawUrl.trim().replace(/&amp;/g, "&");
     if (!/^https?:\/\//i.test(u)) return;
-    const lower = u.toLowerCase();
-    if (
-      lower.includes("logo") ||
-      lower.includes("favicon") ||
-      lower.includes("sprite") ||
-      lower.endsWith(".svg") ||
-      lower.includes("bing.com/rp/")
-    ) {
-      return;
+    const hay = `${haystack} ${u}`.toLowerCase();
+    if (REJECT_PATTERNS.some((p) => hay.includes(p))) return;
+
+    let score = baseScore;
+    if (nameTokens.length > 0) {
+      const matched = nameTokens.filter((t) => hay.includes(t));
+      const minRequired =
+        nameTokens.length <= 2 ? nameTokens.length : Math.ceil(nameTokens.length * 0.5);
+      if (matched.length < minRequired) return;
+      score += matched.length * 25;
+      if (barcode && hay.includes(barcode.toLowerCase())) score += 45;
+    } else if (barcode) {
+      // Strictly require exact barcode in title/page/url when product name is not yet known!
+      if (!hay.includes(barcode.toLowerCase())) return;
+      score += 80;
     }
-    if (!candidates.includes(u)) candidates.push(u);
+
+    if (BOOST_DOMAINS.some((d) => hay.includes(d))) score += 25;
+    scored.push({ url: u, score });
   };
 
-  // 1. Official Google Custom Search JSON API when keys are configured
+  // 1. Official Google Custom Search JSON API (if configured in .env)
   const cseKey = process.env.GOOGLE_CSE_API_KEY?.trim();
   const cseCx = process.env.GOOGLE_CSE_CX?.trim();
   if (cseKey && cseCx) {
     try {
+      const q = fullNameQuery || barcode;
       const apiUrl = `https://www.googleapis.com/customsearch/v1?key=${encodeURIComponent(
         cseKey
-      )}&cx=${encodeURIComponent(cseCx)}&searchType=image&num=5&q=${encodeURIComponent(
-        cleanQuery
-      )}`;
+      )}&cx=${encodeURIComponent(cseCx)}&searchType=image&num=6&q=${encodeURIComponent(q)}`;
       const res = await fetch(apiUrl, { signal: AbortSignal.timeout(4000) });
       if (res.ok) {
         const data = (await res.json()) as {
-          items?: Array<{ link?: string }>;
+          items?: Array<{ link?: string; title?: string; displayLink?: string }>;
         };
         for (const item of data.items ?? []) {
-          pushUnique(item.link);
+          addScored(item.link, `${item.title ?? ""} ${item.displayLink ?? ""}`, 60);
         }
       }
-    } catch {
-      // Fall back to Bing web image search
-    }
+    } catch {}
   }
 
-  // 2. Bing Images async HTML endpoint (reliable high-res retail packshots & apparel images)
-  if (candidates.length < 3) {
+  // 2. OpenFoodFacts text search when name is provided (verified grocery/FMCG photos)
+  if (nameTokens.length > 0) {
     try {
-      const bingUrl = `https://www.bing.com/images/async?q=${encodeURIComponent(
-        cleanQuery
-      )}&first=1&count=8`;
-      const res = await fetch(bingUrl, {
-        signal: AbortSignal.timeout(4500),
-        headers: {
-          "User-Agent":
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36",
-          "Accept-Language": "en-IN,en;q=0.9",
-        },
-      });
-      if (res.ok) {
-        const html = await res.text();
-        for (const m of html.matchAll(/murl&quot;:&quot;(https?:\/\/[^&]+?)&quot;/g)) {
-          pushUnique(m[1]);
+      const res = await fetch(
+        `https://world.openfoodfacts.org/cgi/search.pl?search_terms=${encodeURIComponent(
+          fullNameQuery
+        )}&search_simple=1&action=process&json=1&page_size=6&fields=code,product_name,brands,image_front_url,image_url`,
+        {
+          signal: AbortSignal.timeout(3500),
+          headers: { "User-Agent": "VastraBillPOS/1.0" },
         }
-        for (const m of html.matchAll(/src="(https:\/\/tse\d+\.mm\.bing\.net\/th\?id=[^"]+)"/g)) {
-          pushUnique(m[1]);
+      );
+      if (res.ok) {
+        const data = (await res.json()) as {
+          products?: Array<{
+            code?: string;
+            product_name?: string;
+            brands?: string;
+            image_front_url?: string;
+            image_url?: string;
+          }>;
+        };
+        for (const p of data.products ?? []) {
+          const img = p.image_front_url || p.image_url;
+          addScored(img, `${p.product_name ?? ""} ${p.brands ?? ""} ${p.code ?? ""}`, 40);
         }
       }
-    } catch {
-      // Ignore network errors cleanly
-    }
+    } catch {}
   }
 
-  return candidates.slice(0, 8);
+  // 3. Verified Bing m="{...}" card extraction (strictly filtered by title/url relevance!)
+  const bingQuery = fullNameQuery ? `${fullNameQuery} product pack` : barcode;
+  try {
+    const bingUrl = `https://www.bing.com/images/async?q=${encodeURIComponent(
+      bingQuery
+    )}&first=1&count=24&adlt=moderate`;
+    const res = await fetch(bingUrl, {
+      signal: AbortSignal.timeout(4500),
+      headers: {
+        "User-Agent":
+          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "Accept-Language": "en-IN,en;q=0.9",
+      },
+    });
+    if (res.ok) {
+      const html = await res.text();
+      for (const m of html.matchAll(/m="([^"]+)"/g)) {
+        try {
+          const jsonStr = m[1].replace(/&quot;/g, '"').replace(/&amp;/g, "&");
+          const obj = JSON.parse(jsonStr) as {
+            murl?: string;
+            t?: string;
+            purl?: string;
+          };
+          addScored(obj.murl, `${obj.t ?? ""} ${obj.purl ?? ""}`, 20);
+        } catch {
+          // Ignore malformed metadata
+        }
+      }
+    }
+  } catch {}
+
+  scored.sort((a, b) => b.score - a.score);
+  const seen = new Set<string>();
+  const deduped: string[] = [];
+  for (const item of scored) {
+    if (!seen.has(item.url)) {
+      seen.add(item.url);
+      deduped.push(item.url);
+    }
+    if (deduped.length >= 6) break;
+  }
+  return deduped;
 }
 
 export async function findAndStoreProductImage(opts: {
@@ -230,43 +384,37 @@ export async function findAndStoreProductImage(opts: {
   for (const url of preferred) {
     const cached = await cacheExternalImageToLocal(url, keyHint);
     if (cached) {
-      return { imageUrl: cached, source: "CATALOG_IMAGE", candidates: [url] };
+      const extra = await searchVerifiedProductImages({ barcode, name, brand }).catch(
+        () => []
+      );
+      return {
+        imageUrl: cached,
+        source: "CATALOG_IMAGE",
+        candidates: [cached, ...extra.filter((u) => u !== url)].slice(0, 5),
+      };
     }
   }
 
-  const queries: string[] = [];
-  if (name && barcode) {
-    queries.push(`${name} ${brand} ${barcode}`.trim());
-  } else if (name) {
-    queries.push(`${brand} ${name} product`.trim());
-  }
-  if (barcode && /^\d{8,14}$/.test(barcode)) {
-    queries.push(`${barcode} product`);
-  }
+  const hits = await searchVerifiedProductImages({ barcode, name, brand }).catch(
+    () => []
+  );
 
-  const allCandidates: string[] = [...preferred];
-  for (const q of queries) {
-    const hits = await searchWebProductImageCandidates(q);
-    for (const h of hits) {
-      if (!allCandidates.includes(h)) allCandidates.push(h);
-    }
-    for (const candidate of hits.slice(0, 4)) {
-      const cached = await cacheExternalImageToLocal(candidate, keyHint);
-      if (cached) {
-        return {
-          imageUrl: cached,
-          source: "WEB_IMAGE_SEARCH",
-          candidates: allCandidates.slice(0, 6),
-        };
-      }
+  for (const candidate of hits.slice(0, 4)) {
+    const cached = await cacheExternalImageToLocal(candidate, keyHint);
+    if (cached) {
+      return {
+        imageUrl: cached,
+        source: "VERIFIED_IMAGE_SEARCH",
+        candidates: [cached, ...hits.filter((u) => u !== candidate)].slice(0, 5),
+      };
     }
   }
 
-  if (allCandidates.length > 0) {
+  if (hits.length > 0) {
     return {
-      imageUrl: allCandidates[0],
+      imageUrl: hits[0],
       source: "EXTERNAL_URL",
-      candidates: allCandidates.slice(0, 6),
+      candidates: hits.slice(0, 5),
     };
   }
 
