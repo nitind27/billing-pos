@@ -3,25 +3,32 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
+  AlertTriangle,
   ArrowLeftRight,
   BarChart3,
   BookOpen,
   Calculator,
   Clock,
+  FileSpreadsheet,
   LogOut,
+  Menu,
   Package,
   ReceiptText,
   RefreshCw,
   Settings,
   ShoppingBag,
+  ShoppingCart,
   Smartphone,
+  UserCircle2,
   Users,
+  Wallet,
   Wifi,
   WifiOff,
+  X,
 } from "lucide-react";
-import { useSyncExternalStore } from "react";
-import type { AuthUserDTO, StoreDTO } from "@/types/pos";
-import { STORE_CATEGORIES } from "@/lib/categories";
+import { useState, useSyncExternalStore } from "react";
+import type { AuthUserDTO, BusinessCategoryDTO, StoreDTO } from "@/types/pos";
+import { resolveStoreCategoryMeta } from "@/lib/categories";
 import {
   OfflineSyncProvider,
   useOfflineSync,
@@ -34,28 +41,37 @@ import {
 interface PosShellProps {
   user: AuthUserDTO;
   store: StoreDTO;
+  businessCategories?: BusinessCategoryDTO[];
   children: React.ReactNode;
 }
 
-const getNavItems = (category: StoreDTO["category"], role: AuthUserDTO["role"]) => {
+const getNavItems = (shortLabel: string, role: AuthUserDTO["role"]) => {
   const canManage =
     role === "SUPER_ADMIN" || role === "STORE_OWNER" || role === "MANAGER";
   return [
     { href: "/pos", label: "Billing", icon: Calculator },
     {
       href: "/pos/products",
-      label:
-        category === "GROCERY"
-          ? "Grocery"
-          : category === "CLOTH_RETAIL"
-          ? "Garments"
-          : "Products",
+      label: shortLabel.includes("Grocery")
+        ? "Grocery"
+        : shortLabel.includes("Cloth")
+        ? "Garments"
+        : shortLabel.includes("Mithai")
+        ? "Mithai"
+        : shortLabel.includes("Medical")
+        ? "Medicines"
+        : "Catalog",
       icon: Package,
     },
     { href: "/pos/invoices", label: "Bills", icon: ReceiptText },
-    { href: "/pos/ledger", label: "Ledger", icon: BookOpen },
+    ...(canManage ? [{ href: "/pos/purchases", label: "Purchase", icon: ShoppingCart }] : []),
+    { href: "/pos/ledger", label: "Parties", icon: BookOpen },
+    { href: "/pos/expenses", label: "Cashbook", icon: Wallet },
+    { href: "/pos/alerts", label: "Alerts", icon: AlertTriangle },
+    { href: "/pos/reports", label: "GST & P&L", icon: FileSpreadsheet },
     { href: "/pos/dashboard", label: "Summary", icon: BarChart3 },
     ...(canManage ? [{ href: "/pos/staff", label: "Staff", icon: Users }] : []),
+    { href: "/pos/profile", label: "Profile", icon: UserCircle2 },
     { href: "/pos/settings", label: "Settings", icon: Settings },
   ];
 };
@@ -148,9 +164,15 @@ function HeaderSyncButton({ fallbackOnline }: { fallbackOnline: boolean }) {
   );
 }
 
-export function PosShell({ user, store, children }: PosShellProps) {
+export function PosShell({
+  user,
+  store,
+  businessCategories,
+  children,
+}: PosShellProps) {
   const pathname = usePathname();
   const router = useRouter();
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const online = useSyncExternalStore(
     subscribeOnline,
     () => navigator.onLine,
@@ -170,8 +192,9 @@ export function PosShell({ user, store, children }: PosShellProps) {
     router.refresh();
   }
 
-  const catMeta = STORE_CATEGORIES[store.category];
-  const navItems = getNavItems(store.category, user.role);
+  const catMeta = resolveStoreCategoryMeta(store, businessCategories);
+  const navItems = getNavItems(catMeta.shortLabel, user.role);
+  const primaryMobileItems = navItems.slice(0, 4);
 
   return (
     <OfflineSyncProvider store={store}>
@@ -180,9 +203,18 @@ export function PosShell({ user, store, children }: PosShellProps) {
       {/* Slim Desktop Software Titlebar */}
       <header className="no-print flex h-12 shrink-0 items-center justify-between border-b border-slate-800 bg-slate-900 px-3 text-white sm:px-4">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-500 text-slate-950">
-            <ShoppingBag className="h-4 w-4" />
-          </div>
+          {store.logoUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={store.logoUrl}
+              alt={store.name}
+              className="h-8 w-8 shrink-0 rounded-lg border border-slate-700 bg-white object-contain p-0.5"
+            />
+          ) : (
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-500 text-slate-950">
+              <ShoppingBag className="h-4 w-4" />
+            </div>
+          )}
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <span className="truncate text-sm font-bold tracking-tight">
@@ -211,6 +243,15 @@ export function PosShell({ user, store, children }: PosShellProps) {
           <HeaderScannerButton />
           <HeaderSyncButton fallbackOnline={online} />
 
+          <Link
+            href="/pos/profile"
+            className="hidden items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-[11px] font-semibold text-slate-200 hover:bg-slate-700 sm:flex"
+            title="My Profile & Store Branding"
+          >
+            <UserCircle2 className="h-3.5 w-3.5 text-emerald-400" />
+            <span className="max-w-[90px] truncate">{user.name}</span>
+          </Link>
+
           {user.role === "SUPER_ADMIN" && (
             <Link
               href="/admin"
@@ -235,8 +276,8 @@ export function PosShell({ user, store, children }: PosShellProps) {
 
       {/* Main Software Workspace: Left Rail + Content */}
       <div className="flex flex-1 overflow-hidden">
-        {/* Desktop Left Navigation Rail */}
-        <aside className="no-print hidden w-20 shrink-0 flex-col items-center gap-1.5 border-r border-slate-800 bg-slate-900 py-3 md:flex">
+        {/* Desktop Left Navigation Rail (scrollable cleanly for all Vyapar modules) */}
+        <aside className="no-print hidden w-20 shrink-0 flex-col items-center gap-1 overflow-y-auto border-r border-slate-800 bg-slate-900 py-2.5 md:flex">
           {navItems.map((item) => {
             const isActive =
               item.href === "/pos"
@@ -247,14 +288,14 @@ export function PosShell({ user, store, children }: PosShellProps) {
               <Link
                 key={item.href}
                 href={item.href}
-                className={`flex w-16 flex-col items-center justify-center gap-1 rounded-xl py-2.5 text-[11px] font-medium transition ${
+                className={`flex w-16 shrink-0 flex-col items-center justify-center gap-1 rounded-xl py-2 text-[10px] font-medium transition ${
                   isActive
                     ? "bg-emerald-600 text-white shadow-sm"
                     : "text-slate-400 hover:bg-slate-800 hover:text-white"
                 }`}
               >
-                <Icon className="h-5 w-5" />
-                <span>{item.label}</span>
+                <Icon className="h-4 w-4" />
+                <span className="text-center leading-tight">{item.label}</span>
               </Link>
             );
           })}
@@ -264,9 +305,9 @@ export function PosShell({ user, store, children }: PosShellProps) {
         <main className="flex-1 overflow-hidden">{children}</main>
       </div>
 
-      {/* Mobile Bottom Nav */}
+      {/* Mobile Bottom Nav + Vyapar More Sheet */}
       <nav className="no-print flex h-14 shrink-0 items-center justify-around border-t border-slate-200 bg-white md:hidden">
-        {navItems.map((item) => {
+        {primaryMobileItems.map((item) => {
           const isActive =
             item.href === "/pos"
               ? pathname === "/pos"
@@ -285,7 +326,58 @@ export function PosShell({ user, store, children }: PosShellProps) {
             </Link>
           );
         })}
+        <button
+          type="button"
+          onClick={() => setMobileMenuOpen(true)}
+          className="flex flex-col items-center justify-center gap-0.5 px-2 py-1 text-[10px] font-semibold text-slate-600 cursor-pointer"
+        >
+          <Menu className="h-5 w-5" />
+          <span>More</span>
+        </button>
       </nav>
+
+      {mobileMenuOpen && (
+        <div className="no-print fixed inset-0 z-50 flex items-end bg-slate-950/60 backdrop-blur-xs md:hidden">
+          <div className="w-full rounded-t-2xl bg-white p-4 shadow-2xl">
+            <div className="mb-3 flex items-center justify-between border-b border-slate-100 pb-2">
+              <div className="text-sm font-extrabold text-slate-900">
+                All POS &amp; Vyapar Tools
+              </div>
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(false)}
+                className="rounded-lg p-1 text-slate-500 hover:bg-slate-100"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              {navItems.map((item) => {
+                const Icon = item.icon;
+                const active =
+                  item.href === "/pos"
+                    ? pathname === "/pos"
+                    : pathname.startsWith(item.href);
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    onClick={() => setMobileMenuOpen(false)}
+                    className={`flex flex-col items-center gap-1.5 rounded-xl border p-3 text-center text-xs font-bold ${
+                      active
+                        ? "border-emerald-500 bg-emerald-50 text-emerald-700"
+                        : "border-slate-200 bg-slate-50 text-slate-700"
+                    }`}
+                  >
+                    <Icon className="h-5 w-5" />
+                    <span>{item.label}</span>
+                  </Link>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
       </div>
       </ScannerSyncProvider>
     </OfflineSyncProvider>

@@ -54,7 +54,9 @@ export function CustomerLedgerClient({
     useState<CustomerLedgerSummaryDTO[]>(initialCustomers);
   const [summary, setSummary] = useState(initialSummary);
   const [search, setSearch] = useState("");
-  const [filter, setFilter] = useState<"ALL" | "DUE" | "SETTLED">("ALL");
+  const [filter, setFilter] = useState<
+    "ALL" | "DUE" | "SETTLED" | "FIXED" | "SUPPLIER"
+  >("ALL");
 
   const displayedCustomers = useMemo(() => {
     const cached = offlineSync?.snapshot?.customers;
@@ -122,11 +124,15 @@ export function CustomerLedgerClient({
     }
   }
 
-  // Add Customer Modal
+  // Add Customer / Party Modal
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [newCustomer, setNewCustomer] = useState({
+    partyType: "CUSTOMER" as "CUSTOMER" | "SUPPLIER",
     name: "",
     phone: "",
+    gstin: "",
+    creditLimit: "",
+    isFixed: true,
     address: "",
     openingDue: "",
     note: "",
@@ -283,9 +289,14 @@ export function CustomerLedgerClient({
       const openingDue = Math.max(0, Number(newCustomer.openingDue) || 0);
       const localCustomer: CustomerLedgerSummaryDTO = {
         id: localId,
+        partyType: newCustomer.partyType,
         name: newCustomer.name.trim() || "Customer",
         phone: newCustomer.phone.trim(),
+        gstin: newCustomer.gstin.trim().toUpperCase() || null,
         address: newCustomer.address.trim() || null,
+        creditLimit: Math.max(0, Number(newCustomer.creditLimit) || 0),
+        isFixed: newCustomer.isFixed,
+        notes: newCustomer.note.trim() || null,
         totalBilled: openingDue,
         totalPaid: 0,
         balanceDue: openingDue,
@@ -307,7 +318,17 @@ export function CustomerLedgerClient({
         },
       });
       setAddModalOpen(false);
-      setNewCustomer({ name: "", phone: "", address: "", openingDue: "", note: "" });
+      setNewCustomer({
+        partyType: "CUSTOMER",
+        name: "",
+        phone: "",
+        gstin: "",
+        creditLimit: "",
+        isFixed: true,
+        address: "",
+        openingDue: "",
+        note: "",
+      });
       setSelectedCustomer(localCustomer);
       setEntries([]);
       setOpenInvoices([]);
@@ -323,8 +344,12 @@ export function CustomerLedgerClient({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          partyType: newCustomer.partyType,
           name: newCustomer.name,
           phone: newCustomer.phone,
+          gstin: newCustomer.gstin,
+          creditLimit: Number(newCustomer.creditLimit) || 0,
+          isFixed: newCustomer.isFixed,
           address: newCustomer.address,
           openingDue: Number(newCustomer.openingDue) || 0,
           note: newCustomer.note || "Opening balance entry",
@@ -336,7 +361,17 @@ export function CustomerLedgerClient({
         return;
       }
       setAddModalOpen(false);
-      setNewCustomer({ name: "", phone: "", address: "", openingDue: "", note: "" });
+      setNewCustomer({
+        partyType: "CUSTOMER",
+        name: "",
+        phone: "",
+        gstin: "",
+        creditLimit: "",
+        isFixed: true,
+        address: "",
+        openingDue: "",
+        note: "",
+      });
       await reloadLedger(search, filter);
       await openPassbook(data.customer);
     } catch {
@@ -425,7 +460,9 @@ export function CustomerLedgerClient({
           <div className="flex items-center gap-1.5 text-xs">
             {(
               [
-                { key: "ALL", label: "All Accounts" },
+                { key: "ALL", label: "All Parties" },
+                { key: "FIXED", label: "Fixed Customers" },
+                { key: "SUPPLIER", label: "Suppliers" },
                 { key: "DUE", label: "Balance Due" },
                 { key: "SETTLED", label: "Settled" },
               ] as const
@@ -787,7 +824,7 @@ export function CustomerLedgerClient({
             <div className="flex items-center justify-between border-b border-slate-200 bg-slate-900 px-5 py-3.5 text-white">
               <div className="flex items-center gap-2">
                 <Plus className="h-4 w-4 text-emerald-400" />
-                <h3 className="text-sm font-bold">Add Customer Ledger Account</h3>
+                <h3 className="text-sm font-bold">Add Fixed Customer / Supplier Account</h3>
               </div>
               <button
                 type="button"
@@ -803,9 +840,27 @@ export function CustomerLedgerClient({
                   {addError}
                 </div>
               )}
+              <div className="grid grid-cols-2 gap-2">
+                {(["CUSTOMER", "SUPPLIER"] as const).map((pt) => (
+                  <button
+                    key={pt}
+                    type="button"
+                    onClick={() =>
+                      setNewCustomer((c) => ({ ...c, partyType: pt }))
+                    }
+                    className={`rounded-lg border py-2 font-bold cursor-pointer ${
+                      newCustomer.partyType === pt
+                        ? "border-emerald-600 bg-emerald-600 text-white"
+                        : "border-slate-200 bg-slate-50 text-slate-700"
+                    }`}
+                  >
+                    {pt === "CUSTOMER" ? "Fixed Customer" : "Supplier / Party"}
+                  </button>
+                ))}
+              </div>
               <div>
                 <label className="mb-1 block font-semibold text-slate-700">
-                  Customer Name *
+                  Party Name *
                 </label>
                 <input
                   required
@@ -813,39 +868,75 @@ export function CustomerLedgerClient({
                   onChange={(e) =>
                     setNewCustomer((c) => ({ ...c, name: e.target.value }))
                   }
-                  placeholder="Full name"
+                  placeholder="Full name / Shop name"
                   className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-emerald-600"
                 />
               </div>
-              <div>
-                <label className="mb-1 block font-semibold text-slate-700">
-                  Mobile Number *
-                </label>
-                <input
-                  required
-                  value={newCustomer.phone}
-                  onChange={(e) =>
-                    setNewCustomer((c) => ({ ...c, phone: e.target.value }))
-                  }
-                  placeholder="10-digit mobile number"
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-emerald-600"
-                />
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="mb-1 block font-semibold text-slate-700">
+                    Mobile Number *
+                  </label>
+                  <input
+                    required
+                    value={newCustomer.phone}
+                    onChange={(e) =>
+                      setNewCustomer((c) => ({ ...c, phone: e.target.value }))
+                    }
+                    placeholder="10-digit mobile"
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-emerald-600"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block font-semibold text-slate-700">
+                    Customer GSTIN (B2B)
+                  </label>
+                  <input
+                    value={newCustomer.gstin}
+                    onChange={(e) =>
+                      setNewCustomer((c) => ({
+                        ...c,
+                        gstin: e.target.value.toUpperCase(),
+                      }))
+                    }
+                    placeholder="Optional GSTIN"
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs uppercase outline-none focus:border-emerald-600"
+                  />
+                </div>
               </div>
-              <div>
-                <label className="mb-1 block font-semibold text-slate-700">
-                  Opening Balance Due (₹)
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  step="0.01"
-                  value={newCustomer.openingDue}
-                  onChange={(e) =>
-                    setNewCustomer((c) => ({ ...c, openingDue: e.target.value }))
-                  }
-                  placeholder="0"
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-emerald-600"
-                />
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="mb-1 block font-semibold text-slate-700">
+                    Opening Due (₹)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    value={newCustomer.openingDue}
+                    onChange={(e) =>
+                      setNewCustomer((c) => ({ ...c, openingDue: e.target.value }))
+                    }
+                    placeholder="0"
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-emerald-600"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block font-semibold text-slate-700">
+                    Credit Limit (₹)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    step="100"
+                    value={newCustomer.creditLimit}
+                    onChange={(e) =>
+                      setNewCustomer((c) => ({ ...c, creditLimit: e.target.value }))
+                    }
+                    placeholder="0 = Unlimited"
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-emerald-600"
+                  />
+                </div>
               </div>
               <div>
                 <label className="mb-1 block font-semibold text-slate-700">

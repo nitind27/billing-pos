@@ -1,4 +1,5 @@
 import { DiscountType, PaymentMode, PaymentStatus } from "@prisma/client";
+import { ensureOfflineSyncTable } from "@/lib/offline-sync-server";
 import { prisma } from "@/lib/prisma";
 import { serializeInvoice, serializeProduct } from "@/lib/serializers";
 import {
@@ -7,7 +8,12 @@ import {
 } from "@/lib/messaging";
 
 export interface CheckoutItemInput {
-  productId: string;
+  productId?: string | null;
+  productName?: string;
+  unit?: string;
+  hsnCode?: string;
+  unitPrice?: number;
+  gstRate?: number;
   qty: number;
   discountPct?: number;
 }
@@ -18,6 +24,7 @@ export async function executeInvoiceCreation(params: {
   body: Record<string, unknown>;
   skipAutoMessaging?: boolean;
 }) {
+  await ensureOfflineSyncTable();
   const { storeId, userId, body, skipAutoMessaging = false } = params;
   const rawItems = Array.isArray(body?.items)
     ? (body.items as CheckoutItemInput[])
@@ -27,9 +34,13 @@ export async function executeInvoiceCreation(params: {
     throw new Error("EMPTY_ITEMS");
   }
 
+  const docType = body?.docType === "ESTIMATE" ? "ESTIMATE" : "TAX_INVOICE";
+  const isEstimate = docType === "ESTIMATE";
   const customerName =
     String(body?.customerName ?? "").trim() || "Walk-in Customer";
   const customerPhone = String(body?.customerPhone ?? "").trim() || null;
+  const customerGstin =
+    String(body?.customerGstin ?? "").trim().toUpperCase() || null;
   const discountType: DiscountType =
     body?.discountType === "PERCENT" ? "PERCENT" : "FLAT";
   const discountValue = Math.max(0, Number(body?.discountValue ?? 0) || 0);
@@ -59,37 +70,70 @@ export async function executeInvoiceCreation(params: {
       throw new Error("SUBSCRIPTION_INACTIVE");
     }
 
-    const productIds = rawItems.map((i) => i.productId);
-    const dbProducts = await tx.product.findMany({
-      where: { id: { in: productIds }, storeId, isActive: true },
-    });
+    const productIds = rawItems
+      .map((i) => (typeof i.productId === "string" ? i.productId.trim() : ""))
+      .filter((id) => id && !id.startsWith("custom_") && !id.startsWith("voice_"));
+    const dbProducts =
+      productIds.length > 0
+        ? await tx.product.findMany({
+            where: { id: { in: productIds }, storeId, isActive: true },
+          })
+        : [];
     const productMap = new Map(dbProducts.map((p) => [p.id, p]));
 
     let rawSubtotal = 0;
     let totalLineTax = 0;
 
     const computedItems = rawItems.map((item) => {
-      const product = productMap.get(item.productId);
-      if (!product) {
-        throw new Error(`PRODUCT_NOT_FOUND:${item.productId}`);
+      const pid = typeof item.productId === "string" ? item.productId.trim() : "";
+      const product = pid ? productMap.get(pid) : undefined;
+      const isLooseCustom =
+        !product &&
+        typeof item.productName === "string" &&
+        item.productName.trim().length > 0 &&
+        Number(item.unitPrice ?? 0) > 0;
+
+      if (!product && !isLooseCustom) {
+        throw new Error(`PRODUCT_NOT_FOUND:${pid || "unknown"}`);
       }
+
       const rawQty = Number(item.qty) || 1;
-      const qty = product.allowDecimalQty
+      const allowDec = product ? product.allowDecimalQty : true;
+      const qty = allowDec
         ? Math.max(0.05, Number(rawQty.toFixed(3)))
         : Math.max(1, Math.floor(rawQty));
-      const availableStock = Number(product.stockQty);
-      if (!skipAutoMessaging && (availableStock <= 0 || qty > availableStock)) {
-        throw new Error(
-          `INSUFFICIENT_STOCK:${product.name} (${availableStock} ${product.unit} available)`
-        );
+
+      if (product && !isEstimate) {
+        const availableStock = Number(product.stockQty);
+        if (!skipAutoMessaging && (availableStock <= 0 || qty > availableStock)) {
+          throw new Error(
+            `INSUFFICIENT_STOCK:${product.name} (${availableStock} ${product.unit} available)`
+          );
+        }
       }
+
       const discountPct = Math.min(
         100,
         Math.max(0, Number(item.discountPct ?? 0) || 0)
       );
-      const unitPrice = Number(product.sellingPrice);
-      const mrp = Number(product.mrp);
-      const gstRate = store.gstEnabled ? Number(product.gstRate) : 0;
+      const unitPrice =
+        typeof item.unitPrice === "number" && item.unitPrice > 0
+          ? Number(item.unitPrice)
+          : product
+          ? Number(product.sellingPrice)
+          : 0;
+      const mrp = product ? Math.max(unitPrice, Number(product.mrp)) : unitPrice;
+      const costPrice = product ? Number(product.costPrice) : 0;
+      const requestedGst =
+        item.gstRate !== undefined && item.gstRate !== null
+          ? Math.min(28, Math.max(0, Number(item.gstRate) || 0))
+          : null;
+      const gstRate =
+        requestedGst !== null
+          ? requestedGst
+          : store.gstEnabled && product
+          ? Number(product.gstRate)
+          : 0;
 
       const grossLine = unitPrice * qty;
       const discountedLine = grossLine * (1 - discountPct / 100);
@@ -111,8 +155,16 @@ export async function executeInvoiceCreation(params: {
       totalLineTax += lineTax;
 
       return {
-        product,
+        product: product ?? null,
+        productName: product ? product.name : item.productName!.trim().slice(0, 120),
+        barcode: product?.barcode ?? null,
+        size: product?.size ?? null,
+        color: product?.color ?? null,
+        unit: product?.unit ?? (item.unit?.trim() || "pcs"),
+        packSize: product?.packSize ?? null,
+        hsnCode: product?.hsnCode ?? (item.hsnCode?.trim() || null),
         qty,
+        costPrice,
         mrp,
         unitPrice,
         discountPct,
@@ -183,7 +235,7 @@ export async function executeInvoiceCreation(params: {
         dueAmount <= 0 ? "PAID" : paidAmount > 0 ? "PARTIAL" : "DUE";
     }
 
-    if (dueAmount > 0 && !customerPhone) {
+    if (!isEstimate && dueAmount > 0 && !customerPhone) {
       throw new Error("CUSTOMER_PHONE_REQUIRED_FOR_CREDIT");
     }
 
@@ -192,32 +244,37 @@ export async function executeInvoiceCreation(params: {
       data: { nextInvoiceNo: { increment: 1 } },
     });
     const seq = updatedStore.nextInvoiceNo - 1;
-    const invoiceNo = `${store.invoicePrefix}-${String(seq).padStart(4, "0")}`;
+    const invoiceNo = isEstimate
+      ? `EST-${String(seq).padStart(4, "0")}`
+      : `${store.invoicePrefix}-${String(seq).padStart(4, "0")}`;
 
     const updatedProducts: typeof dbProducts = [];
-    for (const item of computedItems) {
-      const currentQty = Number(item.product.stockQty);
-      const nextStock = Math.max(
-        0,
-        Number((currentQty - item.qty).toFixed(3))
-      );
-      const updatedProd = await tx.product.update({
-        where: { id: item.product.id },
-        data: { stockQty: nextStock },
-      });
-      updatedProducts.push(updatedProd);
+    if (!isEstimate) {
+      for (const item of computedItems) {
+        if (!item.product) continue;
+        const currentQty = Number(item.product.stockQty);
+        const nextStock = Math.max(
+          0,
+          Number((currentQty - item.qty).toFixed(3))
+        );
+        const updatedProd = await tx.product.update({
+          where: { id: item.product.id },
+          data: { stockQty: nextStock },
+        });
+        updatedProducts.push(updatedProd);
 
-      await tx.stockMovement.create({
-        data: {
-          storeId,
-          productId: item.product.id,
-          type: "SALE",
-          qtyDelta: -item.qty,
-          balanceAfter: nextStock,
-          reference: invoiceNo,
-          note: `Sold to ${customerName}`,
-        },
-      });
+        await tx.stockMovement.create({
+          data: {
+            storeId,
+            productId: item.product.id,
+            type: "SALE",
+            qtyDelta: -item.qty,
+            balanceAfter: nextStock,
+            reference: invoiceNo,
+            note: `Sold to ${customerName}`,
+          },
+        });
+      }
     }
 
     let customerId: string | null = null;
@@ -229,7 +286,9 @@ export async function executeInvoiceCreation(params: {
       const prevBalance = existingCustomer
         ? Number(existingCustomer.balanceDue)
         : 0;
-      const newBalance = Number((prevBalance + dueAmount).toFixed(2));
+      const newBalance = isEstimate
+        ? prevBalance
+        : Number((prevBalance + dueAmount).toFixed(2));
 
       const customer = await tx.customer.upsert({
         where: {
@@ -237,22 +296,28 @@ export async function executeInvoiceCreation(params: {
         },
         update: {
           name: customerName !== "Walk-in Customer" ? customerName : undefined,
-          totalBilled: { increment: grandTotal },
-          totalPaid: { increment: paidAmount },
-          balanceDue: newBalance,
+          ...(customerGstin ? { gstin: customerGstin } : {}),
+          ...(!isEstimate
+            ? {
+                totalBilled: { increment: grandTotal },
+                totalPaid: { increment: paidAmount },
+                balanceDue: newBalance,
+              }
+            : {}),
         },
         create: {
           storeId,
           name: customerName,
           phone: customerPhone,
-          totalBilled: grandTotal,
-          totalPaid: paidAmount,
-          balanceDue: newBalance,
+          gstin: customerGstin,
+          totalBilled: isEstimate ? 0 : grandTotal,
+          totalPaid: isEstimate ? 0 : paidAmount,
+          balanceDue: isEstimate ? 0 : newBalance,
         },
       });
       customerId = customer.id;
 
-      if (dueAmount > 0 || paymentMode === "CREDIT") {
+      if (!isEstimate && (dueAmount > 0 || paymentMode === "CREDIT")) {
         const afterBillBalance = Number((prevBalance + grandTotal).toFixed(2));
         await tx.ledgerEntry.create({
           data: {
@@ -290,6 +355,8 @@ export async function executeInvoiceCreation(params: {
         customerId,
         customerName,
         customerPhone,
+        customerGstin,
+        docType,
         subtotal: Number(rawSubtotal.toFixed(2)),
         discountType,
         discountValue,
@@ -298,25 +365,26 @@ export async function executeInvoiceCreation(params: {
         roundOff,
         grandTotal,
         paymentMode,
-        paymentStatus,
-        paidAmount,
-        dueAmount,
-        cashPaid,
-        upiPaid,
-        cardPaid,
+        paymentStatus: isEstimate ? "PAID" : paymentStatus,
+        paidAmount: isEstimate ? 0 : paidAmount,
+        dueAmount: isEstimate ? 0 : dueAmount,
+        cashPaid: isEstimate ? 0 : cashPaid,
+        upiPaid: isEstimate ? 0 : upiPaid,
+        cardPaid: isEstimate ? 0 : cardPaid,
         status: "PAID",
         notes,
         items: {
           create: computedItems.map((i) => ({
-            productId: i.product.id,
-            productName: i.product.name,
-            barcode: i.product.barcode,
-            size: i.product.size,
-            color: i.product.color,
-            unit: i.product.unit,
-            packSize: i.product.packSize,
-            hsnCode: i.product.hsnCode,
+            productId: i.product?.id ?? null,
+            productName: i.productName,
+            barcode: i.barcode,
+            size: i.size,
+            color: i.color,
+            unit: i.unit,
+            packSize: i.packSize,
+            hsnCode: i.hsnCode,
             qty: i.qty,
+            costPrice: i.costPrice,
             mrp: i.mrp,
             unitPrice: i.unitPrice,
             discountPct: i.discountPct,
@@ -333,7 +401,7 @@ export async function executeInvoiceCreation(params: {
       },
     });
 
-    if (customerId && (dueAmount > 0 || paymentMode === "CREDIT")) {
+    if (!isEstimate && customerId && (dueAmount > 0 || paymentMode === "CREDIT")) {
       await tx.ledgerEntry.updateMany({
         where: {
           storeId,
@@ -350,6 +418,7 @@ export async function executeInvoiceCreation(params: {
 
   const msgCfg = result.store.messagingConfig;
   if (
+    !isEstimate &&
     !skipAutoMessaging &&
     customerPhone &&
     msgCfg &&

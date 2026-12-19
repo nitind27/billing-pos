@@ -254,9 +254,27 @@ export function InvoiceReceiptModal({
               /* 80mm Thermal Receipt (Petpooja Style) */
               <div className="mx-auto w-full max-w-[330px] rounded-md border border-slate-200 bg-white p-4 font-mono text-[11px] leading-relaxed text-slate-900 shadow-sm print:max-w-[80mm] print:border-0 print:shadow-none">
                 <div className="text-center border-b border-dashed border-slate-400 pb-2.5">
+                  {activeStore?.logoUrl && (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={activeStore.logoUrl}
+                      alt={storeName}
+                      className="mx-auto mb-1.5 h-12 w-12 rounded object-contain"
+                    />
+                  )}
+                  {invoice.docType === "ESTIMATE" && (
+                    <div className="mb-1 inline-block rounded border border-slate-800 px-1.5 py-0.5 text-[9px] font-bold uppercase">
+                      ESTIMATE / QUOTATION
+                    </div>
+                  )}
                   <div className="text-base font-bold uppercase tracking-wide">
                     {storeName}
                   </div>
+                  {activeStore?.tagline && (
+                    <div className="text-[9.5px] italic text-slate-600">
+                      {activeStore.tagline}
+                    </div>
+                  )}
                   {activeStore?.address && (
                     <div className="text-[10px] text-slate-600">
                       {activeStore.address}
@@ -432,28 +450,45 @@ export function InvoiceReceiptModal({
               /* A4 Tax Invoice (Vyapar / EasyBill Style) */
               <div className="mx-auto w-full max-w-[740px] rounded-lg border border-slate-300 bg-white p-6 text-xs text-slate-900 shadow-sm print:border-slate-400 print:shadow-none">
                 <div className="flex items-start justify-between border-b-2 border-slate-800 pb-4">
-                  <div>
-                    <div className="inline-block rounded bg-slate-900 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white">
-                      Tax Invoice
-                    </div>
-                    <h2 className="mt-1.5 text-xl font-bold text-slate-900">
-                      {storeName}
-                    </h2>
-                    {activeStore?.address && (
-                      <p className="text-slate-600">
-                        {activeStore.address}
-                        {activeStore.city ? `, ${activeStore.city}` : ""}
-                        {activeStore.state ? `, ${activeStore.state}` : ""}
-                      </p>
+                  <div className="flex items-start gap-3">
+                    {activeStore?.logoUrl && (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={activeStore.logoUrl}
+                        alt={storeName}
+                        className="h-14 w-14 shrink-0 rounded-lg border border-slate-200 bg-white object-contain p-1"
+                      />
                     )}
-                    <p className="mt-0.5 text-slate-700">
-                      Phone: {activeStore?.phone || "-"}{" "}
-                      {activeStore?.gstin && (
-                        <span className="ml-3 font-semibold">
-                          GSTIN: {activeStore.gstin}
-                        </span>
+                    <div>
+                      <div className="inline-block rounded bg-slate-900 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white">
+                        {invoice.docType === "ESTIMATE"
+                          ? "Quotation / Estimate"
+                          : "Tax Invoice"}
+                      </div>
+                      <h2 className="mt-1.5 text-xl font-bold text-slate-900">
+                        {storeName}
+                      </h2>
+                      {activeStore?.tagline && (
+                        <p className="text-[11px] font-medium text-slate-500">
+                          {activeStore.tagline}
+                        </p>
                       )}
-                    </p>
+                      {activeStore?.address && (
+                        <p className="text-slate-600">
+                          {activeStore.address}
+                          {activeStore.city ? `, ${activeStore.city}` : ""}
+                          {activeStore.state ? `, ${activeStore.state}` : ""}
+                        </p>
+                      )}
+                      <p className="mt-0.5 text-slate-700">
+                        Phone: {activeStore?.phone || "-"}{" "}
+                        {activeStore?.gstin && (
+                          <span className="ml-3 font-semibold">
+                            GSTIN: {activeStore.gstin}
+                          </span>
+                        )}
+                      </p>
+                    </div>
                   </div>
 
                   <div className="text-right">
@@ -480,6 +515,11 @@ export function InvoiceReceiptModal({
                     {invoice.customerPhone && (
                       <div className="text-slate-600">
                         Phone: {invoice.customerPhone}
+                      </div>
+                    )}
+                    {invoice.customerGstin && (
+                      <div className="font-semibold text-slate-700">
+                        GSTIN: {invoice.customerGstin}
                       </div>
                     )}
                   </div>
@@ -591,6 +631,11 @@ export function InvoiceReceiptModal({
                       <div className="mt-1 max-w-[230px]">
                         {activeStore?.footerNote}
                       </div>
+                      {activeStore?.signatureText && (
+                        <div className="mt-3 pt-2 border-t border-slate-300 text-[10px] font-bold text-slate-800">
+                          Authorized Signatory: {activeStore.signatureText}
+                        </div>
+                      )}
                     </div>
                   </div>
 

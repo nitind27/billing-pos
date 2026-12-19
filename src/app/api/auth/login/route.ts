@@ -9,9 +9,11 @@ import {
 } from "@/lib/auth";
 import { serializeStore } from "@/lib/serializers";
 import { serializeStation } from "@/lib/scanner-bus";
+import { ensureOfflineSyncTable } from "@/lib/offline-sync-server";
 
 export async function POST(request: Request) {
   try {
+    await ensureOfflineSyncTable();
     const body = await request.json();
     const email = String(body?.email ?? "").trim().toLowerCase();
     const password = String(body?.password ?? "");

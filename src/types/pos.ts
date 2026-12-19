@@ -53,6 +53,10 @@ export interface StoreDTO {
   gstEnabled: boolean;
   taxInclusive: boolean;
   footerNote: string | null;
+  logoUrl: string | null;
+  tagline: string | null;
+  signatureText: string | null;
+  businessCategoryCode: string | null;
   isActive: boolean;
   planId: string | null;
   subscriptionStatus: SubscriptionStatus;
@@ -135,6 +139,7 @@ export interface InvoiceItemDTO {
   packSize: string | null;
   hsnCode: string | null;
   qty: number;
+  costPrice: number;
   mrp: number;
   unitPrice: number;
   discountPct: number;
@@ -149,6 +154,8 @@ export interface InvoiceDTO {
   invoiceNo: string;
   customerName: string;
   customerPhone: string | null;
+  customerGstin: string | null;
+  docType: "TAX_INVOICE" | "ESTIMATE";
   subtotal: number;
   discountType: DiscountType;
   discountValue: number;
@@ -173,9 +180,14 @@ export interface InvoiceDTO {
 
 export interface CustomerLedgerSummaryDTO {
   id: string;
+  partyType: "CUSTOMER" | "SUPPLIER";
   name: string;
   phone: string;
+  gstin: string | null;
   address: string | null;
+  creditLimit: number;
+  isFixed: boolean;
+  notes: string | null;
   totalBilled: number;
   totalPaid: number;
   balanceDue: number;
@@ -184,6 +196,77 @@ export interface CustomerLedgerSummaryDTO {
     invoices: number;
     ledgerEntries: number;
   };
+}
+
+export interface BusinessCategoryFeatures {
+  hasSizeColor: boolean;
+  hasExpiryBatch: boolean;
+  hasLooseWeight: boolean;
+  hasSerialImei: boolean;
+  hasKotTable: boolean;
+  barcodePrefix: string;
+}
+
+export interface BusinessCategoryDTO {
+  id: string;
+  code: string;
+  name: string;
+  shortLabel: string;
+  description: string | null;
+  badgeColor: string;
+  productCategories: string[];
+  sizePresets: string[];
+  unitPresets: string[];
+  defaultHsn: string;
+  defaultGstRate: number;
+  features: BusinessCategoryFeatures;
+  isActive: boolean;
+}
+
+export interface ExpenseDTO {
+  id: string;
+  storeId: string;
+  category: string;
+  title: string;
+  amount: number;
+  paymentMode: string;
+  note: string | null;
+  recordedBy: string | null;
+  spentAt: string;
+  createdAt: string;
+}
+
+export interface PurchaseItemDTO {
+  id: string;
+  productId: string | null;
+  productName: string;
+  barcode: string | null;
+  unit: string;
+  qty: number;
+  costPrice: number;
+  gstRate: number;
+  taxAmount: number;
+  lineTotal: number;
+}
+
+export interface PurchaseDTO {
+  id: string;
+  storeId: string;
+  purchaseNo: string;
+  supplierId: string | null;
+  supplierName: string;
+  supplierPhone: string | null;
+  supplierGstin: string | null;
+  subtotal: number;
+  taxAmount: number;
+  grandTotal: number;
+  paidAmount: number;
+  dueAmount: number;
+  paymentMode: string;
+  notes: string | null;
+  items: PurchaseItemDTO[];
+  purchasedAt: string;
+  createdAt: string;
 }
 
 export interface LedgerEntryDTO {
@@ -245,6 +328,7 @@ export interface AuthUserDTO {
   userId: string;
   email: string;
   name: string;
+  phone?: string | null;
   role: UserRole;
   storeId: string | null;
 }

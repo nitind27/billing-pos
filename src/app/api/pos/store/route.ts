@@ -1,6 +1,9 @@
 import { NextResponse } from "next/server";
 import { getEffectiveStoreId, getSession, isManagerOrOwner } from "@/lib/auth";
+import { ensureAndListBusinessCategories } from "@/lib/business-categories-server";
+import { ensureOfflineSyncTable } from "@/lib/offline-sync-server";
 import { prisma } from "@/lib/prisma";
+import { normalizeAndCacheImageUrl } from "@/lib/product-image-service";
 import { serializeStore } from "@/lib/serializers";
 
 export async function GET() {
@@ -10,14 +13,20 @@ export async function GET() {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const store = await prisma.store.findUnique({
-    where: { id: storeId },
-    include: { plan: true },
-  });
+  const [store, businessCategories] = await Promise.all([
+    prisma.store.findUnique({
+      where: { id: storeId },
+      include: { plan: true },
+    }),
+    ensureAndListBusinessCategories(),
+  ]);
   if (!store) {
     return NextResponse.json({ error: "Store not found." }, { status: 404 });
   }
-  return NextResponse.json({ store: serializeStore(store) });
+  return NextResponse.json({
+    store: serializeStore(store),
+    businessCategories,
+  });
 }
 
 export async function PATCH(request: Request) {
@@ -35,7 +44,15 @@ export async function PATCH(request: Request) {
   }
 
   try {
+    await ensureOfflineSyncTable();
     const body = await request.json();
+    const normalizedLogo =
+      body.logoUrl !== undefined
+        ? await normalizeAndCacheImageUrl(body.logoUrl, `logo_${storeId}`).catch(
+            () => null
+          )
+        : undefined;
+
     const updated = await prisma.store.update({
       where: { id: storeId },
       data: {
@@ -66,6 +83,19 @@ export async function PATCH(request: Request) {
         ...(typeof body.footerNote === "string"
           ? { footerNote: body.footerNote.trim() || null }
           : {}),
+        ...(typeof body.tagline === "string"
+          ? { tagline: body.tagline.trim() || null }
+          : {}),
+        ...(typeof body.signatureText === "string"
+          ? { signatureText: body.signatureText.trim() || null }
+          : {}),
+        ...(typeof body.invoicePrefix === "string" && body.invoicePrefix.trim()
+          ? { invoicePrefix: body.invoicePrefix.trim().toUpperCase().slice(0, 8) }
+          : {}),
+        ...(typeof body.businessCategoryCode === "string"
+          ? { businessCategoryCode: body.businessCategoryCode.trim().toUpperCase() || null }
+          : {}),
+        ...(normalizedLogo !== undefined ? { logoUrl: normalizedLogo } : {}),
         ...(typeof body.gstEnabled === "boolean"
           ? { gstEnabled: body.gstEnabled }
           : {}),
@@ -76,6 +106,7 @@ export async function PATCH(request: Request) {
           ? { showUpiQrOnScanner: body.showUpiQrOnScanner }
           : {}),
       },
+      include: { plan: true },
     });
 
     return NextResponse.json({ store: serializeStore(updated) });

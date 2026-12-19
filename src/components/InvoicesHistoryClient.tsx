@@ -177,7 +177,14 @@ export function InvoicesHistoryClient({
               {filtered.map((inv) => (
                 <tr key={inv.id} className="hover:bg-slate-50/80">
                   <td className="px-4 py-3 font-mono font-bold text-slate-900">
-                    {inv.invoiceNo}
+                    <div className="flex items-center gap-1.5">
+                      <span>{inv.invoiceNo}</span>
+                      {inv.docType === "ESTIMATE" && (
+                        <span className="rounded bg-indigo-100 px-1.5 py-0.5 font-sans text-[9px] font-bold text-indigo-800">
+                          ESTIMATE
+                        </span>
+                      )}
+                    </div>
                   </td>
                   <td className="px-4 py-3 text-slate-600">
                     {formatDateTime(inv.createdAt)}
@@ -244,6 +251,31 @@ export function InvoicesHistoryClient({
                       </button>
                       {inv.status === "PAID" && (
                         <>
+                          {inv.docType === "ESTIMATE" && (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const res = await fetch(`/api/pos/invoices/${inv.id}`, {
+                                  method: "PATCH",
+                                  headers: { "Content-Type": "application/json" },
+                                  body: JSON.stringify({ action: "CONVERT_ESTIMATE" }),
+                                });
+                                if (res.ok) {
+                                  const data = await res.json();
+                                  setInvoices((prev) => [
+                                    data.invoice,
+                                    ...prev.map((x) =>
+                                      x.id === inv.id ? { ...x, status: "CANCELLED" as const } : x
+                                    ),
+                                  ]);
+                                  setSelectedInvoice(data.invoice);
+                                }
+                              }}
+                              className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-700 cursor-pointer"
+                            >
+                              Convert Bill
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => {

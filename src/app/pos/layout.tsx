@@ -3,9 +3,9 @@ import { requirePosContext } from "@/lib/pos-context";
 import { PosShell } from "@/components/PosShell";
 
 async function PosLayoutInner({ children }: { children: React.ReactNode }) {
-  const { session, store } = await requirePosContext();
+  const { session, store, businessCategories } = await requirePosContext();
   return (
-    <PosShell user={session} store={store}>
+    <PosShell user={session} store={store} businessCategories={businessCategories}>
       {children}
     </PosShell>
   );

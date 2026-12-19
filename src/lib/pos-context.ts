@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { getEffectiveStoreId, getSession } from "@/lib/auth";
+import { ensureAndListBusinessCategories } from "@/lib/business-categories-server";
 import { prisma } from "@/lib/prisma";
 import { serializeStore } from "@/lib/serializers";
 
@@ -13,10 +14,13 @@ export async function requirePosContext() {
     redirect("/login");
   }
 
-  const store = await prisma.store.findUnique({
-    where: { id: storeId },
-    include: { plan: true },
-  });
+  const [store, businessCategories] = await Promise.all([
+    prisma.store.findUnique({
+      where: { id: storeId },
+      include: { plan: true },
+    }),
+    ensureAndListBusinessCategories(),
+  ]);
 
   if (!store) {
     if (session.role === "SUPER_ADMIN") redirect("/admin");
@@ -26,5 +30,6 @@ export async function requirePosContext() {
   return {
     session,
     store: serializeStore(store),
+    businessCategories,
   };
 }

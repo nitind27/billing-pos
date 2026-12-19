@@ -27,9 +27,14 @@ export default async function PosLedgerPage() {
     <CustomerLedgerClient
       initialCustomers={customers.map((c) => ({
         id: c.id,
+        partyType: c.partyType === "SUPPLIER" ? "SUPPLIER" : "CUSTOMER",
         name: c.name,
         phone: c.phone,
+        gstin: c.gstin,
         address: c.address,
+        creditLimit: Number(c.creditLimit ?? 0),
+        isFixed: Boolean(c.isFixed),
+        notes: c.notes,
         totalBilled: Number(c.totalBilled),
         totalPaid: Number(c.totalPaid),
         balanceDue: Number(c.balanceDue),

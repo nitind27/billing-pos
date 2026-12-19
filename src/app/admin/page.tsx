@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { getSession } from "@/lib/auth";
+import { ensureAndListBusinessCategories } from "@/lib/business-categories-server";
 import { prisma } from "@/lib/prisma";
 import { serializePlan, serializeStore } from "@/lib/serializers";
 import { AdminConsoleClient } from "@/components/AdminConsoleClient";
@@ -10,7 +11,7 @@ async function AdminConsoleLoader() {
   if (!session) redirect("/login");
   if (session.role !== "SUPER_ADMIN") redirect("/pos");
 
-  const [stores, plans, invoiceAgg] = await Promise.all([
+  const [stores, plans, invoiceAgg, businessCategories] = await Promise.all([
     prisma.store.findMany({
       orderBy: { createdAt: "desc" },
       include: {
@@ -31,6 +32,7 @@ async function AdminConsoleLoader() {
       _sum: { grandTotal: true },
       _count: { id: true },
     }),
+    ensureAndListBusinessCategories(),
   ]);
 
   const serializedStores = stores.map(serializeStore);
@@ -49,6 +51,7 @@ async function AdminConsoleLoader() {
       user={session}
       initialStores={serializedStores}
       initialPlans={serializedPlans}
+      initialCategories={businessCategories}
       initialStats={stats}
     />
   );

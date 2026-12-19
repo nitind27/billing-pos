@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getEffectiveStoreId, getSession } from "@/lib/auth";
+import { executeInvoiceCreation } from "@/lib/invoice-service";
 import { prisma } from "@/lib/prisma";
 import { serializeInvoice } from "@/lib/serializers";
 
@@ -44,6 +45,48 @@ export async function PATCH(
     const { id } = await context.params;
     const body = await request.json();
 
+    if (body?.action === "CONVERT_ESTIMATE") {
+      const existingEst = await prisma.invoice.findFirst({
+        where: { id, storeId },
+        include: { items: true },
+      });
+      if (!existingEst || existingEst.docType !== "ESTIMATE") {
+        return NextResponse.json(
+          { error: "Estimate / Quotation not found." },
+          { status: 404 }
+        );
+      }
+      const created = await executeInvoiceCreation({
+        storeId,
+        userId: session.userId,
+        body: {
+          docType: "TAX_INVOICE",
+          customerName: existingEst.customerName,
+          customerPhone: existingEst.customerPhone,
+          customerGstin: existingEst.customerGstin,
+          discountType: existingEst.discountType,
+          discountValue: Number(existingEst.discountValue),
+          paymentMode: body?.paymentMode || existingEst.paymentMode || "CASH",
+          notes: existingEst.notes || `Converted from ${existingEst.invoiceNo}`,
+          items: existingEst.items.map((it) => ({
+            productId: it.productId,
+            productName: it.productName,
+            unit: it.unit,
+            hsnCode: it.hsnCode,
+            unitPrice: Number(it.unitPrice),
+            gstRate: Number(it.gstRate),
+            qty: Number(it.qty),
+            discountPct: Number(it.discountPct),
+          })),
+        },
+      });
+      await prisma.invoice.update({
+        where: { id: existingEst.id },
+        data: { status: "CANCELLED", notes: `Converted to ${created.invoice.invoiceNo}` },
+      });
+      return NextResponse.json(created);
+    }
+
     if (body?.status !== "CANCELLED") {
       return NextResponse.json({ error: "Unsupported update." }, { status: 400 });
     }
@@ -60,7 +103,8 @@ export async function PATCH(
         return existing;
       }
 
-      for (const item of existing.items) {
+      if (existing.docType !== "ESTIMATE") {
+        for (const item of existing.items) {
         if (item.productId) {
           const prod = await tx.product.findFirst({
             where: { id: item.productId, storeId },
@@ -86,6 +130,7 @@ export async function PATCH(
             });
           }
         }
+      }
       }
 
       // Reverse customer due if invoice had balance due

@@ -30,6 +30,7 @@ import type {
 } from "@prisma/client";
 import type {
   AuthUserDTO,
+  BusinessCategoryDTO,
   StoreDTO,
   SubscriptionPlanDTO,
 } from "@/types/pos";
@@ -48,6 +49,7 @@ interface AdminConsoleClientProps {
   user: AuthUserDTO;
   initialStores: StoreDTO[];
   initialPlans: SubscriptionPlanDTO[];
+  initialCategories: BusinessCategoryDTO[];
   initialStats: AdminStats;
 }
 
@@ -55,12 +57,32 @@ export function AdminConsoleClient({
   user,
   initialStores,
   initialPlans,
+  initialCategories,
   initialStats,
 }: AdminConsoleClientProps) {
   const router = useRouter();
-  const [activeTab, setActiveTab] = useState<"STORES" | "PLANS">("STORES");
+  const [activeTab, setActiveTab] = useState<"STORES" | "CATEGORIES" | "PLANS">("STORES");
   const [stores, setStores] = useState<StoreDTO[]>(initialStores);
   const [plans, setPlans] = useState<SubscriptionPlanDTO[]>(initialPlans);
+  const [categories, setCategories] = useState<BusinessCategoryDTO[]>(initialCategories);
+  const [catForm, setCatForm] = useState({
+    code: "",
+    name: "",
+    shortLabel: "",
+    description: "",
+    productCategories: "General, Special Items, Combos",
+    sizePresets: "Standard, Small, Medium, Large",
+    unitPresets: "pcs, kg, pack, box",
+    defaultHsn: "2106",
+    defaultGstRate: "5",
+    hasSizeColor: false,
+    hasExpiryBatch: false,
+    hasLooseWeight: true,
+    hasSerialImei: false,
+    hasKotTable: false,
+  });
+  const [savingCat, setSavingCat] = useState(false);
+  const [catMsg, setCatMsg] = useState<string | null>(null);
   const [stats, setStats] = useState<AdminStats>(initialStats);
   const [search, setSearch] = useState("");
   const [catFilter, setCatFilter] = useState<string>("ALL");
@@ -102,6 +124,7 @@ export function AdminConsoleClient({
   const [form, setForm] = useState({
     name: "",
     category: "CLOTH_RETAIL" as StoreCategory,
+    businessCategoryCode: "CLOTH_RETAIL",
     planId: initialPlans[1]?.id ?? initialPlans[0]?.id ?? "",
     ownerName: "",
     phone: "",
@@ -118,9 +141,10 @@ export function AdminConsoleClient({
   });
 
   async function refreshAll() {
-    const [storesRes, plansRes] = await Promise.all([
+    const [storesRes, plansRes, catsRes] = await Promise.all([
       fetch("/api/admin/stores"),
       fetch("/api/admin/plans"),
+      fetch("/api/admin/categories"),
     ]);
     if (storesRes.ok) {
       const data = await storesRes.json();
@@ -130,6 +154,10 @@ export function AdminConsoleClient({
     if (plansRes.ok) {
       const data = await plansRes.json();
       setPlans(data.plans);
+    }
+    if (catsRes.ok) {
+      const data = await catsRes.json();
+      setCategories(data.categories);
     }
   }
 
@@ -153,6 +181,7 @@ export function AdminConsoleClient({
       setForm({
         name: "",
         category: "CLOTH_RETAIL",
+        businessCategoryCode: "CLOTH_RETAIL",
         planId: plans[1]?.id ?? plans[0]?.id ?? "",
         ownerName: "",
         phone: "",
@@ -406,6 +435,17 @@ export function AdminConsoleClient({
                 }`}
               >
                 Client Stores ({stores.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab("CATEGORIES")}
+                className={`rounded-lg px-3 py-1.5 font-semibold cursor-pointer ${
+                  activeTab === "CATEGORIES"
+                    ? "bg-emerald-600 text-white"
+                    : "text-slate-300 hover:text-white"
+                }`}
+              >
+                Categories ({categories.length})
               </button>
               <button
                 type="button"
@@ -752,6 +792,220 @@ export function AdminConsoleClient({
               })}
             </div>
           </>
+        ) : activeTab === "CATEGORIES" ? (
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setSavingCat(true);
+                setCatMsg(null);
+                try {
+                  const res = await fetch("/api/admin/categories", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                      code: catForm.code || catForm.name,
+                      name: catForm.name,
+                      shortLabel: catForm.shortLabel || catForm.name,
+                      description: catForm.description,
+                      productCategories: catForm.productCategories,
+                      sizePresets: catForm.sizePresets,
+                      unitPresets: catForm.unitPresets,
+                      defaultHsn: catForm.defaultHsn,
+                      defaultGstRate: Number(catForm.defaultGstRate) || 5,
+                      features: {
+                        hasSizeColor: catForm.hasSizeColor,
+                        hasExpiryBatch: catForm.hasExpiryBatch,
+                        hasLooseWeight: catForm.hasLooseWeight,
+                        hasSerialImei: catForm.hasSerialImei,
+                        hasKotTable: catForm.hasKotTable,
+                      },
+                    }),
+                  });
+                  const data = await res.json();
+                  if (!res.ok) {
+                    setCatMsg(data.error || "Failed to save category.");
+                  } else {
+                    setCatMsg(`Saved "${data.category.name}" (${data.category.code})!`);
+                    await refreshAll();
+                  }
+                } finally {
+                  setSavingCat(false);
+                }
+              }}
+              className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs text-xs h-fit"
+            >
+              <h3 className="text-sm font-bold text-slate-900">
+                Create / Edit Business Category &amp; Services
+              </h3>
+              {catMsg && (
+                <div className="rounded-lg bg-emerald-50 px-3 py-2 font-semibold text-emerald-800">
+                  {catMsg}
+                </div>
+              )}
+              <input
+                required
+                value={catForm.name}
+                onChange={(e) => setCatForm((f) => ({ ...f, name: e.target.value }))}
+                placeholder="Industry Name (e.g. Sweet Shop & Bakery)"
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 outline-none"
+              />
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  value={catForm.code}
+                  onChange={(e) =>
+                    setCatForm((f) => ({ ...f, code: e.target.value.toUpperCase() }))
+                  }
+                  placeholder="Code (e.g. SWEET_SHOP)"
+                  className="rounded-lg border border-slate-300 px-2.5 py-2 uppercase outline-none"
+                />
+                <input
+                  value={catForm.shortLabel}
+                  onChange={(e) => setCatForm((f) => ({ ...f, shortLabel: e.target.value }))}
+                  placeholder="Short Label"
+                  className="rounded-lg border border-slate-300 px-2.5 py-2 outline-none"
+                />
+              </div>
+              <input
+                value={catForm.productCategories}
+                onChange={(e) =>
+                  setCatForm((f) => ({ ...f, productCategories: e.target.value }))
+                }
+                placeholder="Comma product categories (Mithai, Namkeen, Cakes)"
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 outline-none"
+              />
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  value={catForm.unitPresets}
+                  onChange={(e) => setCatForm((f) => ({ ...f, unitPresets: e.target.value }))}
+                  placeholder="Units (kg, box, pcs)"
+                  className="rounded-lg border border-slate-300 px-2.5 py-2 outline-none"
+                />
+                <div className="flex gap-1.5">
+                  <input
+                    value={catForm.defaultHsn}
+                    onChange={(e) => setCatForm((f) => ({ ...f, defaultHsn: e.target.value }))}
+                    placeholder="HSN"
+                    className="w-1/2 rounded-lg border border-slate-300 px-2 py-2 outline-none"
+                  />
+                  <input
+                    type="number"
+                    value={catForm.defaultGstRate}
+                    onChange={(e) =>
+                      setCatForm((f) => ({ ...f, defaultGstRate: e.target.value }))
+                    }
+                    placeholder="GST %"
+                    className="w-1/2 rounded-lg border border-slate-300 px-2 py-2 outline-none"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-2 pt-1">
+                <label className="flex items-center gap-1.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={catForm.hasSizeColor}
+                    onChange={(e) =>
+                      setCatForm((f) => ({ ...f, hasSizeColor: e.target.checked }))
+                    }
+                  />
+                  Size &amp; Color
+                </label>
+                <label className="flex items-center gap-1.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={catForm.hasExpiryBatch}
+                    onChange={(e) =>
+                      setCatForm((f) => ({ ...f, hasExpiryBatch: e.target.checked }))
+                    }
+                  />
+                  Expiry &amp; Batch
+                </label>
+                <label className="flex items-center gap-1.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={catForm.hasLooseWeight}
+                    onChange={(e) =>
+                      setCatForm((f) => ({ ...f, hasLooseWeight: e.target.checked }))
+                    }
+                  />
+                  Loose Weight Billing
+                </label>
+                <label className="flex items-center gap-1.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={catForm.hasKotTable}
+                    onChange={(e) =>
+                      setCatForm((f) => ({ ...f, hasKotTable: e.target.checked }))
+                    }
+                  />
+                  KOT / Table Mode
+                </label>
+              </div>
+              <button
+                type="submit"
+                disabled={savingCat}
+                className="w-full rounded-xl bg-emerald-600 py-2.5 font-bold text-white hover:bg-emerald-700 cursor-pointer"
+              >
+                {savingCat ? "Saving..." : "Save Industry Category"}
+              </button>
+            </form>
+
+            <div className="lg:col-span-2 grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {categories.map((cat) => (
+                <div
+                  key={cat.code}
+                  className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs text-xs space-y-2"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <span className="rounded bg-slate-100 px-2 py-0.5 font-mono text-[10px] font-bold text-slate-700">
+                        {cat.code}
+                      </span>
+                      <h4 className="mt-1 text-sm font-bold text-slate-900">{cat.name}</h4>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setCatForm({
+                          code: cat.code,
+                          name: cat.name,
+                          shortLabel: cat.shortLabel,
+                          description: cat.description ?? "",
+                          productCategories: cat.productCategories.join(", "),
+                          sizePresets: cat.sizePresets.join(", "),
+                          unitPresets: cat.unitPresets.join(", "),
+                          defaultHsn: cat.defaultHsn,
+                          defaultGstRate: String(cat.defaultGstRate),
+                          hasSizeColor: cat.features.hasSizeColor,
+                          hasExpiryBatch: cat.features.hasExpiryBatch,
+                          hasLooseWeight: cat.features.hasLooseWeight,
+                          hasSerialImei: cat.features.hasSerialImei,
+                          hasKotTable: cat.features.hasKotTable,
+                        })
+                      }
+                      className="rounded-lg border border-slate-200 px-2.5 py-1 font-semibold hover:bg-slate-50 cursor-pointer"
+                    >
+                      Edit
+                    </button>
+                  </div>
+                  <div className="text-[11px] text-slate-500">
+                    HSN: {cat.defaultHsn} · GST: {cat.defaultGstRate}% · Units:{" "}
+                    {cat.unitPresets.join(", ")}
+                  </div>
+                  <div className="flex flex-wrap gap-1">
+                    {cat.productCategories.slice(0, 6).map((pc) => (
+                      <span
+                        key={pc}
+                        className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800"
+                      >
+                        {pc}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
         ) : (
           /* SUBSCRIPTION PLANS TAB */
           <div className="space-y-4">
@@ -1314,33 +1568,41 @@ export function AdminConsoleClient({
                 <label className="mb-1.5 block text-xs font-semibold text-slate-700">
                   Business Category *
                 </label>
-                <div className="grid grid-cols-3 gap-2">
-                  {(Object.keys(STORE_CATEGORIES) as StoreCategory[]).map(
-                    (catKey) => {
-                      const meta = STORE_CATEGORIES[catKey];
-                      return (
-                        <button
-                          key={catKey}
-                          type="button"
-                          onClick={() =>
-                            setForm((f) => ({ ...f, category: catKey }))
-                          }
-                          className={`rounded-xl border p-2.5 text-left text-xs transition cursor-pointer ${
-                            form.category === catKey
-                              ? "border-emerald-600 bg-emerald-50 ring-2 ring-emerald-200"
-                              : "border-slate-200 hover:border-slate-300"
-                          }`}
-                        >
-                          <div className="font-bold text-slate-900">
-                            {meta.shortLabel}
-                          </div>
-                          <div className="mt-0.5 text-[10px] text-slate-500">
-                            {meta.isPrimary ? "Priority Ready" : "Standard"}
-                          </div>
-                        </button>
-                      );
-                    }
-                  )}
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  {categories.map((cat) => {
+                    const baseCat: StoreCategory =
+                      cat.code === "CLOTH_RETAIL"
+                        ? "CLOTH_RETAIL"
+                        : cat.code === "GROCERY"
+                        ? "GROCERY"
+                        : "GENERAL";
+                    const active = form.businessCategoryCode === cat.code;
+                    return (
+                      <button
+                        key={cat.code}
+                        type="button"
+                        onClick={() =>
+                          setForm((f) => ({
+                            ...f,
+                            category: baseCat,
+                            businessCategoryCode: cat.code,
+                          }))
+                        }
+                        className={`rounded-xl border p-2.5 text-left text-xs transition cursor-pointer ${
+                          active
+                            ? "border-emerald-600 bg-emerald-50 ring-2 ring-emerald-200"
+                            : "border-slate-200 hover:border-slate-300"
+                        }`}
+                      >
+                        <div className="font-bold text-slate-900">
+                          {cat.shortLabel}
+                        </div>
+                        <div className="mt-0.5 text-[10px] text-slate-500">
+                          GST {cat.defaultGstRate}% · HSN {cat.defaultHsn}
+                        </div>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 

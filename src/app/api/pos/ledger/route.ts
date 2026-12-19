@@ -19,13 +19,19 @@ export async function GET(request: Request) {
         storeId,
         ...(filter === "DUE" ? { balanceDue: { gt: 0 } } : {}),
         ...(filter === "SETTLED" ? { balanceDue: { lte: 0 } } : {}),
+        ...(filter === "FIXED" ? { isFixed: true } : {}),
+        ...(filter === "SUPPLIER" ? { partyType: "SUPPLIER" } : {}),
         ...(q
           ? {
-              OR: [{ name: { contains: q } }, { phone: { contains: q } }],
+              OR: [
+                { name: { contains: q } },
+                { phone: { contains: q } },
+                { gstin: { contains: q } },
+              ],
             }
           : {}),
       },
-      orderBy: [{ balanceDue: "desc" }, { updatedAt: "desc" }],
+      orderBy: [{ isFixed: "desc" }, { balanceDue: "desc" }, { updatedAt: "desc" }],
       include: {
         _count: {
           select: { invoices: true, ledgerEntries: true },
@@ -46,9 +52,14 @@ export async function GET(request: Request) {
   return NextResponse.json({
     customers: customers.map((c) => ({
       id: c.id,
+      partyType: c.partyType === "SUPPLIER" ? "SUPPLIER" : "CUSTOMER",
       name: c.name,
       phone: c.phone,
+      gstin: c.gstin,
       address: c.address,
+      creditLimit: Number(c.creditLimit ?? 0),
+      isFixed: Boolean(c.isFixed),
+      notes: c.notes,
       totalBilled: Number(c.totalBilled),
       totalPaid: Number(c.totalPaid),
       balanceDue: Number(c.balanceDue),
@@ -77,6 +88,10 @@ export async function POST(request: Request) {
     const name = String(body?.name ?? "").trim();
     const phone = String(body?.phone ?? "").trim();
     const address = String(body?.address ?? "").trim() || null;
+    const partyType = body?.partyType === "SUPPLIER" ? "SUPPLIER" : "CUSTOMER";
+    const gstin = String(body?.gstin ?? "").trim().toUpperCase() || null;
+    const creditLimit = Math.max(0, Number(body?.creditLimit ?? 0) || 0);
+    const isFixed = body?.isFixed !== false;
     const openingDue = Math.max(0, Number(body?.openingDue ?? 0) || 0);
     const note = String(body?.note ?? "").trim() || "Opening balance entry";
 
@@ -101,9 +116,14 @@ export async function POST(request: Request) {
       const created = await tx.customer.create({
         data: {
           storeId,
+          partyType,
           name,
           phone,
+          gstin,
           address,
+          creditLimit,
+          isFixed,
+          notes: note,
           totalBilled: openingDue,
           totalPaid: 0,
           balanceDue: openingDue,
@@ -134,9 +154,14 @@ export async function POST(request: Request) {
       {
         customer: {
           id: customer.id,
+          partyType: customer.partyType === "SUPPLIER" ? "SUPPLIER" : "CUSTOMER",
           name: customer.name,
           phone: customer.phone,
+          gstin: customer.gstin,
           address: customer.address,
+          creditLimit: Number(customer.creditLimit ?? 0),
+          isFixed: Boolean(customer.isFixed),
+          notes: customer.notes,
           totalBilled: Number(customer.totalBilled),
           totalPaid: Number(customer.totalPaid),
           balanceDue: Number(customer.balanceDue),

@@ -56,7 +56,11 @@ export async function POST(request: Request) {
     const name = String(body?.name ?? "").trim();
     const ownerName = String(body?.ownerName ?? "").trim();
     const phone = String(body?.phone ?? "").trim();
-    const category = (body?.category ?? "CLOTH_RETAIL") as StoreCategory;
+    const category = (body?.category ?? "GENERAL") as StoreCategory;
+    const businessCategoryCode =
+      String(body?.businessCategoryCode ?? category)
+        .trim()
+        .toUpperCase() || null;
     const ownerEmail = String(body?.ownerEmail ?? "").trim().toLowerCase();
     const ownerPassword = String(body?.ownerPassword ?? "");
     const city = String(body?.city ?? "").trim() || null;
@@ -128,6 +132,7 @@ export async function POST(request: Request) {
           name,
           slug,
           category,
+          businessCategoryCode,
           ownerName,
           phone,
           email: ownerEmail,

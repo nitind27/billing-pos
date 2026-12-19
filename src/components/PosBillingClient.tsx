@@ -9,8 +9,13 @@ import {
   CheckCircle2,
   Clock,
   CreditCard,
+  FileText,
   Keyboard,
+  LayoutGrid,
+  List,
   Loader2,
+  Mic,
+  MicOff,
   Minus,
   PauseCircle,
   Play,
@@ -31,7 +36,8 @@ import {
 import type { DiscountType, PaymentMode } from "@prisma/client";
 import type { InvoiceDTO, ProductDTO, StoreDTO } from "@/types/pos";
 import type { PaymentQrDTO } from "@/lib/scanner-bus";
-import { STORE_CATEGORIES } from "@/lib/categories";
+import { resolveStoreCategoryMeta } from "@/lib/categories";
+import { parseVoiceBillingTranscript } from "@/lib/voice-billing-parser";
 import { buildUpiLink, formatINR } from "@/lib/format";
 import { playScanBeep } from "@/lib/sound";
 import { MobileScannerModal } from "@/components/MobileScannerModal";
@@ -51,6 +57,7 @@ interface CartLine {
   product: ProductDTO;
   qty: number;
   discountPct: number;
+  gstOverride?: number | null;
 }
 
 interface HeldBill {
@@ -102,9 +109,11 @@ export function PosBillingClient({
   initialHasMore,
   initialCategoryCounts,
 }: PosBillingClientProps) {
-  const isGrocery = store.category === "GROCERY";
-  const isCloth = store.category === "CLOTH_RETAIL";
-  const catMeta = STORE_CATEGORIES[store.category];
+  const catMeta = resolveStoreCategoryMeta(store);
+  const isGrocery =
+    store.category === "GROCERY" || catMeta.features.hasLooseWeight;
+  const isCloth =
+    store.category === "CLOTH_RETAIL" || catMeta.features.hasSizeColor;
 
   const [products, setProducts] = useState<ProductDTO[]>(initialProducts);
   const [totalCount, setTotalCount] = useState(initialTotalCount);
@@ -118,11 +127,27 @@ export function PosBillingClient({
   const [search, setSearch] = useState("");
   const [activeCategory, setActiveCategory] = useState("ALL");
   const [activeSize, setActiveSize] = useState("ALL");
+  const [catalogLayout, setCatalogLayout] = useState<"GRID" | "LIST">("GRID");
+  const [docType, setDocType] = useState<"TAX_INVOICE" | "ESTIMATE">("TAX_INVOICE");
   const [cart, setCart] = useState<CartLine[]>([]);
   const [heldBills, setHeldBills] = useState<HeldBill[]>([]);
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
+  const [customerGstin, setCustomerGstin] = useState("");
   const [billNotes, setBillNotes] = useState("");
+  const [voiceOpen, setVoiceOpen] = useState(false);
+  const [voiceListening, setVoiceListening] = useState(false);
+  const [voiceLang, setVoiceLang] = useState<"hi-IN" | "en-IN">("en-IN");
+  const [voiceInput, setVoiceInput] = useState("");
+  const [voiceStatus, setVoiceStatus] = useState<string | null>(null);
+  const [looseModalOpen, setLooseModalOpen] = useState(false);
+  const [looseForm, setLooseForm] = useState({
+    name: "",
+    qty: "1",
+    unit: "kg",
+    rate: "",
+    gstRate: "5",
+  });
   const [showNoteInput, setShowNoteInput] = useState(false);
   const [discountType, setDiscountType] = useState<DiscountType>("FLAT");
   const [discountValue, setDiscountValue] = useState<string>("");
@@ -545,7 +570,12 @@ export function PosBillingClient({
     for (const line of cart) {
       const gross = line.product.sellingPrice * line.qty;
       const netLine = gross * (1 - line.discountPct / 100);
-      const gstRate = store.gstEnabled ? line.product.gstRate : 0;
+      const gstRate =
+        line.gstOverride !== undefined && line.gstOverride !== null
+          ? line.gstOverride
+          : store.gstEnabled
+          ? line.product.gstRate
+          : 0;
 
       mrpSavings +=
         Math.max(0, line.product.mrp - line.product.sellingPrice) * line.qty +
@@ -922,18 +952,23 @@ export function PosBillingClient({
       options?: { autoPrint?: boolean; clearPaidQrOnly?: boolean }
     ) => {
       if (cart.length === 0 || submitting) return;
-      const overStockLine = cart.find(
-        (l) => l.qty > (Number(l.product.stockQty) || 0) || l.product.stockQty <= 0
-      );
-      if (overStockLine) {
-        setError(
-          `Cannot bill "${overStockLine.product.name}": only ${overStockLine.product.stockQty} ${overStockLine.product.unit} available in stock.`
+      if (docType !== "ESTIMATE") {
+        const overStockLine = cart.find(
+          (l) =>
+            !l.product.id.startsWith("voice_") &&
+            (l.qty > (Number(l.product.stockQty) || 0) || l.product.stockQty <= 0)
         );
-        return;
+        if (overStockLine) {
+          setError(
+            `Cannot bill "${overStockLine.product.name}": only ${overStockLine.product.stockQty} ${overStockLine.product.unit} available in stock.`
+          );
+          return;
+        }
       }
       const effectiveMode = overrideMode ?? paymentMode;
 
       if (
+        docType !== "ESTIMATE" &&
         (effectiveMode === "CREDIT" ||
           (effectiveMode === "SPLIT" && splitSum < totals.grandTotal)) &&
         !customerPhone.trim()
@@ -953,6 +988,8 @@ export function PosBillingClient({
         setCart([]);
         setCustomerName("");
         setCustomerPhone("");
+        setCustomerGstin("");
+        setDocType("TAX_INVOICE");
         setBillNotes("");
         setShowNoteInput(false);
         setDiscountValue("");
@@ -1038,8 +1075,10 @@ export function PosBillingClient({
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
+            docType,
             customerName: customerName.trim() || "Walk-in Customer",
             customerPhone: customerPhone.trim() || null,
+            customerGstin: customerGstin.trim().toUpperCase() || null,
             notes: billNotes.trim() || null,
             discountType,
             discountValue: Number(discountValue) || 0,
@@ -1052,6 +1091,10 @@ export function PosBillingClient({
             cardPaid: Number(splitCard) || 0,
             items: cart.map((l) => ({
               productId: l.product.id,
+              productName: l.product.name,
+              unit: l.product.unit,
+              unitPrice: l.product.sellingPrice,
+              gstRate: l.gstOverride ?? l.product.gstRate,
               qty: l.qty,
               discountPct: l.discountPct,
             })),
@@ -1090,6 +1133,8 @@ export function PosBillingClient({
       totals.grandTotal,
       customerPhone,
       customerName,
+      customerGstin,
+      docType,
       billNotes,
       discountType,
       discountValue,
@@ -1305,7 +1350,321 @@ export function PosBillingClient({
                 <ArrowLeftRight className="h-4 w-4 text-indigo-600" />
                 <span className="hidden sm:inline">Return / Exch</span>
               </button>
+
+              <button
+                type="button"
+                onClick={() => setVoiceOpen((v) => !v)}
+                className={`flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-2.5 text-xs font-bold transition cursor-pointer ${
+                  voiceOpen || voiceListening
+                    ? "bg-rose-600 text-white"
+                    : "border border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
+                }`}
+                title="Voice Billing (Mic — Bol kar bill banayein)"
+              >
+                <Mic className="h-4 w-4" />
+                <span className="hidden md:inline">Voice Bill</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setLooseModalOpen(true)}
+                className="hidden shrink-0 items-center gap-1 rounded-xl border border-amber-300 bg-amber-50 px-2.5 py-2.5 text-xs font-bold text-amber-900 hover:bg-amber-100 sm:flex cursor-pointer"
+                title="Add Custom / Loose Item directly to bill"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Loose
+              </button>
+
+              <div className="hidden rounded-xl border border-slate-200 bg-slate-100 p-0.5 sm:flex">
+                <button
+                  type="button"
+                  onClick={() => setCatalogLayout("GRID")}
+                  className={`rounded-lg p-2 cursor-pointer ${
+                    catalogLayout === "GRID"
+                      ? "bg-white text-slate-900 shadow-xs"
+                      : "text-slate-500"
+                  }`}
+                  title="Grid View"
+                >
+                  <LayoutGrid className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCatalogLayout("LIST")}
+                  className={`rounded-lg p-2 cursor-pointer ${
+                    catalogLayout === "LIST"
+                      ? "bg-white text-slate-900 shadow-xs"
+                      : "text-slate-500"
+                  }`}
+                  title="Compact List View"
+                >
+                  <List className="h-4 w-4" />
+                </button>
+              </div>
             </div>
+
+            {/* Voice Billing Bar */}
+            {voiceOpen && (
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50/80 p-2.5 text-xs space-y-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const w = window as unknown as {
+                        SpeechRecognition?: new () => {
+                          lang: string;
+                          interimResults: boolean;
+                          onresult: (e: {
+                            results: ArrayLike<ArrayLike<{ transcript: string }>>;
+                          }) => void;
+                          onerror: () => void;
+                          onend: () => void;
+                          start: () => void;
+                        };
+                        webkitSpeechRecognition?: new () => {
+                          lang: string;
+                          interimResults: boolean;
+                          onresult: (e: {
+                            results: ArrayLike<ArrayLike<{ transcript: string }>>;
+                          }) => void;
+                          onerror: () => void;
+                          onend: () => void;
+                          start: () => void;
+                        };
+                      };
+                      const Rec = w.SpeechRecognition || w.webkitSpeechRecognition;
+                      if (!Rec) {
+                        setVoiceStatus(
+                          "Browser speech mic unsupported here — type command below and press Apply!"
+                        );
+                        return;
+                      }
+                      const rec = new Rec();
+                      rec.lang = voiceLang;
+                      rec.interimResults = false;
+                      setVoiceListening(true);
+                      setVoiceStatus("Listening... Speak e.g. 'chaval 5 kg 10 ru per kg aur chaval me 5% gst add kare'");
+                      rec.onresult = (ev) => {
+                        const said = ev.results?.[0]?.[0]?.transcript || "";
+                        setVoiceInput(said);
+                        const actions = parseVoiceBillingTranscript(said, products);
+                        if (actions.length === 0) {
+                          setVoiceStatus(`Heard "${said}" — could not parse item/GST.`);
+                          return;
+                        }
+                        setCart((prev) => {
+                          let next = [...prev];
+                          for (const act of actions) {
+                            if (act.type === "CLEAR_BILL") {
+                              next = [];
+                            } else if (act.type === "REMOVE_ITEM") {
+                              next = next.filter(
+                                (l) => !l.product.name.toLowerCase().includes(act.targetName)
+                              );
+                            } else if (act.type === "SET_GST") {
+                              const idx = act.targetName
+                                ? next.findIndex((l) =>
+                                    l.product.name.toLowerCase().includes(act.targetName!)
+                                  )
+                                : next.length - 1;
+                              const targetIdx = idx >= 0 ? idx : next.length - 1;
+                              if (targetIdx >= 0) {
+                                next[targetIdx] = {
+                                  ...next[targetIdx],
+                                  gstOverride: act.gstRate,
+                                };
+                              }
+                            } else if (act.type === "SET_DISCOUNT") {
+                              setDiscountType(act.discountType);
+                              setDiscountValue(String(act.value));
+                            } else if (act.type === "SET_CUSTOMER") {
+                              setCustomerName(act.name);
+                              if (act.phone) setCustomerPhone(act.phone);
+                            } else if (act.type === "SET_PAYMENT") {
+                              setPaymentMode(act.mode);
+                            } else if (act.type === "ADD_PRODUCT") {
+                              const catProd = act.productId
+                                ? products.find((p) => p.id === act.productId)
+                                : null;
+                              const prod: ProductDTO = catProd
+                                ? {
+                                    ...catProd,
+                                    sellingPrice:
+                                      act.unitPrice ?? catProd.sellingPrice,
+                                  }
+                                : {
+                                    id: `voice_${Date.now()}_${Math.random()
+                                      .toString(36)
+                                      .slice(2, 6)}`,
+                                    storeId: store.id,
+                                    name: act.name,
+                                    sku: "LOOSE",
+                                    barcode: "LOOSE",
+                                    category: "Loose / Custom",
+                                    brand: null,
+                                    size: null,
+                                    color: null,
+                                    fabric: null,
+                                    unit: act.unit,
+                                    packSize: null,
+                                    allowDecimalQty: true,
+                                    batchNo: null,
+                                    expiryDate: null,
+                                    hsnCode: catMeta.defaultHsn,
+                                    imageUrl: null,
+                                    costPrice: 0,
+                                    mrp: act.unitPrice ?? 10,
+                                    sellingPrice: act.unitPrice ?? 10,
+                                    gstRate: act.gstRate ?? 0,
+                                    stockQty: 9999,
+                                    lowStockAt: 0,
+                                    isActive: true,
+                                  };
+                              const exIdx = next.findIndex((l) => l.product.id === prod.id);
+                              if (exIdx >= 0) {
+                                next[exIdx] = {
+                                  ...next[exIdx],
+                                  qty: Number((next[exIdx].qty + act.qty).toFixed(3)),
+                                };
+                              } else {
+                                next.push({
+                                  product: prod,
+                                  qty: act.qty,
+                                  discountPct: 0,
+                                  gstOverride: act.gstRate ?? prod.gstRate,
+                                });
+                              }
+                            }
+                          }
+                          return next;
+                        });
+                        setVoiceStatus(`Applied ${actions.length} command(s) from: "${said}"`);
+                      };
+                      rec.onerror = () => {
+                        setVoiceListening(false);
+                        setVoiceStatus("Mic permission denied or speech error — type command cleanly.");
+                      };
+                      rec.onend = () => setVoiceListening(false);
+                      rec.start();
+                    }}
+                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-bold text-white cursor-pointer ${
+                      voiceListening ? "bg-rose-600 animate-pulse" : "bg-emerald-600 hover:bg-emerald-700"
+                    }`}
+                  >
+                    {voiceListening ? <MicOff className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />}
+                    {voiceListening ? "Listening..." : "Start Mic"}
+                  </button>
+                  <select
+                    value={voiceLang}
+                    onChange={(e) => setVoiceLang(e.target.value as "hi-IN" | "en-IN")}
+                    className="rounded-lg border border-emerald-300 bg-white px-2 py-1 text-[11px] font-bold"
+                  >
+                    <option value="en-IN">Hinglish (en-IN)</option>
+                    <option value="hi-IN">Hindi (hi-IN)</option>
+                  </select>
+                  <input
+                    value={voiceInput}
+                    onChange={(e) => setVoiceInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && voiceInput.trim()) {
+                        e.preventDefault();
+                        const actions = parseVoiceBillingTranscript(voiceInput, products);
+                        if (actions.length === 0) {
+                          setVoiceStatus(`Could not parse "${voiceInput}"`);
+                          return;
+                        }
+                        setCart((prev) => {
+                          let next = [...prev];
+                          for (const act of actions) {
+                            if (act.type === "CLEAR_BILL") next = [];
+                            else if (act.type === "REMOVE_ITEM") {
+                              next = next.filter(
+                                (l) => !l.product.name.toLowerCase().includes(act.targetName)
+                              );
+                            } else if (act.type === "SET_GST") {
+                              const idx = act.targetName
+                                ? next.findIndex((l) =>
+                                    l.product.name.toLowerCase().includes(act.targetName!)
+                                  )
+                                : next.length - 1;
+                              const targetIdx = idx >= 0 ? idx : next.length - 1;
+                              if (targetIdx >= 0) {
+                                next[targetIdx] = {
+                                  ...next[targetIdx],
+                                  gstOverride: act.gstRate,
+                                };
+                              }
+                            } else if (act.type === "SET_DISCOUNT") {
+                              setDiscountType(act.discountType);
+                              setDiscountValue(String(act.value));
+                            } else if (act.type === "SET_CUSTOMER") {
+                              setCustomerName(act.name);
+                              if (act.phone) setCustomerPhone(act.phone);
+                            } else if (act.type === "SET_PAYMENT") {
+                              setPaymentMode(act.mode);
+                            } else if (act.type === "ADD_PRODUCT") {
+                              const catProd = act.productId
+                                ? products.find((p) => p.id === act.productId)
+                                : null;
+                              const prod: ProductDTO = catProd
+                                ? {
+                                    ...catProd,
+                                    sellingPrice:
+                                      act.unitPrice ?? catProd.sellingPrice,
+                                  }
+                                : {
+                                    id: `voice_${Date.now()}_${Math.random()
+                                      .toString(36)
+                                      .slice(2, 6)}`,
+                                    storeId: store.id,
+                                    name: act.name,
+                                    sku: "LOOSE",
+                                    barcode: "LOOSE",
+                                    category: "Loose / Custom",
+                                    brand: null,
+                                    size: null,
+                                    color: null,
+                                    fabric: null,
+                                    unit: act.unit,
+                                    packSize: null,
+                                    allowDecimalQty: true,
+                                    batchNo: null,
+                                    expiryDate: null,
+                                    hsnCode: catMeta.defaultHsn,
+                                    imageUrl: null,
+                                    costPrice: 0,
+                                    mrp: act.unitPrice ?? 10,
+                                    sellingPrice: act.unitPrice ?? 10,
+                                    gstRate: act.gstRate ?? 0,
+                                    stockQty: 9999,
+                                    lowStockAt: 0,
+                                    isActive: true,
+                                  };
+                              next.push({
+                                product: prod,
+                                qty: act.qty,
+                                discountPct: 0,
+                                gstOverride: act.gstRate ?? prod.gstRate,
+                              });
+                            }
+                          }
+                          return next;
+                        });
+                        setVoiceStatus(`Applied ${actions.length} action(s) ✓`);
+                        setVoiceInput("");
+                      }
+                    }}
+                    placeholder="Try typing or speaking: chaval 5 kg 10 ru per kg aur chaval me 5% gst add kare"
+                    className="min-w-[220px] flex-1 rounded-lg border border-emerald-300 bg-white px-2.5 py-1.5 text-xs outline-none"
+                  />
+                </div>
+                {voiceStatus && (
+                  <div className="text-[11px] font-semibold text-emerald-800">
+                    {voiceStatus}
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Category Filter Pills with Live Item Counts */}
             <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
@@ -1369,7 +1728,13 @@ export function PosBillingClient({
               </div>
             )}
 
-            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 xl:grid-cols-4">
+            <div
+              className={
+                catalogLayout === "LIST"
+                  ? "flex flex-col gap-1.5"
+                  : "grid grid-cols-2 gap-2.5 sm:grid-cols-3 xl:grid-cols-4"
+              }
+            >
               {displayedProducts.map((p) => {
                 const inCart = cart.find((c) => c.product.id === p.id);
                 const lowStock = p.stockQty <= p.lowStockAt;
@@ -1381,6 +1746,46 @@ export function PosBillingClient({
                   p.mrp > p.sellingPrice
                     ? Math.round(((p.mrp - p.sellingPrice) / p.mrp) * 100)
                     : 0;
+
+                if (catalogLayout === "LIST") {
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      disabled={isCardDisabled}
+                      onClick={() => addToCart(p)}
+                      className={`flex items-center justify-between gap-3 rounded-xl border bg-white px-3 py-2 text-left transition ${
+                        isCardDisabled
+                          ? "cursor-not-allowed opacity-55"
+                          : "cursor-pointer hover:border-emerald-400"
+                      } ${
+                        inCart ? "border-emerald-500 ring-1 ring-emerald-200" : "border-slate-200"
+                      }`}
+                    >
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <ProductThumb src={p.imageUrl} alt={p.name} sizeClass="h-9 w-9" />
+                        <div className="min-w-0">
+                          <div className="truncate text-xs font-bold text-slate-900">
+                            {p.name}
+                          </div>
+                          <div className="text-[10px] text-slate-500">
+                            {p.category} · {outOfStock ? "Out" : `${p.stockQty} ${p.unit}`} · GST {p.gstRate}%
+                          </div>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="text-sm font-extrabold text-slate-900 tabular-nums">
+                          {formatINR(p.sellingPrice)}
+                        </span>
+                        {inCart && (
+                          <span className="rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-bold text-white">
+                            {inCart.qty}
+                          </span>
+                        )}
+                      </div>
+                    </button>
+                  );
+                }
 
                 return (
                   <button
@@ -1561,10 +1966,26 @@ export function PosBillingClient({
             <div className="flex items-center justify-between mb-2">
               <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
                 <ShoppingCart className="h-4 w-4 text-emerald-600" />
-                Invoice #{store.invoicePrefix}-
-                {String(store.nextInvoiceNo).padStart(4, "0")}
+                {docType === "ESTIMATE"
+                  ? `Estimate #EST-${String(store.nextInvoiceNo).padStart(4, "0")}`
+                  : `Invoice #${store.invoicePrefix}-${String(store.nextInvoiceNo).padStart(4, "0")}`}
               </div>
-              <div className="flex items-center gap-2.5">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setDocType((d) => (d === "TAX_INVOICE" ? "ESTIMATE" : "TAX_INVOICE"))
+                  }
+                  className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-bold cursor-pointer ${
+                    docType === "ESTIMATE"
+                      ? "border-indigo-500 bg-indigo-600 text-white"
+                      : "border-slate-300 bg-white text-slate-700"
+                  }`}
+                  title="Toggle Tax Invoice vs Quotation/Estimate"
+                >
+                  <FileText className="h-3 w-3" />
+                  {docType === "ESTIMATE" ? "Estimate Mode" : "Estimate?"}
+                </button>
                 <button
                   type="button"
                   onClick={() => setShowNoteInput((v) => !v)}
@@ -1675,6 +2096,7 @@ export function PosBillingClient({
                           e.preventDefault();
                           setCustomerName(c.name);
                           setCustomerPhone(c.phone);
+                          setCustomerGstin(c.gstin || "");
                           setCustomerLookupOpen(false);
                         }}
                         className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs hover:bg-slate-100 cursor-pointer"
@@ -1693,6 +2115,16 @@ export function PosBillingClient({
                   </div>
                 );
               })()}
+            </div>
+
+            <div className="mt-1.5 flex items-center gap-1.5">
+              <input
+                type="text"
+                value={customerGstin}
+                onChange={(e) => setCustomerGstin(e.target.value.toUpperCase())}
+                placeholder="Customer GSTIN (Optional B2B)"
+                className="flex-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] uppercase outline-none focus:border-emerald-600"
+              />
             </div>
 
             {showNoteInput && (
@@ -1880,6 +2312,28 @@ export function PosBillingClient({
                           %
                         </span>
                       </div>
+
+                      <select
+                        value={line.gstOverride ?? line.product.gstRate}
+                        onChange={(e) => {
+                          const rate = Number(e.target.value);
+                          setCart((prev) =>
+                            prev.map((c) =>
+                              c.product.id === line.product.id
+                                ? { ...c, gstOverride: rate }
+                                : c
+                            )
+                          );
+                        }}
+                        title="Item GST Slab %"
+                        className="rounded border border-slate-200 bg-slate-50 px-1 py-0.5 text-[10px] font-bold text-slate-700"
+                      >
+                        {[0, 5, 12, 18, 28].map((r) => (
+                          <option key={r} value={r}>
+                            {r}% GST
+                          </option>
+                        ))}
+                      </select>
 
                       <div className="w-18 text-right">
                         <div className="text-xs font-bold text-slate-900 tabular-nums">
@@ -2337,13 +2791,124 @@ export function PosBillingClient({
                 className="flex-1 rounded-xl bg-emerald-600 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
               >
                 {submitting
-                  ? "Generating Bill..."
+                  ? "Generating..."
+                  : docType === "ESTIMATE"
+                  ? `Save Estimate · ${formatINR(totals.grandTotal)}`
                   : `Print Bill · ${formatINR(totals.grandTotal)} [F8]`}
               </button>
             </div>
           </div>
         </aside>
       </div>
+
+      {/* Quick Add Loose / Custom Product Modal */}
+      {looseModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl text-xs space-y-3">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+              <h3 className="text-sm font-bold text-slate-900">
+                Add Loose / Custom Item to Bill
+              </h3>
+              <button
+                type="button"
+                onClick={() => setLooseModalOpen(false)}
+                className="text-slate-400 hover:text-slate-700"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <input
+              value={looseForm.name}
+              onChange={(e) => setLooseForm((f) => ({ ...f, name: e.target.value }))}
+              placeholder="Item Name (e.g. Chaval / Paneer / Stitching) *"
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-emerald-600"
+            />
+            <div className="grid grid-cols-3 gap-2">
+              <input
+                type="number"
+                step="0.05"
+                value={looseForm.qty}
+                onChange={(e) => setLooseForm((f) => ({ ...f, qty: e.target.value }))}
+                placeholder="Qty *"
+                className="rounded-lg border border-slate-300 px-2.5 py-2 text-xs font-bold"
+              />
+              <input
+                value={looseForm.unit}
+                onChange={(e) => setLooseForm((f) => ({ ...f, unit: e.target.value }))}
+                placeholder="Unit (kg/pcs)"
+                className="rounded-lg border border-slate-300 px-2.5 py-2 text-xs"
+              />
+              <input
+                type="number"
+                step="0.5"
+                value={looseForm.rate}
+                onChange={(e) => setLooseForm((f) => ({ ...f, rate: e.target.value }))}
+                placeholder="Rate ₹ *"
+                className="rounded-lg border border-slate-300 px-2.5 py-2 text-xs font-bold"
+              />
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-semibold text-slate-600">GST %:</span>
+              <select
+                value={looseForm.gstRate}
+                onChange={(e) => setLooseForm((f) => ({ ...f, gstRate: e.target.value }))}
+                className="flex-1 rounded-lg border border-slate-300 px-2.5 py-2 text-xs"
+              >
+                {[0, 5, 12, 18, 28].map((r) => (
+                  <option key={r} value={r}>
+                    {r}% GST
+                  </option>
+                ))}
+              </select>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                const name = looseForm.name.trim();
+                const qty = Math.max(0.05, Number(looseForm.qty) || 1);
+                const rate = Math.max(0.5, Number(looseForm.rate) || 0);
+                const gst = Number(looseForm.gstRate) || 0;
+                if (!name || rate <= 0) return;
+                const prod: ProductDTO = {
+                  id: `voice_${Date.now()}`,
+                  storeId: store.id,
+                  name,
+                  sku: "LOOSE",
+                  barcode: "LOOSE",
+                  category: "Loose / Custom",
+                  brand: null,
+                  size: null,
+                  color: null,
+                  fabric: null,
+                  unit: looseForm.unit.trim() || "pcs",
+                  packSize: null,
+                  allowDecimalQty: true,
+                  batchNo: null,
+                  expiryDate: null,
+                  hsnCode: catMeta.defaultHsn,
+                  imageUrl: null,
+                  costPrice: 0,
+                  mrp: rate,
+                  sellingPrice: rate,
+                  gstRate: gst,
+                  stockQty: 9999,
+                  lowStockAt: 0,
+                  isActive: true,
+                };
+                setCart((prev) => [
+                  ...prev,
+                  { product: prod, qty, discountPct: 0, gstOverride: gst },
+                ]);
+                setLooseModalOpen(false);
+                setLooseForm({ name: "", qty: "1", unit: "kg", rate: "", gstRate: "5" });
+              }}
+              className="w-full rounded-xl bg-emerald-600 py-2.5 text-xs font-bold text-white hover:bg-emerald-700 cursor-pointer"
+            >
+              Add to Current Bill
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Desktop Keyboard Shortcuts Strip */}
       {showShortcutsBar && (
