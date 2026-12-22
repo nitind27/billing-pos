@@ -2496,6 +2496,7 @@ export function AdminConsoleClient({
                             ...f,
                             category: baseCat,
                             businessCategoryCode: cat.code,
+                            gstEnabled: cat.defaultGstRate > 0,
                           }))
                         }
                         className={`rounded-xl border p-2.5 text-left text-xs transition cursor-pointer ${
@@ -2514,6 +2515,36 @@ export function AdminConsoleClient({
                     );
                   })}
                 </div>
+                {(() => {
+                  const selCat = categories.find(
+                    (c) => c.code === form.businessCategoryCode
+                  );
+                  if (!selCat) return null;
+                  const nf = normalizeCategoryFeatures(selCat.features);
+                  const activeMods = MODULE_PERMISSION_FIELDS.filter(
+                    (m) => nf[m.key]
+                  ).map((m) => m.label);
+                  return (
+                    <div className="mt-2.5 rounded-xl border border-emerald-200 bg-emerald-50/50 p-3 text-[11px] space-y-1.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2 font-bold text-emerald-950">
+                        <span>Auto-Configured for {selCat.shortLabel}</span>
+                        <span className="font-medium text-emerald-700">
+                          Units: {selCat.unitPresets.slice(0, 4).join(", ")} · Default GST: {selCat.defaultGstRate}%
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap gap-1">
+                        {activeMods.map((label) => (
+                          <span
+                            key={label}
+                            className="rounded-md bg-white border border-emerald-200 px-2 py-0.5 text-[10px] font-semibold text-emerald-800"
+                          >
+                            {label}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })()}
               </div>
 
               <div>

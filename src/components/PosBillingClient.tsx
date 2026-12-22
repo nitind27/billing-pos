@@ -162,9 +162,9 @@ export function PosBillingClient({
   const [looseForm, setLooseForm] = useState({
     name: "",
     qty: "1",
-    unit: "kg",
+    unit: catMeta.unitPresets[0] || "kg",
     rate: "",
-    gstRate: "5",
+    gstRate: store.gstEnabled ? String(catMeta.defaultGstRate) : "0",
   });
   const [showNoteInput, setShowNoteInput] = useState(false);
   const [discountType, setDiscountType] = useState<DiscountType>("FLAT");
@@ -2263,7 +2263,9 @@ export function PosBillingClient({
                   line.qty *
                   (1 - line.discountPct / 100);
                 const step = line.product.allowDecimalQty ? 0.25 : 1;
-                const isSvcLine = isServiceUnit(line.product.unit);
+                const isSvcLine =
+                  isServiceUnit(line.product.unit) ||
+                  (feat.isServiceIndustry && !line.product.isRawMaterial);
                 const availableStock = isSvcLine
                   ? 999999
                   : Math.max(0, Number(line.product.stockQty) || 0);

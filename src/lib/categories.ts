@@ -53,6 +53,10 @@ const SERVICE_UNITS = new Set([
   "visit",
   "appointment",
   "km",
+  "test",
+  "report",
+  "month",
+  "pass",
 ]);
 
 export function isServiceUnit(unit?: string | null): boolean {
@@ -490,12 +494,12 @@ export const DEFAULT_BUSINESS_CATEGORIES: CategoryMeta[] = [
       enableKdsKitchen: false,
       enableOnlineOrders: false,
       enableRecipes: false,
-      enableCrmLoyalty: true,
+      enableCrmLoyalty: false,
       enableShiftClose: true,
       enablePurchases: true,
       enableReturnExchange: true,
       enableCreditLedger: true,
-      enableExpenses: true,
+      enableExpenses: false,
       enableVoiceBilling: true,
       enableBarcodeTags: true,
       barcodePrefix: "890",
@@ -646,6 +650,182 @@ export const DEFAULT_BUSINESS_CATEGORIES: CategoryMeta[] = [
   },
   {
     key: "GENERAL",
+    code: "CLINIC_LAB",
+    label: "Clinic, Doctor OPD & Pathology Lab",
+    shortLabel: "Clinic & Lab",
+    description:
+      "Clinics, dental & diagnostic labs with OPD room/token queue, sample tracking, 0% GST healthcare exempt bills & appointments.",
+    badgeColor: "bg-teal-50 text-teal-800 border-teal-200",
+    isPrimary: false,
+    productCategories: [
+      "OPD Consultation",
+      "Blood & Pathology Tests",
+      "X-Ray & Ultrasound",
+      "Health Packages",
+      "Dental & Procedures",
+      "Vaccination & Care",
+    ],
+    sizePresets: ["Normal", "Urgent / Stat", "Fasting", "Full Package"],
+    unitPresets: ["visit", "test", "session", "report", "pcs"],
+    defaultHsn: "9993",
+    defaultGstRate: 0,
+    features: normalizeCategoryFeatures({
+      hasSizeColor: false,
+      hasExpiryBatch: false,
+      hasLooseWeight: false,
+      hasSerialImei: false,
+      hasKotTable: true,
+      hasShortcodes: true,
+      isServiceIndustry: true,
+      enableTablesKot: true,
+      enableKdsKitchen: true,
+      enableOnlineOrders: true,
+      enableRecipes: false,
+      enableCrmLoyalty: false,
+      enableShiftClose: true,
+      enablePurchases: false,
+      enableReturnExchange: false,
+      enableCreditLedger: false,
+      enableExpenses: false,
+      enableVoiceBilling: true,
+      enableBarcodeTags: false,
+      barcodePrefix: "200",
+    }),
+  },
+  {
+    key: "GENERAL",
+    code: "FITNESS_GYM",
+    label: "Gym, Fitness & Yoga Studio",
+    shortLabel: "Gym & Fitness",
+    description:
+      "Fitness centers, crossfit & yoga clubs with membership expiry reminders, personal training passes, CRM renewals & supplements.",
+    badgeColor: "bg-lime-50 text-lime-800 border-lime-200",
+    isPrimary: false,
+    productCategories: [
+      "Monthly Membership",
+      "Quarterly / Annual Plan",
+      "Personal Training",
+      "Yoga & Zumba",
+      "Protein & Supplements",
+      "Locker & Merchandise",
+    ],
+    sizePresets: ["1 Month", "3 Months", "6 Months", "1 Year", "1 Session"],
+    unitPresets: ["month", "session", "pass", "pcs", "kg"],
+    defaultHsn: "9997",
+    defaultGstRate: 18,
+    features: normalizeCategoryFeatures({
+      hasSizeColor: false,
+      hasExpiryBatch: true,
+      hasLooseWeight: false,
+      hasSerialImei: false,
+      hasKotTable: false,
+      hasShortcodes: true,
+      isServiceIndustry: true,
+      enableTablesKot: false,
+      enableKdsKitchen: false,
+      enableOnlineOrders: true,
+      enableRecipes: false,
+      enableCrmLoyalty: true,
+      enableShiftClose: true,
+      enablePurchases: false,
+      enableReturnExchange: false,
+      enableCreditLedger: false,
+      enableExpenses: false,
+      enableVoiceBilling: true,
+      enableBarcodeTags: false,
+      barcodePrefix: "200",
+    }),
+  },
+  {
+    key: "GENERAL",
+    code: "JEWELLERY",
+    label: "Jewellery, Gold, Silver & Imitation",
+    shortLabel: "Jewellery",
+    description:
+      "Jewellery showrooms with 3% GST default, decimal gram weights, making charges, hallmark barcode tags, exchange & scheme ledger.",
+    badgeColor: "bg-yellow-50 text-yellow-800 border-yellow-200",
+    isPrimary: false,
+    productCategories: [
+      "22K Gold Jewellery",
+      "18K Diamond Jewellery",
+      "925 Silver Articles",
+      "Imitation & Bridal",
+      "Making Charges",
+      "Coins & Bullion",
+    ],
+    sizePresets: ["18K", "22K", "24K", "925 Silver", "Bridal Set", "Free Size"],
+    unitPresets: ["gm", "pcs", "set", "pair"],
+    defaultHsn: "7113",
+    defaultGstRate: 3,
+    features: normalizeCategoryFeatures({
+      hasSizeColor: true,
+      hasExpiryBatch: false,
+      hasLooseWeight: true,
+      hasSerialImei: false,
+      hasKotTable: false,
+      hasShortcodes: false,
+      isServiceIndustry: false,
+      enableTablesKot: false,
+      enableKdsKitchen: false,
+      enableOnlineOrders: false,
+      enableRecipes: false,
+      enableCrmLoyalty: false,
+      enableShiftClose: true,
+      enablePurchases: true,
+      enableReturnExchange: true,
+      enableCreditLedger: true,
+      enableExpenses: false,
+      enableVoiceBilling: true,
+      enableBarcodeTags: true,
+      barcodePrefix: "711",
+    }),
+  },
+  {
+    key: "GENERAL",
+    code: "LAUNDRY_DRYCLEAN",
+    label: "Laundry & Dry Cleaning Service",
+    shortLabel: "Laundry & Care",
+    description:
+      "Dry cleaners & laundromats with garment racks/bins, wash & steam-press queue, pickup/delivery orders & tag printing.",
+    badgeColor: "bg-cyan-50 text-cyan-800 border-cyan-200",
+    isPrimary: false,
+    productCategories: [
+      "Dry Cleaning",
+      "Steam Iron / Press",
+      "Wash & Fold (Kg)",
+      "Saree & Bridal Care",
+      "Carpet & Curtain Wash",
+      "Shoe & Bag Spa",
+    ],
+    sizePresets: ["Regular", "Express 24h", "Same Day", "Heavy Care"],
+    unitPresets: ["pcs", "kg", "pair", "service", "pack"],
+    defaultHsn: "9997",
+    defaultGstRate: 18,
+    features: normalizeCategoryFeatures({
+      hasSizeColor: false,
+      hasExpiryBatch: false,
+      hasLooseWeight: true,
+      hasSerialImei: false,
+      hasKotTable: true,
+      hasShortcodes: true,
+      isServiceIndustry: true,
+      enableTablesKot: true,
+      enableKdsKitchen: true,
+      enableOnlineOrders: true,
+      enableRecipes: false,
+      enableCrmLoyalty: false,
+      enableShiftClose: true,
+      enablePurchases: false,
+      enableReturnExchange: false,
+      enableCreditLedger: false,
+      enableExpenses: false,
+      enableVoiceBilling: true,
+      enableBarcodeTags: true,
+      barcodePrefix: "200",
+    }),
+  },
+  {
+    key: "GENERAL",
     code: "GENERAL",
     label: "General Retail & Multi-Service Store",
     shortLabel: "General Retail",
@@ -677,7 +857,7 @@ export const DEFAULT_BUSINESS_CATEGORIES: CategoryMeta[] = [
       enableKdsKitchen: false,
       enableOnlineOrders: false,
       enableRecipes: false,
-      enableCrmLoyalty: true,
+      enableCrmLoyalty: false,
       enableShiftClose: true,
       enablePurchases: true,
       enableReturnExchange: true,
@@ -756,6 +936,58 @@ export function resolveStoreCategoryMeta(
   };
 }
 
+export function getStarterTablesForCategory(code: string) {
+  const c = code.trim().toUpperCase();
+  if (c === "HOTEL_RESORT") {
+    return [
+      { areaName: "Rooms & Suites", tableName: "Room 101", capacity: 2 },
+      { areaName: "Rooms & Suites", tableName: "Room 102", capacity: 2 },
+      { areaName: "Rooms & Suites", tableName: "Suite 201", capacity: 4 },
+      { areaName: "Restaurant", tableName: "T1", capacity: 4 },
+      { areaName: "Restaurant", tableName: "T2", capacity: 4 },
+    ];
+  }
+  if (c === "SALON_SPA") {
+    return [
+      { areaName: "Hair Studio", tableName: "Chair 1", capacity: 1 },
+      { areaName: "Hair Studio", tableName: "Chair 2", capacity: 1 },
+      { areaName: "Hair Studio", tableName: "Chair 3", capacity: 1 },
+      { areaName: "Spa Cabins", tableName: "Cabin 1", capacity: 2 },
+      { areaName: "Spa Cabins", tableName: "Cabin 2", capacity: 2 },
+    ];
+  }
+  if (c === "REPAIR_SERVICE") {
+    return [
+      { areaName: "Service Floor", tableName: "Bay 1", capacity: 1 },
+      { areaName: "Service Floor", tableName: "Bay 2", capacity: 1 },
+      { areaName: "Service Floor", tableName: "Bay 3", capacity: 1 },
+      { areaName: "Express Desk", tableName: "Desk 1", capacity: 1 },
+    ];
+  }
+  if (c === "CLINIC_LAB") {
+    return [
+      { areaName: "OPD Wing", tableName: "OPD Room 1", capacity: 2 },
+      { areaName: "OPD Wing", tableName: "OPD Room 2", capacity: 2 },
+      { areaName: "Pathology", tableName: "Sample Desk", capacity: 2 },
+    ];
+  }
+  if (c === "LAUNDRY_DRYCLEAN") {
+    return [
+      { areaName: "Sorting Racks", tableName: "Rack A1", capacity: 10 },
+      { areaName: "Sorting Racks", tableName: "Rack A2", capacity: 10 },
+      { areaName: "Finishing", tableName: "Press Desk", capacity: 10 },
+    ];
+  }
+  return [
+    { areaName: "Main Hall", tableName: "T1", capacity: 4 },
+    { areaName: "Main Hall", tableName: "T2", capacity: 4 },
+    { areaName: "Main Hall", tableName: "T3", capacity: 2 },
+    { areaName: "Main Hall", tableName: "T4", capacity: 6 },
+    { areaName: "AC Lounge", tableName: "A1", capacity: 4 },
+    { areaName: "AC Lounge", tableName: "A2", capacity: 6 },
+  ];
+}
+
 export function getVerticalTerminology(catMeta: CategoryMeta) {
   const code = catMeta.code;
   const isHospitality =
@@ -772,6 +1004,14 @@ export function getVerticalTerminology(catMeta: CategoryMeta) {
         ? "New Order"
         : code === "HOTEL_RESORT"
         ? "Room / Bill"
+        : code === "CLINIC_LAB"
+        ? "Patient Bill"
+        : code === "FITNESS_GYM"
+        ? "Member Bill"
+        : code === "JEWELLERY"
+        ? "Jewellery Bill"
+        : code === "LAUNDRY_DRYCLEAN"
+        ? "Laundry Bill"
         : isServiceJob
         ? "New Job Bill"
         : "POS Bill",
@@ -784,6 +1024,18 @@ export function getVerticalTerminology(catMeta: CategoryMeta) {
         ? "Services"
         : code === "REPAIR_SERVICE"
         ? "Parts & Jobs"
+        : code === "CLINIC_LAB"
+        ? "Tests & Services"
+        : code === "FITNESS_GYM"
+        ? "Plans & Items"
+        : code === "JEWELLERY"
+        ? "Jewellery"
+        : code === "LAUNDRY_DRYCLEAN"
+        ? "Laundry Menu"
+        : code === "ELECTRONICS"
+        ? "Devices & Stock"
+        : code === "HARDWARE_PAINT"
+        ? "Hardware Stock"
         : code === "MEDICAL_PHARMA"
         ? "Medicines"
         : code === "SWEET_SHOP"
@@ -798,34 +1050,77 @@ export function getVerticalTerminology(catMeta: CategoryMeta) {
         ? "Order Bills"
         : code === "HOTEL_RESORT"
         ? "Room Folios"
+        : code === "CLINIC_LAB"
+        ? "Patient Bills"
+        : code === "FITNESS_GYM"
+        ? "Member Bills"
+        : code === "JEWELLERY"
+        ? "Sales & Exchange"
         : isServiceJob
         ? "Job Bills"
         : "Bills",
     showStockAlerts,
-    tablesNavLabel: isServiceJob
-      ? code === "SALON_SPA"
-        ? "Chairs / Stations"
-        : "Service Bays"
-      : code === "HOTEL_RESORT"
-      ? "Rooms & Tables"
-      : "Tables",
-    tablesStageTitle: isServiceJob
-      ? "Stations / Bays & Job Tickets"
-      : code === "HOTEL_RESORT"
-      ? "Rooms, Tables & KOT"
-      : "Tables & Floor Plan",
-    tablesStageDesc: isServiceJob
-      ? "Assign chairs/bays, track active service tickets & 1-click settle"
-      : "Dine-in areas / rooms, running KOTs, transfer & 1-click settle",
-    kdsNavLabel: isServiceJob ? "Job Queue" : "Kitchen (KDS)",
-    kdsStageTitle: isServiceJob ? "Service Job Queue" : "Kitchen Display (KDS)",
+    tablesNavLabel:
+      code === "CLINIC_LAB"
+        ? "OPD Rooms"
+        : code === "LAUNDRY_DRYCLEAN"
+        ? "Racks / Bins"
+        : isServiceJob
+        ? code === "SALON_SPA"
+          ? "Chairs / Stations"
+          : "Service Bays"
+        : code === "HOTEL_RESORT"
+        ? "Rooms & Tables"
+        : "Tables",
+    tablesStageTitle:
+      code === "CLINIC_LAB"
+        ? "OPD Rooms & Token Queue"
+        : code === "LAUNDRY_DRYCLEAN"
+        ? "Garment Racks & Tag Queue"
+        : isServiceJob
+        ? "Stations / Bays & Job Tickets"
+        : code === "HOTEL_RESORT"
+        ? "Rooms, Tables & KOT"
+        : "Tables & Floor Plan",
+    tablesStageDesc:
+      code === "CLINIC_LAB"
+        ? "Assign OPD rooms, track patient tokens & 1-click settle"
+        : code === "LAUNDRY_DRYCLEAN"
+        ? "Assign sorting racks, wash batches & 1-click settle"
+        : isServiceJob
+        ? "Assign chairs/bays, track active service tickets & 1-click settle"
+        : "Dine-in areas / rooms, running KOTs, transfer & 1-click settle",
+    kdsNavLabel:
+      code === "CLINIC_LAB"
+        ? "OPD / Lab Queue"
+        : code === "LAUNDRY_DRYCLEAN"
+        ? "Wash Queue"
+        : isServiceJob
+        ? "Job Queue"
+        : "Kitchen (KDS)",
+    kdsStageTitle:
+      code === "CLINIC_LAB"
+        ? "OPD & Lab Sample Queue"
+        : code === "LAUNDRY_DRYCLEAN"
+        ? "Wash & Steam Press Queue"
+        : isServiceJob
+        ? "Service Job Queue"
+        : "Kitchen Display (KDS)",
     kdsStageDesc: isServiceJob
       ? "Technician / stylist queue: In Progress, Ready & Completed"
       : "Station-wise KOT queue: Preparing, Ready & Served",
-    ordersNavLabel: isServiceJob ? "Bookings" : "Online Orders",
-    ordersStageTitle: isServiceJob
-      ? "Appointments & WhatsApp Jobs"
-      : "Swiggy / Zomato / Online",
+    ordersNavLabel:
+      code === "LAUNDRY_DRYCLEAN"
+        ? "Pickup / Drop"
+        : isServiceJob
+        ? "Appointments"
+        : "Online Orders",
+    ordersStageTitle:
+      code === "LAUNDRY_DRYCLEAN"
+        ? "Pickup & Home Delivery"
+        : isServiceJob
+        ? "Appointments & WhatsApp Jobs"
+        : "Swiggy / Zomato / Online",
     ordersStageDesc: isServiceJob
       ? "Book WhatsApp / walk-in appointments -> 1-click invoice"
       : "Omnichannel order intake -> 1-click tax bill",
@@ -836,10 +1131,19 @@ export function getVerticalTerminology(catMeta: CategoryMeta) {
     recipesStageDesc: isServiceJob
       ? "Auto-deduct consumables & spare parts on service bill"
       : "Food cost %, BOM & auto raw stock deduction",
-    kotActionLabel: isServiceJob ? "Job Ticket" : "KOT",
+    kotActionLabel:
+      code === "CLINIC_LAB"
+        ? "Token"
+        : code === "LAUNDRY_DRYCLEAN"
+        ? "Tag Ticket"
+        : isServiceJob
+        ? "Job Ticket"
+        : "KOT",
     dineInModeLabel:
       code === "HOTEL_RESORT"
         ? "Room / Dine-In"
+        : code === "CLINIC_LAB"
+        ? "OPD / Walk-In"
         : isServiceJob
         ? "Bay / Chair"
         : "Dine-In",

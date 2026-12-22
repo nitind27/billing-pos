@@ -2,7 +2,10 @@ import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { StoreCategory, UserRole } from "@prisma/client";
 import { getSession } from "@/lib/auth";
-import { hydrateStoreCategoryFeatures } from "@/lib/business-categories-server";
+import {
+  hydrateStoreCategoryFeatures,
+} from "@/lib/business-categories-server";
+import { getStarterTablesForCategory } from "@/lib/categories";
 import { ensureOfflineSyncTable } from "@/lib/offline-sync-server";
 import { prisma } from "@/lib/prisma";
 import { serializeStore } from "@/lib/serializers";
@@ -207,6 +210,22 @@ export async function POST(request: Request) {
           isActive: true,
         },
       });
+
+      const resolvedFeat = await hydrateStoreCategoryFeatures(store);
+      if (resolvedFeat.enableTablesKot) {
+        const starterRows = getStarterTablesForCategory(
+          businessCategoryCode || category
+        ).map((t) => ({
+          storeId: store.id,
+          areaName: t.areaName,
+          tableName: t.tableName,
+          capacity: t.capacity,
+        }));
+        await tx.diningTable.createMany({
+          data: starterRows,
+          skipDuplicates: true,
+        });
+      }
 
       return store;
     });

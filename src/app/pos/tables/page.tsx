@@ -1,6 +1,9 @@
 import { ModuleDisabledCard } from "@/components/ModuleDisabledCard";
 import { TablesKotClient } from "@/components/TablesKotClient";
-import { resolveStoreCategoryMeta } from "@/lib/categories";
+import {
+  getStarterTablesForCategory,
+  resolveStoreCategoryMeta,
+} from "@/lib/categories";
 import { ensureOfflineSyncTable } from "@/lib/offline-sync-server";
 import { requirePosContext } from "@/lib/pos-context";
 import { prisma } from "@/lib/prisma";
@@ -26,14 +29,12 @@ export default async function PosTablesPage() {
 
   if (tables.length === 0) {
     await prisma.diningTable.createMany({
-      data: [
-        { storeId: store.id, areaName: "Main Hall", tableName: "T1", capacity: 4 },
-        { storeId: store.id, areaName: "Main Hall", tableName: "T2", capacity: 4 },
-        { storeId: store.id, areaName: "Main Hall", tableName: "T3", capacity: 2 },
-        { storeId: store.id, areaName: "Main Hall", tableName: "T4", capacity: 6 },
-        { storeId: store.id, areaName: "AC Lounge", tableName: "A1", capacity: 4 },
-        { storeId: store.id, areaName: "AC Lounge", tableName: "A2", capacity: 6 },
-      ],
+      data: getStarterTablesForCategory(catMeta.code).map((t) => ({
+        storeId: store.id,
+        areaName: t.areaName,
+        tableName: t.tableName,
+        capacity: t.capacity,
+      })),
       skipDuplicates: true,
     });
     tables = await prisma.diningTable.findMany({

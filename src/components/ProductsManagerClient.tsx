@@ -155,13 +155,13 @@ export function ProductsManagerClient({
   const [form, setForm] = useState({
     name: "",
     category: catMeta.productCategories[0] || "General",
-    brand: "",
-    size: isGrocery ? "" : "L",
+    brand: feat.hasSizeColor && !feat.enableTablesKot ? store.name : "",
+    size: feat.hasSizeColor ? catMeta.sizePresets[0] || "" : "",
     color: "",
     fabric: "",
-    packSize: isGrocery ? "200g" : "",
+    packSize: feat.hasLooseWeight ? catMeta.sizePresets[0] || "" : "",
     unit: catMeta.unitPresets[0] || (isGrocery ? "pack" : "pcs"),
-    allowDecimalQty: false,
+    allowDecimalQty: feat.hasLooseWeight,
     batchNo: "",
     expiryDate: "",
     hsnCode: catMeta.defaultHsn,
@@ -173,9 +173,9 @@ export function ProductsManagerClient({
     costPrice: "",
     mrp: "",
     sellingPrice: "",
-    gstRate: String(catMeta.defaultGstRate),
-    stockQty: "20",
-    lowStockAt: "5",
+    gstRate: store.gstEnabled ? String(catMeta.defaultGstRate) : "0",
+    stockQty: feat.isServiceIndustry ? "999" : "20",
+    lowStockAt: feat.isServiceIndustry ? "0" : "5",
   });
 
   const fetchProductsPage = useCallback(
@@ -378,7 +378,7 @@ export function ProductsManagerClient({
   });
 
   function openCreateModal() {
-    const newBarcode = generateBarcodeValue("890");
+    const newBarcode = generateBarcodeValue(feat.barcodePrefix || "890");
     setEditingProduct(null);
     setFormError(null);
     setLookupBanner(null);
@@ -390,13 +390,13 @@ export function ProductsManagerClient({
         categoryFilter !== "ALL"
           ? categoryFilter
           : catMeta.productCategories[0] || "General",
-      brand: isGrocery ? "" : store.name,
-      size: isGrocery ? "" : "L",
+      brand: feat.hasSizeColor && !feat.enableTablesKot ? store.name : "",
+      size: feat.hasSizeColor ? catMeta.sizePresets[0] || "" : "",
       color: "",
       fabric: "",
-      packSize: isGrocery ? "100g" : "",
+      packSize: feat.hasLooseWeight ? catMeta.sizePresets[0] || "" : "",
       unit: catMeta.unitPresets[0] || (isGrocery ? "pack" : "pcs"),
-      allowDecimalQty: false,
+      allowDecimalQty: feat.hasLooseWeight,
       batchNo: "",
       expiryDate: "",
       hsnCode: catMeta.defaultHsn,
@@ -408,9 +408,9 @@ export function ProductsManagerClient({
       costPrice: "",
       mrp: "",
       sellingPrice: "",
-      gstRate: String(catMeta.defaultGstRate),
-      stockQty: "20",
-      lowStockAt: "5",
+      gstRate: store.gstEnabled ? String(catMeta.defaultGstRate) : "0",
+      stockQty: feat.isServiceIndustry ? "999" : "20",
+      lowStockAt: feat.isServiceIndustry ? "0" : "5",
     });
     setModalOpen(true);
   }
