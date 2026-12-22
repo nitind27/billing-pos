@@ -44,17 +44,9 @@ export default function LoginPage() {
     }
   }
 
-  function fillDemo(type: "admin" | "cloth" | "grocery") {
-    if (type === "admin") {
-      setEmail("admin@vastrabill.in");
-      setPassword("Admin@123");
-    } else if (type === "cloth") {
-      setEmail("store@urbanthread.in");
-      setPassword("Store@123");
-    } else {
-      setEmail("grocery@freshmart.in");
-      setPassword("Store@123");
-    }
+  function fillAdminDemo() {
+    setEmail("admin@vastrabill.in");
+    setPassword("Admin@123");
     setError(null);
   }
 
@@ -187,43 +179,21 @@ export default function LoginPage() {
             </button>
           </form>
 
-          {/* Quick Demo Credentials */}
+          {/* Super Admin Quick Login */}
           <div className="mt-6 border-t border-slate-200 pt-4">
             <div className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-              Quick Demo Access
+              Platform Access
             </div>
-            <div className="grid grid-cols-3 gap-2">
-              <button
-                type="button"
-                onClick={() => fillDemo("admin")}
-                className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2 text-left text-xs transition hover:border-indigo-300 hover:bg-indigo-50 cursor-pointer"
-              >
-                <div className="font-semibold text-slate-800">Super Admin</div>
-                <div className="truncate text-[10px] text-slate-500">
-                  Platform Hub
-                </div>
-              </button>
-              <button
-                type="button"
-                onClick={() => fillDemo("cloth")}
-                className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2 text-left text-xs transition hover:border-emerald-300 hover:bg-emerald-50 cursor-pointer"
-              >
-                <div className="font-semibold text-slate-800">Cloth POS</div>
-                <div className="truncate text-[10px] text-slate-500">
-                  Urban Thread
-                </div>
-              </button>
-              <button
-                type="button"
-                onClick={() => fillDemo("grocery")}
-                className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2 text-left text-xs transition hover:border-amber-300 hover:bg-amber-50 cursor-pointer"
-              >
-                <div className="font-semibold text-slate-800">Grocery POS</div>
-                <div className="truncate text-[10px] text-slate-500">
-                  FreshMart
-                </div>
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={fillAdminDemo}
+              className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-left text-xs transition hover:border-indigo-300 hover:bg-indigo-50 cursor-pointer"
+            >
+              <div className="font-semibold text-slate-800">Super Admin</div>
+              <div className="truncate text-[10px] text-slate-500">
+                Platform Hub — Create Stores &amp; Manage Categories
+              </div>
+            </button>
           </div>
         </div>
       </div>
