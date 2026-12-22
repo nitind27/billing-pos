@@ -126,21 +126,43 @@ export async function POST(request: Request) {
 
     const existingUser = await prisma.user.findUnique({
       where: { email: ownerEmail },
+      select: {
+        id: true,
+        email: true,
+        role: true,
+        store: { select: { name: true } },
+      },
     });
     if (existingUser) {
+      const usedBy = existingUser.store?.name
+        ? `store "${existingUser.store.name}"`
+        : existingUser.role === "SUPER_ADMIN"
+        ? "the Super Admin account"
+        : "another account";
       return NextResponse.json(
-        { error: "A login account with this email already exists." },
+        {
+          error: `Login email "${ownerEmail}" is already used by ${usedBy}. Please enter a different email for this store.`,
+        },
         { status: 409 }
       );
     }
 
     const baseSlug = slugify(name) || "store";
-    const existingSlug = await prisma.store.findUnique({
-      where: { slug: baseSlug },
+    let slug = baseSlug;
+    let attempt = 0;
+    while (await prisma.store.findUnique({ where: { slug }, select: { id: true } })) {
+      attempt += 1;
+      slug = `${baseSlug}-${Math.floor(100 + Math.random() * 900)}${attempt > 3 ? `-${attempt}` : ""}`;
+    }
+
+    const resolvedFeat = await hydrateStoreCategoryFeatures({
+      category,
+      businessCategoryCode,
+      featureOverridesJson:
+        body?.featureOverrides && typeof body.featureOverrides === "object"
+          ? JSON.stringify(body.featureOverrides)
+          : null,
     });
-    const slug = existingSlug
-      ? `${baseSlug}-${Math.floor(100 + Math.random() * 900)}`
-      : baseSlug;
 
     const passwordHash = await bcrypt.hash(ownerPassword, 10);
     const planIdInput =
@@ -211,7 +233,6 @@ export async function POST(request: Request) {
         },
       });
 
-      const resolvedFeat = await hydrateStoreCategoryFeatures(store);
       if (resolvedFeat.enableTablesKot) {
         const starterRows = getStarterTablesForCategory(
           businessCategoryCode || category

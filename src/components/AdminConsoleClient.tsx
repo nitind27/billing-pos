@@ -237,15 +237,80 @@ export function AdminConsoleClient({
     }
   }
 
+  function openCreateStoreModal() {
+    setFormError(null);
+    const defaultCat =
+      categories.find((c) => c.code === "CLOTH_RETAIL") ?? categories[0];
+    const defaultCode = defaultCat?.code ?? "CLOTH_RETAIL";
+    const baseCat: StoreCategory =
+      defaultCode === "CLOTH_RETAIL"
+        ? "CLOTH_RETAIL"
+        : defaultCode === "GROCERY"
+        ? "GROCERY"
+        : "GENERAL";
+    setForm({
+      name: "",
+      category: baseCat,
+      businessCategoryCode: defaultCode,
+      planId: plans[1]?.id ?? plans[0]?.id ?? "",
+      ownerName: "",
+      phone: "",
+      city: "",
+      state: "",
+      address: "",
+      gstin: "",
+      upiId: "",
+      invoicePrefix: "VBP",
+      ownerEmail: "",
+      ownerPassword: "",
+      gstEnabled: (defaultCat?.defaultGstRate ?? 5) > 0,
+      taxInclusive: true,
+    });
+    setModalOpen(true);
+  }
+
   async function handleCreateStore(e: React.FormEvent) {
     e.preventDefault();
     setFormError(null);
+
+    const trimmedName = form.name.trim();
+    const trimmedOwner = form.ownerName.trim();
+    const trimmedPhone = form.phone.trim();
+    const normalizedEmail = form.ownerEmail.trim().toLowerCase();
+
+    if (!trimmedName) {
+      setFormError("Please enter the Shop / Business Name.");
+      return;
+    }
+    if (!trimmedOwner) {
+      setFormError("Please enter the Owner Name.");
+      return;
+    }
+    if (!trimmedPhone || trimmedPhone.length < 7) {
+      setFormError("Please enter a valid phone number.");
+      return;
+    }
+    if (!normalizedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+      setFormError("Please enter a valid unique Login Email address.");
+      return;
+    }
+    if (form.ownerPassword.length < 6) {
+      setFormError("Password must be at least 6 characters long.");
+      return;
+    }
+
     setSubmitting(true);
     try {
       const res = await fetch("/api/admin/stores", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(form),
+        body: JSON.stringify({
+          ...form,
+          name: trimmedName,
+          ownerName: trimmedOwner,
+          phone: trimmedPhone,
+          ownerEmail: normalizedEmail,
+        }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -695,7 +760,7 @@ export function AdminConsoleClient({
               onClick={() =>
                 activeTab === "PLANS"
                   ? openCreatePlanModal()
-                  : setModalOpen(true)
+                  : openCreateStoreModal()
               }
               className="flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-bold text-slate-950 shadow-sm transition hover:bg-emerald-400 cursor-pointer"
             >
@@ -920,7 +985,7 @@ export function AdminConsoleClient({
                 </div>
                 <button
                   type="button"
-                  onClick={() => setModalOpen(true)}
+                  onClick={openCreateStoreModal}
                   className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-700 cursor-pointer"
                 >
                   <Plus className="h-4 w-4" /> Create Billing Store
@@ -2467,9 +2532,9 @@ export function AdminConsoleClient({
               </button>
             </div>
 
-            <form onSubmit={handleCreateStore} className="space-y-4 p-5">
+            <form onSubmit={handleCreateStore} noValidate autoComplete="off" className="space-y-4 p-5">
               {formError && (
-                <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700">
+                <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700">
                   {formError}
                 </div>
               )}
@@ -2572,11 +2637,13 @@ export function AdminConsoleClient({
                     Shop / Business Name *
                   </label>
                   <input
-                    required
+                    name="new_store_shop_name"
+                    autoComplete="off"
                     value={form.name}
-                    onChange={(e) =>
-                      setForm((f) => ({ ...f, name: e.target.value }))
-                    }
+                    onChange={(e) => {
+                      setFormError(null);
+                      setForm((f) => ({ ...f, name: e.target.value }));
+                    }}
                     placeholder="e.g. Royal Vastra Boutique"
                     className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-emerald-600"
                   />
@@ -2586,11 +2653,13 @@ export function AdminConsoleClient({
                     Owner Name *
                   </label>
                   <input
-                    required
+                    name="new_store_owner_name"
+                    autoComplete="off"
                     value={form.ownerName}
-                    onChange={(e) =>
-                      setForm((f) => ({ ...f, ownerName: e.target.value }))
-                    }
+                    onChange={(e) => {
+                      setFormError(null);
+                      setForm((f) => ({ ...f, ownerName: e.target.value }));
+                    }}
                     placeholder="e.g. Rajesh Patel"
                     className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-emerald-600"
                   />
@@ -2694,14 +2763,19 @@ export function AdminConsoleClient({
                     </label>
                     <input
                       type="email"
-                      required
+                      name="new_store_owner_email"
+                      autoComplete="off"
                       value={form.ownerEmail}
-                      onChange={(e) =>
-                        setForm((f) => ({ ...f, ownerEmail: e.target.value }))
-                      }
-                      placeholder="owner@royalvastra.in"
+                      onChange={(e) => {
+                        setFormError(null);
+                        setForm((f) => ({ ...f, ownerEmail: e.target.value }));
+                      }}
+                      placeholder="storename@yourshop.in"
                       className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-emerald-600"
                     />
+                    <p className="mt-1 text-[10px] text-slate-500">
+                      Must be unique per store (used for POS &amp; Mobile App sign-in).
+                    </p>
                   </div>
                   <div>
                     <label className="mb-1 block text-xs font-semibold text-slate-700">
@@ -2709,16 +2783,17 @@ export function AdminConsoleClient({
                     </label>
                     <input
                       type="password"
-                      required
-                      minLength={6}
+                      name="new_store_owner_password"
+                      autoComplete="new-password"
                       value={form.ownerPassword}
-                      onChange={(e) =>
+                      onChange={(e) => {
+                        setFormError(null);
                         setForm((f) => ({
                           ...f,
                           ownerPassword: e.target.value,
-                        }))
-                      }
-                      placeholder="••••••"
+                        }));
+                      }}
+                      placeholder="Min 6 characters"
                       className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-emerald-600"
                     />
                   </div>
