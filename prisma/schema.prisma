@@ -709,3 +709,21 @@ model StoreReminder {
   @@index([storeId, status, createdAt])
   @@map("storereminder")
 }
+
+model CustomerAccount {
+  id           String    @id @default(cuid())
+  name         String
+  phone        String    @unique
+  email        String?
+  city         String?
+  address      String?   @db.Text
+  photoUrl     String?   @db.LongText
+  passwordHash String
+  isActive     Boolean   @default(true)
+  lastLoginAt  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([email])
+  @@map("customeraccount")
+}

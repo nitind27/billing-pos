@@ -67,6 +67,79 @@ export async function verifyAuthToken(
   }
 }
 
+export interface CustomerSessionPayload {
+  customerId: string;
+  phone: string;
+  name: string;
+  email: string | null;
+}
+
+export function normalizePhone10(raw?: string | null): string {
+  const digits = String(raw ?? "").replace(/\D/g, "");
+  if (digits.length >= 10) return digits.slice(-10);
+  return digits;
+}
+
+async function readTokenPayload(): Promise<Record<string, unknown> | null> {
+  let token: string | undefined;
+  const headerList = await headers();
+  const auth = headerList.get("authorization") || "";
+  if (auth.toLowerCase().startsWith("bearer ")) {
+    token = auth.slice(7).trim() || undefined;
+  }
+  if (!token) {
+    const cookieStore = await cookies();
+    token = cookieStore.get(AUTH_COOKIE_NAME)?.value;
+  }
+  if (!token) return null;
+  try {
+    const { payload } = await jwtVerify(token, getJwtSecret());
+    return payload as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
+
+export async function signCustomerToken(
+  payload: CustomerSessionPayload
+): Promise<string> {
+  return new SignJWT({
+    userId: payload.customerId,
+    email: payload.email ?? `${payload.phone}@customer.vastrabill.local`,
+    name: payload.name,
+    role: "CUSTOMER",
+    storeId: null,
+    phone: payload.phone,
+  })
+    .setProtectedHeader({ alg: "HS256" })
+    .setIssuedAt()
+    .setExpirationTime("30d")
+    .sign(getJwtSecret());
+}
+
+export async function getCustomerSession(): Promise<CustomerSessionPayload | null> {
+  const payload = await readTokenPayload();
+  if (!payload) return null;
+  if (
+    payload.role !== "CUSTOMER" ||
+    typeof payload.userId !== "string" ||
+    typeof payload.phone !== "string" ||
+    typeof payload.name !== "string"
+  ) {
+    return null;
+  }
+  return {
+    customerId: payload.userId,
+    phone: normalizePhone10(payload.phone),
+    name: payload.name,
+    email:
+      typeof payload.email === "string" &&
+      !payload.email.endsWith("@customer.vastrabill.local")
+        ? payload.email
+        : null,
+  };
+}
+
 export async function getSession(): Promise<SessionPayload | null> {
   const headerList = await headers();
   const auth = headerList.get("authorization") || "";
@@ -74,14 +147,17 @@ export async function getSession(): Promise<SessionPayload | null> {
     const bearerToken = auth.slice(7).trim();
     if (bearerToken) {
       const session = await verifyAuthToken(bearerToken);
-      if (session) return session;
+      if (session && (session.role as string) !== "CUSTOMER") return session;
+      return null;
     }
   }
 
   const cookieStore = await cookies();
   const token = cookieStore.get(AUTH_COOKIE_NAME)?.value;
   if (!token) return null;
-  return verifyAuthToken(token);
+  const session = await verifyAuthToken(token);
+  if (!session || (session.role as string) === "CUSTOMER") return null;
+  return session;
 }
 
 /**

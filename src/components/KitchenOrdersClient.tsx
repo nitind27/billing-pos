@@ -225,7 +225,7 @@ export function KitchenOrdersClient({
 
         {tab === "ONLINE" && (
           <div className="flex flex-wrap gap-1.5 text-xs">
-            {(["ALL", "SWIGGY", "ZOMATO", "WHATSAPP", "DIRECT"] as const).map((ch) => (
+            {(["ALL", "APP", "SWIGGY", "ZOMATO", "WHATSAPP", "DIRECT"] as const).map((ch) => (
               <button
                 key={ch}
                 type="button"
