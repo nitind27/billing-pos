@@ -41,6 +41,17 @@ export interface ReportsPayload {
       grossValue: number;
     }>;
   };
+  orderTypeBreakdown?: Array<{
+    orderType: string;
+    count: number;
+    total: number;
+  }>;
+  topProducts?: Array<{
+    productName: string;
+    qty: number;
+    revenue: number;
+    foodCost: number;
+  }>;
 }
 
 export function ReportsGstClient({ initialData }: { initialData: ReportsPayload }) {
@@ -236,6 +247,87 @@ export function ReportsGstClient({ initialData }: { initialData: ReportsPayload 
                 )}
               </tbody>
             </table>
+          </div>
+        </div>
+
+        {/* Channel Mix & Top Products Food Cost */}
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+            <h2 className="mb-3 text-xs font-extrabold uppercase tracking-wider text-slate-700">
+              Channel &amp; Order Mode Mix
+            </h2>
+            {(data.orderTypeBreakdown?.length ?? 0) === 0 ? (
+              <p className="py-6 text-center text-xs text-slate-400">
+                No channel sales recorded in this period.
+              </p>
+            ) : (
+              <div className="space-y-2">
+                {data.orderTypeBreakdown?.map((row) => (
+                  <div
+                    key={row.orderType}
+                    className="flex items-center justify-between rounded-xl border border-slate-100 bg-slate-50 px-3 py-2 text-xs"
+                  >
+                    <div>
+                      <span className="font-extrabold text-slate-900">
+                        {row.orderType}
+                      </span>
+                      <span className="ml-2 text-slate-500">
+                        ({row.count} bills)
+                      </span>
+                    </div>
+                    <span className="font-black text-emerald-700 tabular-nums">
+                      {formatINR(row.total)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+            <h2 className="mb-3 text-xs font-extrabold uppercase tracking-wider text-slate-700">
+              Top Selling Items &amp; Food Cost %
+            </h2>
+            {(data.topProducts?.length ?? 0) === 0 ? (
+              <p className="py-6 text-center text-xs text-slate-400">
+                No product sales recorded in this period.
+              </p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-slate-200 text-[11px] uppercase text-slate-500">
+                    <tr>
+                      <th className="py-2 pr-2">Item</th>
+                      <th className="py-2 px-2 text-right">Qty</th>
+                      <th className="py-2 px-2 text-right">Revenue</th>
+                      <th className="py-2 pl-2 text-right">Cost / Margin</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {data.topProducts?.map((tp) => {
+                      const costPct =
+                        tp.revenue > 0 ? Math.round((tp.foodCost / tp.revenue) * 100) : 0;
+                      return (
+                        <tr key={tp.productName}>
+                          <td className="py-2 pr-2 font-bold text-slate-900 truncate max-w-[160px]">
+                            {tp.productName}
+                          </td>
+                          <td className="py-2 px-2 text-right tabular-nums text-slate-600">
+                            {tp.qty}
+                          </td>
+                          <td className="py-2 px-2 text-right font-bold text-slate-900 tabular-nums">
+                            {formatINR(tp.revenue)}
+                          </td>
+                          <td className="py-2 pl-2 text-right tabular-nums text-emerald-700 font-semibold">
+                            {formatINR(tp.foodCost)} ({costPct}%)
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         </div>
       </div>

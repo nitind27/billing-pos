@@ -159,6 +159,8 @@ export function ProductsManagerClient({
     imageUrl: "",
     barcode: "",
     sku: "",
+    shortcode: "",
+    isRawMaterial: false,
     costPrice: "",
     mrp: "",
     sellingPrice: "",
@@ -340,6 +342,8 @@ export function ProductsManagerClient({
         imageUrl: sug?.imageUrl || "",
         barcode: newBarcode,
         sku: `SKU-${newBarcode.slice(-6)}`,
+        shortcode: "",
+        isRawMaterial: false,
         costPrice: "",
         mrp: sug?.mrp ? String(sug.mrp) : "",
         sellingPrice: sug?.mrp ? String(sug.mrp) : "",
@@ -388,6 +392,8 @@ export function ProductsManagerClient({
       imageUrl: "",
       barcode: isGrocery ? "" : newBarcode,
       sku: `SKU-${newBarcode.slice(-6)}`,
+      shortcode: "",
+      isRawMaterial: false,
       costPrice: "",
       mrp: "",
       sellingPrice: "",
@@ -419,6 +425,8 @@ export function ProductsManagerClient({
       imageUrl: p.imageUrl || "",
       barcode: p.barcode,
       sku: p.sku,
+      shortcode: p.shortcode || "",
+      isRawMaterial: Boolean(p.isRawMaterial),
       costPrice: String(p.costPrice),
       mrp: String(p.mrp),
       sellingPrice: String(p.sellingPrice),
@@ -453,6 +461,8 @@ export function ProductsManagerClient({
       imageUrl: p.imageUrl || "",
       barcode: newBarcode,
       sku: `SKU-${newBarcode.slice(-6)}`,
+      shortcode: "",
+      isRawMaterial: Boolean(p.isRawMaterial),
       costPrice: String(p.costPrice),
       mrp: String(p.mrp),
       sellingPrice: String(p.sellingPrice),
@@ -1799,6 +1809,20 @@ export function ProductsManagerClient({
 
                 <div>
                   <label className="mb-1 block font-semibold text-slate-700">
+                    Quick Shortcode (Petpooja fast code)
+                  </label>
+                  <input
+                    value={form.shortcode}
+                    onChange={(e) =>
+                      setForm((f) => ({ ...f, shortcode: e.target.value }))
+                    }
+                    placeholder="e.g. 101 or PNR (type #101 in billing)"
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-emerald-600"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1 block font-semibold text-slate-700">
                     Brand
                   </label>
                   <input
@@ -2012,6 +2036,21 @@ export function ProductsManagerClient({
                   </div>
                 )}
               </div>
+
+              <label className="flex items-center gap-2 rounded-lg border border-teal-200 bg-teal-50/50 px-3 py-2 cursor-pointer font-medium text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={form.isRawMaterial}
+                  onChange={(e) =>
+                    setForm((f) => ({
+                      ...f,
+                      isRawMaterial: e.target.checked,
+                    }))
+                  }
+                  className="h-4 w-4 rounded accent-teal-600"
+                />
+                Raw Material / Kitchen Ingredient (for Recipe auto-deduction)
+              </label>
 
               {isGrocery && (
                 <label className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 cursor-pointer font-medium text-slate-700">

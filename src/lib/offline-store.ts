@@ -284,6 +284,7 @@ export function buildLocalOfflineInvoice(params: {
     storeId: store.id,
     invoiceNo,
     docType: "TAX_INVOICE",
+    orderType: "COUNTER",
     customerName: customerName.trim() || "Walk-in Customer",
     customerPhone: customerPhone?.trim() || null,
     customerGstin: null,

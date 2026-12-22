@@ -119,6 +119,9 @@ export interface ProductDTO {
   expiryDate: string | null;
   hsnCode: string | null;
   imageUrl: string | null;
+  shortcode?: string | null;
+  isRawMaterial?: boolean;
+  modifiers?: ProductModifierDTO[];
   costPrice: number;
   mrp: number;
   sellingPrice: number;
@@ -156,6 +159,14 @@ export interface InvoiceDTO {
   customerPhone: string | null;
   customerGstin: string | null;
   docType: "TAX_INVOICE" | "ESTIMATE";
+  orderType?: string;
+  tableName?: string | null;
+  kotNo?: string | null;
+  serviceCharge?: number;
+  packagingCharge?: number;
+  couponCode?: string | null;
+  loyaltyEarned?: number;
+  loyaltyRedeemed?: number;
   subtotal: number;
   discountType: DiscountType;
   discountValue: number;
@@ -187,6 +198,9 @@ export interface CustomerLedgerSummaryDTO {
   address: string | null;
   creditLimit: number;
   isFixed: boolean;
+  loyaltyPoints?: number;
+  walletBalance?: number;
+  visitCount?: number;
   notes: string | null;
   totalBilled: number;
   totalPaid: number;
@@ -354,4 +368,106 @@ export interface StaffMemberDTO {
   createdAt: string;
   updatedAt: string;
   scannerStation: StaffScannerDTO | null;
+}
+
+export interface ProductModifierDTO {
+  name: string;
+  price: number;
+}
+
+export interface DiningTableDTO {
+  id: string;
+  storeId: string;
+  areaName: string;
+  tableName: string;
+  capacity: number;
+  status: "VACANT" | "OCCUPIED" | "PRINTED";
+  currentKotId: string | null;
+  guestCount: number;
+  notes: string | null;
+  activeKot?: KitchenOrderDTO | null;
+}
+
+export interface KitchenOrderItemDTO {
+  productId?: string | null;
+  productName: string;
+  unit: string;
+  qty: number;
+  unitPrice: number;
+  gstRate: number;
+  station?: string;
+  modifiers?: string[];
+  note?: string;
+}
+
+export interface KitchenOrderDTO {
+  id: string;
+  storeId: string;
+  kotNo: string;
+  tableId: string | null;
+  tableName: string | null;
+  orderType: "DINE_IN" | "TAKEAWAY" | "DELIVERY" | "ONLINE";
+  channel: "COUNTER" | "SWIGGY" | "ZOMATO" | "WHATSAPP" | "DIRECT";
+  station: string;
+  status: "PREPARING" | "READY" | "SERVED" | "CANCELLED";
+  customerName: string;
+  customerPhone: string | null;
+  deliveryAddress: string | null;
+  items: KitchenOrderItemDTO[];
+  subtotal: number;
+  totalAmount: number;
+  notes: string | null;
+  invoiceId: string | null;
+  createdBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface RecipeIngredientDTO {
+  id: string;
+  storeId: string;
+  finishedProductId: string;
+  rawProductId: string;
+  rawQtyPerUnit: number;
+  unit: string;
+  finishedProductName?: string;
+  rawProductName?: string;
+  rawStockQty?: number;
+  rawCostPrice?: number;
+}
+
+export interface CouponDTO {
+  id: string;
+  storeId: string;
+  code: string;
+  title: string;
+  discountType: "PERCENT" | "FLAT";
+  discountValue: number;
+  minOrderAmount: number;
+  maxDiscount: number;
+  isActive: boolean;
+  usedCount: number;
+  createdAt: string;
+}
+
+export interface ShiftRegisterDTO {
+  id: string;
+  storeId: string;
+  openedBy: string;
+  closedBy: string | null;
+  openingCash: number;
+  expectedCash: number;
+  actualCash: number | null;
+  variance: number | null;
+  totalSales: number;
+  totalCash: number;
+  totalUpi: number;
+  totalCard: number;
+  totalCredit: number;
+  totalExpenses: number;
+  invoiceCount: number;
+  status: "OPEN" | "CLOSED";
+  notes: string | null;
+  openedAt: string;
+  closedAt: string | null;
 }

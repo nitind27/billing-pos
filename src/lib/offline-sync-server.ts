@@ -156,7 +156,124 @@ export async function ensureOfflineSyncTable(): Promise<void> {
     await ensureColumn("customer", "notes", "VARCHAR(191) NULL").catch(() => {});
     await ensureColumn("invoice", "customerGstin", "VARCHAR(191) NULL").catch(() => {});
     await ensureColumn("invoice", "docType", "VARCHAR(191) NOT NULL DEFAULT 'TAX_INVOICE'").catch(() => {});
+    await ensureColumn("invoice", "orderType", "VARCHAR(191) NOT NULL DEFAULT 'COUNTER'").catch(() => {});
+    await ensureColumn("invoice", "tableName", "VARCHAR(191) NULL").catch(() => {});
+    await ensureColumn("invoice", "kotNo", "VARCHAR(191) NULL").catch(() => {});
+    await ensureColumn("invoice", "serviceCharge", "DECIMAL(10, 2) NOT NULL DEFAULT 0.00").catch(() => {});
+    await ensureColumn("invoice", "packagingCharge", "DECIMAL(10, 2) NOT NULL DEFAULT 0.00").catch(() => {});
+    await ensureColumn("invoice", "couponCode", "VARCHAR(191) NULL").catch(() => {});
+    await ensureColumn("invoice", "loyaltyEarned", "INT NOT NULL DEFAULT 0").catch(() => {});
+    await ensureColumn("invoice", "loyaltyRedeemed", "INT NOT NULL DEFAULT 0").catch(() => {});
     await ensureColumn("invoiceitem", "costPrice", "DECIMAL(10, 2) NOT NULL DEFAULT 0.00").catch(() => {});
+    await ensureColumn("product", "shortcode", "VARCHAR(191) NULL").catch(() => {});
+    await ensureColumn("product", "isRawMaterial", "BOOLEAN NOT NULL DEFAULT false").catch(() => {});
+    await ensureColumn("product", "modifiersJson", "LONGTEXT NULL").catch(() => {});
+    await ensureColumn("customer", "loyaltyPoints", "INT NOT NULL DEFAULT 0").catch(() => {});
+    await ensureColumn("customer", "walletBalance", "DECIMAL(12, 2) NOT NULL DEFAULT 0.00").catch(() => {});
+    await ensureColumn("customer", "visitCount", "INT NOT NULL DEFAULT 0").catch(() => {});
+
+    await prisma.$executeRawUnsafe(`
+      CREATE TABLE IF NOT EXISTS \`diningtable\` (
+        \`id\` VARCHAR(191) NOT NULL,
+        \`storeId\` VARCHAR(191) NOT NULL,
+        \`areaName\` VARCHAR(191) NOT NULL DEFAULT 'Main Dining',
+        \`tableName\` VARCHAR(191) NOT NULL,
+        \`capacity\` INT NOT NULL DEFAULT 4,
+        \`status\` VARCHAR(191) NOT NULL DEFAULT 'VACANT',
+        \`currentKotId\` VARCHAR(191) NULL,
+        \`guestCount\` INT NOT NULL DEFAULT 0,
+        \`notes\` VARCHAR(191) NULL,
+        \`createdAt\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+        \`updatedAt\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+        PRIMARY KEY (\`id\`),
+        UNIQUE INDEX \`diningtable_storeId_tableName_key\`(\`storeId\`, \`tableName\`),
+        INDEX \`diningtable_storeId_areaName_idx\`(\`storeId\`, \`areaName\`)
+      ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci
+    `);
+    await prisma.$executeRawUnsafe(`
+      CREATE TABLE IF NOT EXISTS \`kitchenorder\` (
+        \`id\` VARCHAR(191) NOT NULL,
+        \`storeId\` VARCHAR(191) NOT NULL,
+        \`kotNo\` VARCHAR(191) NOT NULL,
+        \`tableId\` VARCHAR(191) NULL,
+        \`tableName\` VARCHAR(191) NULL,
+        \`orderType\` VARCHAR(191) NOT NULL DEFAULT 'DINE_IN',
+        \`channel\` VARCHAR(191) NOT NULL DEFAULT 'COUNTER',
+        \`station\` VARCHAR(191) NOT NULL DEFAULT 'MAIN_KITCHEN',
+        \`status\` VARCHAR(191) NOT NULL DEFAULT 'PREPARING',
+        \`customerName\` VARCHAR(191) NOT NULL DEFAULT 'Guest',
+        \`customerPhone\` VARCHAR(191) NULL,
+        \`deliveryAddress\` VARCHAR(191) NULL,
+        \`itemsJson\` LONGTEXT NOT NULL,
+        \`subtotal\` DECIMAL(12, 2) NOT NULL DEFAULT 0.00,
+        \`totalAmount\` DECIMAL(12, 2) NOT NULL DEFAULT 0.00,
+        \`notes\` VARCHAR(191) NULL,
+        \`invoiceId\` VARCHAR(191) NULL,
+        \`createdBy\` VARCHAR(191) NULL,
+        \`createdAt\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+        \`updatedAt\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+        PRIMARY KEY (\`id\`),
+        UNIQUE INDEX \`kitchenorder_storeId_kotNo_key\`(\`storeId\`, \`kotNo\`),
+        INDEX \`kitchenorder_storeId_status_createdAt_idx\`(\`storeId\`, \`status\`, \`createdAt\`)
+      ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci
+    `);
+    await prisma.$executeRawUnsafe(`
+      CREATE TABLE IF NOT EXISTS \`recipeingredient\` (
+        \`id\` VARCHAR(191) NOT NULL,
+        \`storeId\` VARCHAR(191) NOT NULL,
+        \`finishedProductId\` VARCHAR(191) NOT NULL,
+        \`rawProductId\` VARCHAR(191) NOT NULL,
+        \`rawQtyPerUnit\` DECIMAL(10, 4) NOT NULL,
+        \`unit\` VARCHAR(191) NOT NULL DEFAULT 'kg',
+        \`createdAt\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+        PRIMARY KEY (\`id\`),
+        UNIQUE INDEX \`recipeingredient_storeId_finishedProductId_rawProductId_key\`(\`storeId\`, \`finishedProductId\`, \`rawProductId\`),
+        INDEX \`recipeingredient_storeId_finishedProductId_idx\`(\`storeId\`, \`finishedProductId\`)
+      ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci
+    `);
+    await prisma.$executeRawUnsafe(`
+      CREATE TABLE IF NOT EXISTS \`coupon\` (
+        \`id\` VARCHAR(191) NOT NULL,
+        \`storeId\` VARCHAR(191) NOT NULL,
+        \`code\` VARCHAR(191) NOT NULL,
+        \`title\` VARCHAR(191) NOT NULL,
+        \`discountType\` VARCHAR(191) NOT NULL DEFAULT 'PERCENT',
+        \`discountValue\` DECIMAL(10, 2) NOT NULL,
+        \`minOrderAmount\` DECIMAL(12, 2) NOT NULL DEFAULT 0.00,
+        \`maxDiscount\` DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
+        \`isActive\` BOOLEAN NOT NULL DEFAULT true,
+        \`usedCount\` INT NOT NULL DEFAULT 0,
+        \`createdAt\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+        PRIMARY KEY (\`id\`),
+        UNIQUE INDEX \`coupon_storeId_code_key\`(\`storeId\`, \`code\`),
+        INDEX \`coupon_storeId_isActive_idx\`(\`storeId\`, \`isActive\`)
+      ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci
+    `);
+    await prisma.$executeRawUnsafe(`
+      CREATE TABLE IF NOT EXISTS \`shiftregister\` (
+        \`id\` VARCHAR(191) NOT NULL,
+        \`storeId\` VARCHAR(191) NOT NULL,
+        \`openedBy\` VARCHAR(191) NOT NULL,
+        \`closedBy\` VARCHAR(191) NULL,
+        \`openingCash\` DECIMAL(12, 2) NOT NULL DEFAULT 0.00,
+        \`expectedCash\` DECIMAL(12, 2) NOT NULL DEFAULT 0.00,
+        \`actualCash\` DECIMAL(12, 2) NULL,
+        \`variance\` DECIMAL(12, 2) NULL,
+        \`totalSales\` DECIMAL(12, 2) NOT NULL DEFAULT 0.00,
+        \`totalCash\` DECIMAL(12, 2) NOT NULL DEFAULT 0.00,
+        \`totalUpi\` DECIMAL(12, 2) NOT NULL DEFAULT 0.00,
+        \`totalCard\` DECIMAL(12, 2) NOT NULL DEFAULT 0.00,
+        \`totalCredit\` DECIMAL(12, 2) NOT NULL DEFAULT 0.00,
+        \`totalExpenses\` DECIMAL(12, 2) NOT NULL DEFAULT 0.00,
+        \`invoiceCount\` INT NOT NULL DEFAULT 0,
+        \`status\` VARCHAR(191) NOT NULL DEFAULT 'OPEN',
+        \`notes\` VARCHAR(191) NULL,
+        \`openedAt\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+        \`closedAt\` DATETIME(3) NULL,
+        PRIMARY KEY (\`id\`),
+        INDEX \`shiftregister_storeId_status_openedAt_idx\`(\`storeId\`, \`status\`, \`openedAt\`)
+      ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci
+    `);
     syncTableEnsured = true;
   } catch {
     // Ignore if already exists or lacking DDL privileges

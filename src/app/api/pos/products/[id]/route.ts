@@ -63,6 +63,15 @@ export async function PATCH(
         ...(typeof body.allowDecimalQty === "boolean"
           ? { allowDecimalQty: body.allowDecimalQty }
           : {}),
+        ...(typeof body.shortcode === "string"
+          ? { shortcode: body.shortcode.trim().toUpperCase() || null }
+          : {}),
+        ...(typeof body.isRawMaterial === "boolean"
+          ? { isRawMaterial: body.isRawMaterial }
+          : {}),
+        ...(Array.isArray(body.modifiers)
+          ? { modifiersJson: JSON.stringify(body.modifiers) }
+          : {}),
         ...(typeof body.batchNo === "string"
           ? { batchNo: body.batchNo.trim() || null }
           : {}),

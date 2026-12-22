@@ -54,6 +54,15 @@ export async function executeInvoiceCreation(params: {
     ? (body.paymentMode as PaymentMode)
     : "CASH";
   const notes = String(body?.notes ?? "").trim() || null;
+  const orderType = String(body?.orderType ?? "COUNTER").trim().toUpperCase() || "COUNTER";
+  const tableId = typeof body?.tableId === "string" ? body.tableId.trim() : null;
+  const tableName = String(body?.tableName ?? "").trim() || null;
+  const kotId = typeof body?.kotId === "string" ? body.kotId.trim() : null;
+  const kotNo = String(body?.kotNo ?? "").trim() || null;
+  const serviceCharge = Math.max(0, Number(body?.serviceCharge ?? 0) || 0);
+  const packagingCharge = Math.max(0, Number(body?.packagingCharge ?? 0) || 0);
+  const couponCode = String(body?.couponCode ?? "").trim().toUpperCase() || null;
+  const requestedRedeemPoints = Math.max(0, Math.floor(Number(body?.loyaltyRedeemed ?? 0) || 0));
 
   const result = await prisma.$transaction(async (tx) => {
     const store = await tx.store.findUnique({
@@ -174,7 +183,36 @@ export async function executeInvoiceCreation(params: {
       };
     });
 
-    const billDiscountAmount =
+    let couponDiscount = 0;
+    if (couponCode) {
+      const coupon = await tx.coupon.findFirst({
+        where: { storeId, code: couponCode, isActive: true },
+      });
+      if (coupon && rawSubtotal >= Number(coupon.minOrderAmount)) {
+        const rawCoup =
+          coupon.discountType === "PERCENT"
+            ? (rawSubtotal * Number(coupon.discountValue)) / 100
+            : Number(coupon.discountValue);
+        const maxD = Number(coupon.maxDiscount);
+        couponDiscount = maxD > 0 ? Math.min(rawCoup, maxD) : rawCoup;
+        await tx.coupon.update({
+          where: { id: coupon.id },
+          data: { usedCount: { increment: 1 } },
+        });
+      }
+    }
+
+    let loyaltyRedeemed = 0;
+    if (!isEstimate && customerPhone && requestedRedeemPoints > 0) {
+      const custCheck = await tx.customer.findUnique({
+        where: { storeId_phone: { storeId, phone: customerPhone } },
+      });
+      if (custCheck && custCheck.loyaltyPoints > 0) {
+        loyaltyRedeemed = Math.min(requestedRedeemPoints, custCheck.loyaltyPoints, Math.floor(rawSubtotal));
+      }
+    }
+
+    const baseDiscountAmount =
       discountType === "PERCENT"
         ? Math.min(
             rawSubtotal,
@@ -182,13 +220,20 @@ export async function executeInvoiceCreation(params: {
           )
         : Math.min(rawSubtotal, discountValue);
 
+    const billDiscountAmount = Math.min(
+      rawSubtotal,
+      baseDiscountAmount + couponDiscount + loyaltyRedeemed
+    );
+
     const discountRatio =
       rawSubtotal > 0 ? (rawSubtotal - billDiscountAmount) / rawSubtotal : 1;
     const adjustedTax = Number((totalLineTax * discountRatio).toFixed(2));
 
     const preRoundTotal =
       computedItems.reduce((sum, i) => sum + i.lineTotal, 0) -
-      billDiscountAmount;
+      billDiscountAmount +
+      serviceCharge +
+      packagingCharge;
 
     const roundedTotal = Math.round(preRoundTotal);
     const roundOff = Number((roundedTotal - preRoundTotal).toFixed(2));
@@ -250,8 +295,13 @@ export async function executeInvoiceCreation(params: {
 
     const updatedProducts: typeof dbProducts = [];
     if (!isEstimate) {
+      const soldQuantities = new Map<string, number>();
       for (const item of computedItems) {
         if (!item.product) continue;
+        soldQuantities.set(
+          item.product.id,
+          (soldQuantities.get(item.product.id) ?? 0) + item.qty
+        );
         const currentQty = Number(item.product.stockQty);
         const nextStock = Math.max(
           0,
@@ -275,7 +325,53 @@ export async function executeInvoiceCreation(params: {
           },
         });
       }
+
+      // Petpooja Recipe Auto-Deduction: deduct raw material ingredients per sold finished dish
+      const soldIds = [...soldQuantities.keys()];
+      if (soldIds.length > 0) {
+        const recipeRows = await tx.recipeIngredient.findMany({
+          where: { storeId, finishedProductId: { in: soldIds } },
+        });
+        const rawConsume = new Map<string, number>();
+        for (const r of recipeRows) {
+          const soldQty = soldQuantities.get(r.finishedProductId) ?? 0;
+          if (soldQty > 0) {
+            rawConsume.set(
+              r.rawProductId,
+              (rawConsume.get(r.rawProductId) ?? 0) + Number(r.rawQtyPerUnit) * soldQty
+            );
+          }
+        }
+        for (const [rawId, consumeQty] of rawConsume.entries()) {
+          const rawProd = await tx.product.findFirst({
+            where: { id: rawId, storeId, isActive: true },
+          });
+          if (!rawProd) continue;
+          const nextRawStock = Math.max(
+            0,
+            Number((Number(rawProd.stockQty) - consumeQty).toFixed(3))
+          );
+          const updatedRaw = await tx.product.update({
+            where: { id: rawProd.id },
+            data: { stockQty: nextRawStock },
+          });
+          updatedProducts.push(updatedRaw);
+          await tx.stockMovement.create({
+            data: {
+              storeId,
+              productId: rawProd.id,
+              type: "SALE",
+              qtyDelta: -Number(consumeQty.toFixed(3)),
+              balanceAfter: nextRawStock,
+              reference: invoiceNo,
+              note: `Recipe deduction for #${invoiceNo}`,
+            },
+          });
+        }
+      }
     }
+
+    const loyaltyEarned = !isEstimate && customerPhone ? Math.floor(grandTotal / 100) : 0;
 
     let customerId: string | null = null;
     if (customerPhone) {
@@ -302,6 +398,10 @@ export async function executeInvoiceCreation(params: {
                 totalBilled: { increment: grandTotal },
                 totalPaid: { increment: paidAmount },
                 balanceDue: newBalance,
+                visitCount: { increment: 1 },
+                loyaltyPoints: {
+                  increment: loyaltyEarned - loyaltyRedeemed,
+                },
               }
             : {}),
         },
@@ -313,6 +413,8 @@ export async function executeInvoiceCreation(params: {
           totalBilled: isEstimate ? 0 : grandTotal,
           totalPaid: isEstimate ? 0 : paidAmount,
           balanceDue: isEstimate ? 0 : newBalance,
+          visitCount: isEstimate ? 0 : 1,
+          loyaltyPoints: isEstimate ? 0 : loyaltyEarned,
         },
       });
       customerId = customer.id;
@@ -357,6 +459,14 @@ export async function executeInvoiceCreation(params: {
         customerPhone,
         customerGstin,
         docType,
+        orderType,
+        tableName,
+        kotNo,
+        serviceCharge,
+        packagingCharge,
+        couponCode,
+        loyaltyEarned,
+        loyaltyRedeemed,
         subtotal: Number(rawSubtotal.toFixed(2)),
         discountType,
         discountValue,
@@ -400,6 +510,21 @@ export async function executeInvoiceCreation(params: {
         store: true,
       },
     });
+
+    if (!isEstimate && (kotId || tableId)) {
+      if (kotId) {
+        await tx.kitchenOrder.updateMany({
+          where: { id: kotId, storeId },
+          data: { status: "SERVED", invoiceId: createdInvoice.id },
+        });
+      }
+      if (tableId) {
+        await tx.diningTable.updateMany({
+          where: { id: tableId, storeId },
+          data: { status: "VACANT", currentKotId: null, guestCount: 0 },
+        });
+      }
+    }
 
     if (!isEstimate && customerId && (dueAmount > 0 || paymentMode === "CREDIT")) {
       await tx.ledgerEntry.updateMany({

@@ -47,6 +47,8 @@ export default async function PosReportsPage() {
     number,
     { rate: number; taxableValue: number; taxAmount: number; cgst: number; sgst: number; grossValue: number }
   >();
+  const orderTypeMap = new Map<string, { orderType: string; count: number; total: number }>();
+  const topProdMap = new Map<string, { productName: string; qty: number; revenue: number; foodCost: number }>();
 
   for (const inv of invoices) {
     const gt = Number(inv.grandTotal);
@@ -57,6 +59,12 @@ export default async function PosReportsPage() {
     upiSales += Number(inv.upiPaid);
     cardSales += Number(inv.cardPaid);
     creditDue += Number(inv.dueAmount);
+
+    const ot = inv.orderType || "COUNTER";
+    const otCur = orderTypeMap.get(ot) ?? { orderType: ot, count: 0, total: 0 };
+    otCur.count += 1;
+    otCur.total += gt;
+    orderTypeMap.set(ot, otCur);
 
     if (inv.customerGstin && inv.customerGstin.trim().length >= 10) {
       b2bCount++;
@@ -72,6 +80,17 @@ export default async function PosReportsPage() {
       const tax = Number(item.taxAmount);
       const taxable = Math.max(0, lineTotal - tax);
       totalCogs += Number(item.costPrice) * Number(item.qty);
+
+      const tp = topProdMap.get(item.productName) ?? {
+        productName: item.productName,
+        qty: 0,
+        revenue: 0,
+        foodCost: 0,
+      };
+      tp.qty += Number(item.qty);
+      tp.revenue += Number(item.lineTotal);
+      tp.foodCost += Number(item.costPrice) * Number(item.qty);
+      topProdMap.set(item.productName, tp);
 
       const cur = gstSlabMap.get(rate) ?? {
         rate,
@@ -142,6 +161,19 @@ export default async function PosReportsPage() {
           b2cTotal: Number(b2cTotal.toFixed(2)),
           slabs,
         },
+        orderTypeBreakdown: [...orderTypeMap.values()].map((o) => ({
+          ...o,
+          total: Number(o.total.toFixed(2)),
+        })),
+        topProducts: [...topProdMap.values()]
+          .sort((a, b) => b.revenue - a.revenue)
+          .slice(0, 10)
+          .map((p) => ({
+            ...p,
+            qty: Number(p.qty.toFixed(2)),
+            revenue: Number(p.revenue.toFixed(2)),
+            foodCost: Number(p.foodCost.toFixed(2)),
+          })),
       }}
     />
   );

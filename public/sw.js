@@ -1,4 +1,4 @@
-const CACHE_NAME = "vastrabill-pos-v13";
+const CACHE_NAME = "vastrabill-pos-v14";
 const STATIC_SHELL = [
   "/login",
   "/manifest.webmanifest",
@@ -8,6 +8,12 @@ const STATIC_SHELL = [
 const POS_ROUTES = [
   "/pos",
   "/pos/billing",
+  "/pos/tables",
+  "/pos/kitchen",
+  "/pos/orders",
+  "/pos/recipes",
+  "/pos/crm",
+  "/pos/shift",
   "/pos/products",
   "/pos/invoices",
   "/pos/purchases",

@@ -433,6 +433,12 @@ export function OfflineSyncProvider({
     const routes = [
       "/pos",
       "/pos/billing",
+      "/pos/tables",
+      "/pos/kitchen",
+      "/pos/orders",
+      "/pos/recipes",
+      "/pos/crm",
+      "/pos/shift",
       "/pos/products",
       "/pos/invoices",
       "/pos/ledger",

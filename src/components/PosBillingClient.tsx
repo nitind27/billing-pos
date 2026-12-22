@@ -8,6 +8,7 @@ import {
   BookOpen,
   Camera,
   CheckCircle2,
+  ChefHat,
   Clock,
   CreditCard,
   FileText,
@@ -183,6 +184,22 @@ export function PosBillingClient({
   const [returnModalOpen, setReturnModalOpen] = useState(false);
   const [customerLookupOpen, setCustomerLookupOpen] = useState(false);
 
+  // Petpooja multi-channel order, KOT, coupon, loyalty & service charge state
+  const [orderType, setOrderType] = useState<
+    "COUNTER" | "DINE_IN" | "TAKEAWAY" | "DELIVERY" | "SWIGGY" | "ZOMATO"
+  >("COUNTER");
+  const [tableName, setTableName] = useState("");
+  const [couponCodeInput, setCouponCodeInput] = useState("");
+  const [appliedCoupon, setAppliedCoupon] = useState<{
+    code: string;
+    discountAmount: number;
+  } | null>(null);
+  const [validatingCoupon, setValidatingCoupon] = useState(false);
+  const [loyaltyRedeemInput, setLoyaltyRedeemInput] = useState("");
+  const [serviceChargeInput, setServiceChargeInput] = useState("");
+  const [packagingChargeInput, setPackagingChargeInput] = useState("");
+  const [firingKot, setFiringKot] = useState(false);
+
   const [activePaymentQr, setActivePaymentQr] = useState<PaymentQrDTO | null>(
     null
   );
@@ -247,6 +264,7 @@ export function PosBillingClient({
           return (
             p.name.toLowerCase().includes(ql) ||
             (p.brand ?? "").toLowerCase().includes(ql) ||
+            (p.shortcode ?? "").toLowerCase().includes(ql.replace(/^#/, "")) ||
             p.barcode.toLowerCase().includes(ql) ||
             p.sku.toLowerCase().includes(ql)
           );
@@ -457,10 +475,13 @@ export function PosBillingClient({
       const code = rawCode.trim();
       if (!code) return;
       const clean = code.toLowerCase();
+      const cleanShort = clean.replace(/^#/, "");
 
       const localMatch = products.find(
         (p) =>
-          p.barcode.toLowerCase() === clean || p.sku.toLowerCase() === clean
+          p.barcode.toLowerCase() === clean ||
+          p.sku.toLowerCase() === clean ||
+          (p.shortcode && p.shortcode.toLowerCase() === cleanShort)
       );
       if (localMatch) {
         addToCart(localMatch);
@@ -469,7 +490,10 @@ export function PosBillingClient({
       }
 
       const cachedMatch = offlineSync?.snapshot?.products?.find(
-        (p) => p.barcode.toLowerCase() === clean || p.sku.toLowerCase() === clean
+        (p) =>
+          p.barcode.toLowerCase() === clean ||
+          p.sku.toLowerCase() === clean ||
+          (p.shortcode && p.shortcode.toLowerCase() === cleanShort)
       );
       if (cachedMatch) {
         setProducts((prev) =>
@@ -604,15 +628,26 @@ export function PosBillingClient({
     }
 
     const discNum = Math.max(0, Number(discountValue) || 0);
-    const billDiscount =
+    const manualDiscount =
       discountType === "PERCENT"
         ? Math.min(rawSubtotal, (rawSubtotal * Math.min(100, discNum)) / 100)
         : Math.min(rawSubtotal, discNum);
+    const couponDisc = appliedCoupon ? appliedCoupon.discountAmount : 0;
+    const loyaltyDisc = Math.max(0, Math.round(Number(loyaltyRedeemInput) || 0));
+    const billDiscount = Math.min(
+      totalLineWithTax,
+      manualDiscount + couponDisc + loyaltyDisc
+    );
+    const serviceCharge = Math.max(0, Number(serviceChargeInput) || 0);
+    const packagingCharge = Math.max(0, Number(packagingChargeInput) || 0);
 
     const ratio =
-      rawSubtotal > 0 ? (rawSubtotal - billDiscount) / rawSubtotal : 1;
+      rawSubtotal > 0 ? Math.max(0, (rawSubtotal - billDiscount) / rawSubtotal) : 1;
     const taxAmount = Number((totalLineTax * ratio).toFixed(2));
-    const preRound = Math.max(0, totalLineWithTax - billDiscount);
+    const preRound = Math.max(
+      0,
+      totalLineWithTax - billDiscount + serviceCharge + packagingCharge
+    );
     const grandTotal = Math.round(preRound);
     const roundOff = Number((grandTotal - preRound).toFixed(2));
     const totalItems = cart.length;
@@ -621,6 +656,10 @@ export function PosBillingClient({
     return {
       rawSubtotal,
       billDiscount,
+      couponDisc,
+      loyaltyDisc,
+      serviceCharge,
+      packagingCharge,
       mrpSavings: Number((mrpSavings + billDiscount).toFixed(2)),
       taxAmount,
       roundOff,
@@ -628,7 +667,17 @@ export function PosBillingClient({
       totalItems,
       totalUnits,
     };
-  }, [cart, discountType, discountValue, store.gstEnabled, store.taxInclusive]);
+  }, [
+    cart,
+    discountType,
+    discountValue,
+    appliedCoupon,
+    loyaltyRedeemInput,
+    serviceChargeInput,
+    packagingChargeInput,
+    store.gstEnabled,
+    store.taxInclusive,
+  ]);
 
   const splitSum =
     (Number(splitCash) || 0) +
@@ -998,6 +1047,13 @@ export function PosBillingClient({
         setBillNotes("");
         setShowNoteInput(false);
         setDiscountValue("");
+        setAppliedCoupon(null);
+        setCouponCodeInput("");
+        setLoyaltyRedeemInput("");
+        setServiceChargeInput("");
+        setPackagingChargeInput("");
+        setOrderType("COUNTER");
+        setTableName("");
         setCashTendered("");
         setSplitCash("");
         setSplitUpi("");
@@ -1081,12 +1137,18 @@ export function PosBillingClient({
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             docType,
+            orderType,
+            tableName: orderType === "DINE_IN" ? tableName.trim() || null : null,
             customerName: customerName.trim() || "Walk-in Customer",
             customerPhone: customerPhone.trim() || null,
             customerGstin: customerGstin.trim().toUpperCase() || null,
             notes: billNotes.trim() || null,
             discountType,
             discountValue: Number(discountValue) || 0,
+            serviceCharge: Number(serviceChargeInput) || 0,
+            packagingCharge: Number(packagingChargeInput) || 0,
+            couponCode: appliedCoupon?.code || null,
+            loyaltyRedeemed: Number(loyaltyRedeemInput) || 0,
             paymentMode: effectiveMode,
             paidAmount:
               effectiveMode === "CREDIT" ? Number(creditPaidNow) || 0 : undefined,
@@ -1144,6 +1206,12 @@ export function PosBillingClient({
       billNotes,
       discountType,
       discountValue,
+      orderType,
+      tableName,
+      appliedCoupon,
+      loyaltyRedeemInput,
+      serviceChargeInput,
+      packagingChargeInput,
       creditPaidNow,
       creditUpfrontMethod,
       splitCash,
@@ -1780,6 +1848,11 @@ export function PosBillingClient({
                         />
                         <div className="min-w-0 flex-1">
                           <h3 className="line-clamp-2 text-xs font-bold leading-snug text-slate-900">
+                            {p.shortcode && (
+                              <span className="mr-1 rounded bg-slate-900 px-1 py-0.5 font-mono text-[9px] font-bold text-amber-300">
+                                #{p.shortcode}
+                              </span>
+                            )}
                             {p.name}
                           </h3>
                         </div>
@@ -1960,7 +2033,44 @@ export function PosBillingClient({
               </div>
             </div>
 
-            <div className="relative grid grid-cols-2 gap-2">
+            {/* Petpooja Channel / Order Mode Selector */}
+            <div className="mt-2 space-y-1.5">
+              <div className="flex flex-wrap gap-1">
+                {(
+                  [
+                    { id: "COUNTER", label: "Counter" },
+                    { id: "DINE_IN", label: "Dine-In" },
+                    { id: "TAKEAWAY", label: "Takeaway" },
+                    { id: "DELIVERY", label: "Delivery" },
+                    { id: "SWIGGY", label: "Swiggy" },
+                    { id: "ZOMATO", label: "Zomato" },
+                  ] as const
+                ).map((mode) => (
+                  <button
+                    key={mode.id}
+                    type="button"
+                    onClick={() => setOrderType(mode.id)}
+                    className={`rounded-md px-2 py-0.5 text-[10px] font-bold transition cursor-pointer ${
+                      orderType === mode.id
+                        ? "bg-slate-900 text-white"
+                        : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-100"
+                    }`}
+                  >
+                    {mode.label}
+                  </button>
+                ))}
+              </div>
+              {orderType === "DINE_IN" && (
+                <input
+                  value={tableName}
+                  onChange={(e) => setTableName(e.target.value)}
+                  placeholder="Table Name / No (e.g. T1, A2)"
+                  className="w-full rounded-lg border border-orange-300 bg-orange-50/40 px-2.5 py-1 text-xs font-semibold text-slate-800 outline-none focus:border-orange-500"
+                />
+              )}
+            </div>
+
+            <div className="relative mt-2 grid grid-cols-2 gap-2">
               <div className="relative">
                 <User className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
                 <input
@@ -2335,6 +2445,67 @@ export function PosBillingClient({
               </div>
             )}
 
+            {/* Coupon Code, Service/Packaging & Loyalty Strip */}
+            <div className="grid grid-cols-3 gap-1.5 text-[11px]">
+              <div className="col-span-2 flex gap-1">
+                <input
+                  value={couponCodeInput}
+                  onChange={(e) => setCouponCodeInput(e.target.value.toUpperCase())}
+                  placeholder="Promo Coupon"
+                  className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1 text-[11px] font-bold uppercase outline-none focus:border-emerald-600"
+                />
+                <button
+                  type="button"
+                  disabled={!couponCodeInput.trim() || validatingCoupon || cart.length === 0}
+                  onClick={async () => {
+                    setValidatingCoupon(true);
+                    setError(null);
+                    try {
+                      const res = await fetch("/api/pos/crm", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({
+                          action: "VALIDATE_COUPON",
+                          code: couponCodeInput.trim(),
+                          subtotal: totals.rawSubtotal,
+                        }),
+                      });
+                      const d = await res.json();
+                      if (!res.ok) {
+                        setAppliedCoupon(null);
+                        setError(d.error || "Invalid coupon code.");
+                        return;
+                      }
+                      setAppliedCoupon({
+                        code: d.coupon.code,
+                        discountAmount: Number(d.discountAmount) || 0,
+                      });
+                      showToast(`Coupon ${d.coupon.code} applied (-${formatINR(d.discountAmount)})`);
+                    } catch {
+                      setError("Coupon validation requires internet.");
+                    } finally {
+                      setValidatingCoupon(false);
+                    }
+                  }}
+                  className="shrink-0 rounded-lg bg-slate-800 px-2.5 py-1 text-[10px] font-bold text-white hover:bg-slate-900 disabled:opacity-50 cursor-pointer"
+                >
+                  {appliedCoupon ? "✓" : validatingCoupon ? "..." : "Apply"}
+                </button>
+              </div>
+              <input
+                type="number"
+                min={0}
+                value={orderType === "DINE_IN" ? serviceChargeInput : packagingChargeInput}
+                onChange={(e) =>
+                  orderType === "DINE_IN"
+                    ? setServiceChargeInput(e.target.value)
+                    : setPackagingChargeInput(e.target.value)
+                }
+                placeholder={orderType === "DINE_IN" ? "Svc Chg ₹" : "Pack ₹"}
+                className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-right text-[11px] font-semibold outline-none focus:border-emerald-600"
+              />
+            </div>
+
             {/* Discount Row */}
             <div className="flex items-center justify-between gap-2 text-xs">
               <span className="font-medium text-slate-600">
@@ -2376,9 +2547,19 @@ export function PosBillingClient({
               </div>
               {totals.billDiscount > 0 && (
                 <div className="flex justify-between text-emerald-700">
-                  <span>Bill Discount</span>
+                  <span>
+                    Bill Discount{appliedCoupon ? ` (${appliedCoupon.code})` : ""}
+                  </span>
                   <span className="tabular-nums">
                     -{formatINR(totals.billDiscount)}
+                  </span>
+                </div>
+              )}
+              {totals.serviceCharge + totals.packagingCharge > 0 && (
+                <div className="flex justify-between text-slate-600">
+                  <span>Service / Packaging Charges</span>
+                  <span className="tabular-nums">
+                    +{formatINR(totals.serviceCharge + totals.packagingCharge)}
                   </span>
                 </div>
               )}
@@ -2713,6 +2894,52 @@ export function PosBillingClient({
             )}
 
             <div className="flex gap-2">
+              <button
+                type="button"
+                disabled={cart.length === 0 || firingKot || submitting}
+                onClick={async () => {
+                  setFiringKot(true);
+                  setError(null);
+                  try {
+                    const res = await fetch("/api/pos/kots", {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({
+                        channel: orderType === "COUNTER" ? "DINE_IN" : orderType,
+                        tableName: tableName.trim() || undefined,
+                        customerName: customerName.trim() || "Walk-in",
+                        customerPhone: customerPhone.trim() || undefined,
+                        items: cart.map((l) => ({
+                          productId: l.product.id.startsWith("voice_") ? null : l.product.id,
+                          productName: l.product.name,
+                          unit: l.product.unit,
+                          qty: l.qty,
+                          unitPrice: l.product.sellingPrice,
+                          gstRate: l.gstOverride ?? l.product.gstRate,
+                          station: "MAIN_KITCHEN",
+                        })),
+                      }),
+                    });
+                    const d = await res.json();
+                    if (!res.ok) {
+                      setError(d.error || "Failed to fire KOT.");
+                      return;
+                    }
+                    playScanBeep("success");
+                    const kotObj = d.order ?? d.kot;
+                    showToast(`KOT ${kotObj?.kotNo || ""} fired to Kitchen ✓`);
+                  } catch {
+                    setError("Network error firing KOT.");
+                  } finally {
+                    setFiringKot(false);
+                  }
+                }}
+                title="Send Order Ticket to Kitchen Display (KDS)"
+                className="flex shrink-0 items-center justify-center gap-1 rounded-xl border border-orange-300 bg-orange-50 px-2.5 py-3 text-xs font-bold text-orange-800 hover:bg-orange-100 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
+              >
+                <ChefHat className="h-3.5 w-3.5 text-orange-600" />
+                {firingKot ? "KOT..." : "KOT"}
+              </button>
               <button
                 type="button"
                 disabled={cart.length === 0 || submitting}

@@ -1,16 +1,26 @@
 import type {
+  Coupon,
+  DiningTable,
   Invoice,
   InvoiceItem,
+  KitchenOrder,
   Product,
   ReturnExchange,
+  ShiftRegister,
   Store,
   SubscriptionPlan,
 } from "@prisma/client";
 import type {
+  CouponDTO,
+  DiningTableDTO,
   InvoiceDTO,
+  KitchenOrderDTO,
+  KitchenOrderItemDTO,
   ProductDTO,
+  ProductModifierDTO,
   ReturnExchangeDTO,
   ReturnLineItemDTO,
+  ShiftRegisterDTO,
   StoreDTO,
   SubscriptionPlanDTO,
 } from "@/types/pos";
@@ -96,6 +106,17 @@ export function serializeProduct(p: Product): ProductDTO {
     expiryDate: p.expiryDate ? p.expiryDate.toISOString() : null,
     hsnCode: p.hsnCode,
     imageUrl: p.imageUrl ?? null,
+    shortcode: p.shortcode ?? null,
+    isRawMaterial: Boolean(p.isRawMaterial),
+    modifiers: (() => {
+      try {
+        if (!p.modifiersJson) return [];
+        const arr = JSON.parse(p.modifiersJson);
+        return Array.isArray(arr) ? (arr as ProductModifierDTO[]) : [];
+      } catch {
+        return [];
+      }
+    })(),
     costPrice: Number(p.costPrice),
     mrp: Number(p.mrp),
     sellingPrice: Number(p.sellingPrice),
@@ -121,6 +142,14 @@ export function serializeInvoice(
     customerPhone: inv.customerPhone,
     customerGstin: inv.customerGstin ?? null,
     docType: inv.docType === "ESTIMATE" ? "ESTIMATE" : "TAX_INVOICE",
+    orderType: inv.orderType ?? "COUNTER",
+    tableName: inv.tableName ?? null,
+    kotNo: inv.kotNo ?? null,
+    serviceCharge: Number(inv.serviceCharge ?? 0),
+    packagingCharge: Number(inv.packagingCharge ?? 0),
+    couponCode: inv.couponCode ?? null,
+    loyaltyEarned: Number(inv.loyaltyEarned ?? 0),
+    loyaltyRedeemed: Number(inv.loyaltyRedeemed ?? 0),
     subtotal: Number(inv.subtotal),
     discountType: inv.discountType,
     discountValue: Number(inv.discountValue),
@@ -190,5 +219,95 @@ export function serializeReturnExchange(row: ReturnExchange): ReturnExchangeDTO 
     reason: row.reason,
     cashierName: row.cashierName,
     createdAt: row.createdAt.toISOString(),
+  };
+}
+
+export function serializeKitchenOrder(k: KitchenOrder): KitchenOrderDTO {
+  let items: KitchenOrderItemDTO[] = [];
+  try {
+    const parsed = JSON.parse(k.itemsJson);
+    if (Array.isArray(parsed)) items = parsed as KitchenOrderItemDTO[];
+  } catch {
+    items = [];
+  }
+  return {
+    id: k.id,
+    storeId: k.storeId,
+    kotNo: k.kotNo,
+    tableId: k.tableId,
+    tableName: k.tableName,
+    orderType: (k.orderType as KitchenOrderDTO["orderType"]) || "DINE_IN",
+    channel: (k.channel as KitchenOrderDTO["channel"]) || "COUNTER",
+    station: k.station,
+    status: (k.status as KitchenOrderDTO["status"]) || "PREPARING",
+    customerName: k.customerName,
+    customerPhone: k.customerPhone,
+    deliveryAddress: k.deliveryAddress,
+    items,
+    subtotal: Number(k.subtotal),
+    totalAmount: Number(k.totalAmount),
+    notes: k.notes,
+    invoiceId: k.invoiceId,
+    createdBy: k.createdBy,
+    createdAt: k.createdAt.toISOString(),
+    updatedAt: k.updatedAt.toISOString(),
+  };
+}
+
+export function serializeDiningTable(
+  t: DiningTable,
+  activeKot?: KitchenOrder | null
+): DiningTableDTO {
+  return {
+    id: t.id,
+    storeId: t.storeId,
+    areaName: t.areaName,
+    tableName: t.tableName,
+    capacity: t.capacity,
+    status: (t.status as DiningTableDTO["status"]) || "VACANT",
+    currentKotId: t.currentKotId,
+    guestCount: t.guestCount,
+    notes: t.notes,
+    activeKot: activeKot ? serializeKitchenOrder(activeKot) : null,
+  };
+}
+
+export function serializeCoupon(c: Coupon): CouponDTO {
+  return {
+    id: c.id,
+    storeId: c.storeId,
+    code: c.code,
+    title: c.title,
+    discountType: c.discountType === "FLAT" ? "FLAT" : "PERCENT",
+    discountValue: Number(c.discountValue),
+    minOrderAmount: Number(c.minOrderAmount),
+    maxDiscount: Number(c.maxDiscount),
+    isActive: c.isActive,
+    usedCount: c.usedCount,
+    createdAt: c.createdAt.toISOString(),
+  };
+}
+
+export function serializeShiftRegister(s: ShiftRegister): ShiftRegisterDTO {
+  return {
+    id: s.id,
+    storeId: s.storeId,
+    openedBy: s.openedBy,
+    closedBy: s.closedBy,
+    openingCash: Number(s.openingCash),
+    expectedCash: Number(s.expectedCash),
+    actualCash: s.actualCash === null ? null : Number(s.actualCash),
+    variance: s.variance === null ? null : Number(s.variance),
+    totalSales: Number(s.totalSales),
+    totalCash: Number(s.totalCash),
+    totalUpi: Number(s.totalUpi),
+    totalCard: Number(s.totalCard),
+    totalCredit: Number(s.totalCredit),
+    totalExpenses: Number(s.totalExpenses),
+    invoiceCount: s.invoiceCount,
+    status: s.status === "CLOSED" ? "CLOSED" : "OPEN",
+    notes: s.notes,
+    openedAt: s.openedAt.toISOString(),
+    closedAt: s.closedAt ? s.closedAt.toISOString() : null,
   };
 }

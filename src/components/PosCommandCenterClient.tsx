@@ -8,8 +8,13 @@ import {
   Banknote,
   BookOpen,
   Calculator,
+  ChefHat,
+  Clock,
   CreditCard,
   FileSpreadsheet,
+  FlaskConical,
+  Gift,
+  Globe,
   Mic,
   Package,
   QrCode,
@@ -21,6 +26,7 @@ import {
   TrendingUp,
   UserCircle2,
   Users,
+  UtensilsCrossed,
   Wallet,
 } from "lucide-react";
 import type { InvoiceDTO, ProductDTO, StoreDTO } from "@/types/pos";
@@ -242,6 +248,59 @@ export function PosCommandCenterClient({
               },
             ]
           : []),
+      ],
+    },
+    {
+      stage: "STAGE 4 · PETPOOJA KITCHEN, TABLES, CRM & SHIFT",
+      accent: "border-orange-200 bg-orange-50/40",
+      badge: "bg-orange-600",
+      cards: [
+        {
+          href: "/pos/tables",
+          title: "Tables & Floor Plan",
+          desc: "Dine-in areas, running tables, transfer & settle",
+          icon: UtensilsCrossed,
+          color: "bg-orange-600 text-white",
+        },
+        {
+          href: "/pos/kitchen",
+          title: "Kitchen Display (KDS)",
+          desc: "Station-wise KOT queue: Preparing, Ready & Served",
+          icon: ChefHat,
+          color: "bg-rose-600 text-white",
+        },
+        {
+          href: "/pos/orders",
+          title: "Swiggy / Zomato / Online",
+          desc: "Omnichannel order intake -> 1-click tax bill",
+          icon: Globe,
+          color: "bg-amber-600 text-white",
+        },
+        ...(canManage
+          ? [
+              {
+                href: "/pos/recipes",
+                title: "Recipes & Raw Material",
+                desc: "Food cost %, BOM & auto raw stock deduction",
+                icon: FlaskConical,
+                color: "bg-teal-600 text-white",
+              },
+            ]
+          : []),
+        {
+          href: "/pos/crm",
+          title: "CRM, Loyalty & Coupons",
+          desc: "Customer points, promo codes & WhatsApp campaigns",
+          icon: Gift,
+          color: "bg-fuchsia-600 text-white",
+        },
+        {
+          href: "/pos/shift",
+          title: "Day-End Shift Close",
+          desc: "Opening drawer, cash variance & Z-Report close",
+          icon: Clock,
+          color: "bg-slate-800 text-white",
+        },
       ],
     },
   ];

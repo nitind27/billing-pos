@@ -42,6 +42,7 @@ export async function GET(request: Request) {
             { name: { contains: q } },
             { barcode: { contains: q } },
             { sku: { contains: q } },
+            { shortcode: { contains: q } },
             { brand: { contains: q } },
             { size: { contains: q } },
             { color: { contains: q } },
@@ -161,6 +162,13 @@ export async function POST(request: Request) {
         ? new Date(body.expiryDate)
         : null;
     const hsnCode = String(body?.hsnCode ?? "").trim() || null;
+    const shortcode = String(body?.shortcode ?? "").trim().toUpperCase() || null;
+    const isRawMaterial = Boolean(body?.isRawMaterial);
+    const modifiersJson = Array.isArray(body?.modifiers)
+      ? JSON.stringify(body.modifiers)
+      : typeof body?.modifiersJson === "string"
+      ? body.modifiersJson
+      : null;
     const costPrice = Math.max(0, Number(body?.costPrice ?? 0) || 0);
     const sellingPrice = Math.max(0, Number(body?.sellingPrice ?? 0) || 0);
     const mrp = Math.max(sellingPrice, Number(body?.mrp ?? sellingPrice) || 0);
@@ -226,6 +234,9 @@ export async function POST(request: Request) {
           expiryDate,
           hsnCode,
           imageUrl,
+          shortcode,
+          isRawMaterial,
+          modifiersJson,
           costPrice,
           mrp,
           sellingPrice,
