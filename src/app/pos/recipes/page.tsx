@@ -1,10 +1,21 @@
+import { ModuleDisabledCard } from "@/components/ModuleDisabledCard";
 import { RecipesClient } from "@/components/RecipesClient";
+import { resolveStoreCategoryMeta } from "@/lib/categories";
 import { ensureOfflineSyncTable } from "@/lib/offline-sync-server";
 import { requirePosContext } from "@/lib/pos-context";
 import { prisma } from "@/lib/prisma";
 
 export default async function PosRecipesPage() {
-  const { store } = await requirePosContext();
+  const { store, businessCategories } = await requirePosContext();
+  const catMeta = resolveStoreCategoryMeta(store, businessCategories);
+  if (!catMeta.features.enableRecipes) {
+    return (
+      <ModuleDisabledCard
+        moduleName="Recipes & Raw Material BOM"
+        categoryName={catMeta.label}
+      />
+    );
+  }
   await ensureOfflineSyncTable();
 
   const [recipes, products] = await Promise.all([

@@ -57,6 +57,7 @@ export interface StoreDTO {
   tagline: string | null;
   signatureText: string | null;
   businessCategoryCode: string | null;
+  categoryFeatures?: BusinessCategoryFeatures;
   isActive: boolean;
   planId: string | null;
   subscriptionStatus: SubscriptionStatus;
@@ -218,6 +219,20 @@ export interface BusinessCategoryFeatures {
   hasLooseWeight: boolean;
   hasSerialImei: boolean;
   hasKotTable: boolean;
+  hasShortcodes?: boolean;
+  isServiceIndustry?: boolean;
+  enableTablesKot?: boolean;
+  enableKdsKitchen?: boolean;
+  enableOnlineOrders?: boolean;
+  enableRecipes?: boolean;
+  enableCrmLoyalty?: boolean;
+  enableShiftClose?: boolean;
+  enablePurchases?: boolean;
+  enableReturnExchange?: boolean;
+  enableCreditLedger?: boolean;
+  enableExpenses?: boolean;
+  enableVoiceBilling?: boolean;
+  enableBarcodeTags?: boolean;
   barcodePrefix: string;
 }
 

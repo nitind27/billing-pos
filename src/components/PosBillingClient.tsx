@@ -36,9 +36,18 @@ import {
   Zap,
 } from "lucide-react";
 import type { DiscountType, PaymentMode } from "@prisma/client";
-import type { InvoiceDTO, ProductDTO, StoreDTO } from "@/types/pos";
+import type {
+  BusinessCategoryDTO,
+  InvoiceDTO,
+  ProductDTO,
+  StoreDTO,
+} from "@/types/pos";
 import type { PaymentQrDTO } from "@/lib/scanner-bus";
-import { resolveStoreCategoryMeta } from "@/lib/categories";
+import {
+  getVerticalTerminology,
+  isServiceUnit,
+  resolveStoreCategoryMeta,
+} from "@/lib/categories";
 import {
   parseVoiceBillingTranscript,
   phoneticMatchText,
@@ -98,6 +107,7 @@ interface CategoryCount {
 
 interface PosBillingClientProps {
   store: StoreDTO;
+  businessCategories?: BusinessCategoryDTO[];
   initialProducts: ProductDTO[];
   initialTotalCount: number;
   initialHasMore: boolean;
@@ -109,17 +119,19 @@ const PAYMENT_MODES: PaymentMode[] = ["CASH", "UPI", "CARD", "SPLIT", "CREDIT"];
 
 export function PosBillingClient({
   store,
+  businessCategories,
   initialProducts,
   initialTotalCount,
   initialHasMore,
   initialCategoryCounts,
 }: PosBillingClientProps) {
   const router = useRouter();
-  const catMeta = resolveStoreCategoryMeta(store);
+  const catMeta = resolveStoreCategoryMeta(store, businessCategories);
+  const feat = catMeta.features;
+  const term = getVerticalTerminology(catMeta);
   const isGrocery =
-    store.category === "GROCERY" || catMeta.features.hasLooseWeight;
-  const isCloth =
-    store.category === "CLOTH_RETAIL" || catMeta.features.hasSizeColor;
+    store.category === "GROCERY" || feat.hasLooseWeight;
+  const isCloth = feat.hasSizeColor;
 
   const [products, setProducts] = useState<ProductDTO[]>(initialProducts);
   const [totalCount, setTotalCount] = useState(initialTotalCount);
@@ -357,8 +369,9 @@ export function PosBillingClient({
 
   const addToCart = useCallback(
     (product: ProductDTO, quantityToAdd?: number): boolean => {
-      const available = Number(product.stockQty) || 0;
-      if (available <= 0) {
+      const isSvc = isServiceUnit(product.unit);
+      const available = isSvc ? 999999 : Number(product.stockQty) || 0;
+      if (!isSvc && available <= 0) {
         playScanBeep("warn");
         const msg = `${product.name} is out of stock (0 ${product.unit} available).`;
         setError(msg);
@@ -1010,6 +1023,7 @@ export function PosBillingClient({
         const overStockLine = cart.find(
           (l) =>
             !l.product.id.startsWith("voice_") &&
+            !isServiceUnit(l.product.unit) &&
             (l.qty > (Number(l.product.stockQty) || 0) || l.product.stockQty <= 0)
         );
         if (overStockLine) {
@@ -1522,38 +1536,46 @@ export function PosBillingClient({
                   </span>
                 </button>
               )}
-              <button
-                type="button"
-                onClick={() => setReturnModalOpen(true)}
-                className="flex shrink-0 items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2.5 text-xs font-semibold text-indigo-800 transition hover:bg-indigo-100 cursor-pointer"
-                title="Product Return & Exchange (With Bill QR / Barcode Scan)"
-              >
-                <ArrowLeftRight className="h-4 w-4 text-indigo-600" />
-                <span className="hidden sm:inline">Return / Exch</span>
-              </button>
+              {feat.enableReturnExchange && (
+                <button
+                  type="button"
+                  onClick={() => setReturnModalOpen(true)}
+                  className="flex shrink-0 items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2.5 text-xs font-semibold text-indigo-800 transition hover:bg-indigo-100 cursor-pointer"
+                  title="Product Return & Exchange (With Bill QR / Barcode Scan)"
+                >
+                  <ArrowLeftRight className="h-4 w-4 text-indigo-600" />
+                  <span className="hidden sm:inline">Return / Exch</span>
+                </button>
+              )}
 
-              <button
-                type="button"
-                onClick={() => setVoiceOpen((v) => !v)}
-                className={`flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-2.5 text-xs font-bold transition cursor-pointer ${
-                  voiceOpen || voiceListening
-                    ? "bg-rose-600 text-white"
-                    : "border border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
-                }`}
-                title="Voice Billing (Mic — Bol kar bill banayein)"
-              >
-                <Mic className="h-4 w-4" />
-                <span className="hidden md:inline">Voice Bill</span>
-              </button>
+              {feat.enableVoiceBilling && (
+                <button
+                  type="button"
+                  onClick={() => setVoiceOpen((v) => !v)}
+                  className={`flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-2.5 text-xs font-bold transition cursor-pointer ${
+                    voiceOpen || voiceListening
+                      ? "bg-rose-600 text-white"
+                      : "border border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
+                  }`}
+                  title="Voice Billing (Mic — Bol kar bill banayein)"
+                >
+                  <Mic className="h-4 w-4" />
+                  <span className="hidden md:inline">Voice Bill</span>
+                </button>
+              )}
 
               <button
                 type="button"
                 onClick={() => setLooseModalOpen(true)}
                 className="hidden shrink-0 items-center gap-1 rounded-xl border border-amber-300 bg-amber-50 px-2.5 py-2.5 text-xs font-bold text-amber-900 hover:bg-amber-100 sm:flex cursor-pointer"
-                title="Add Custom / Loose Item directly to bill"
+                title={
+                  feat.isServiceIndustry
+                    ? "Add Custom Service / Charge directly to bill"
+                    : "Add Custom / Loose Item directly to bill"
+                }
               >
                 <Plus className="h-3.5 w-3.5" />
-                Loose
+                {feat.isServiceIndustry ? "Custom" : "Loose"}
               </button>
 
               <div className="hidden rounded-xl border border-slate-200 bg-slate-100 p-0.5 sm:flex">
@@ -1744,10 +1766,11 @@ export function PosBillingClient({
             >
               {displayedProducts.map((p) => {
                 const inCart = cart.find((c) => c.product.id === p.id);
-                const lowStock = p.stockQty <= p.lowStockAt;
-                const outOfStock = p.stockQty <= 0;
+                const isSvc = isServiceUnit(p.unit);
+                const lowStock = !isSvc && p.stockQty <= p.lowStockAt;
+                const outOfStock = !isSvc && p.stockQty <= 0;
                 const atMaxStock =
-                  !outOfStock && Boolean(inCart && inCart.qty >= p.stockQty);
+                  !isSvc && !outOfStock && Boolean(inCart && inCart.qty >= p.stockQty);
                 const isCardDisabled = outOfStock || atMaxStock;
                 const offPct =
                   p.mrp > p.sellingPrice
@@ -1776,7 +1799,7 @@ export function PosBillingClient({
                             {p.name}
                           </div>
                           <div className="text-[10px] text-slate-500">
-                            {p.category} · {outOfStock ? "Out" : `${p.stockQty} ${p.unit}`} · GST {p.gstRate}%
+                            {p.category} · {isSvc ? `Service (${p.unit})` : outOfStock ? "Out" : `${p.stockQty} ${p.unit}`} · GST {p.gstRate}%
                           </div>
                         </div>
                       </div>
@@ -1826,14 +1849,18 @@ export function PosBillingClient({
                         </span>
                         <span
                           className={`rounded px-1.5 py-0.5 text-[10px] font-bold tabular-nums ${
-                            outOfStock
+                            isSvc
+                              ? "bg-indigo-50 text-indigo-700"
+                              : outOfStock
                               ? "bg-rose-100 text-rose-700"
                               : lowStock
                               ? "bg-amber-100 text-amber-800"
                               : "bg-emerald-50 text-emerald-700"
                           }`}
                         >
-                          {outOfStock
+                          {isSvc
+                            ? "Service"
+                            : outOfStock
                             ? "Out"
                             : `${p.stockQty} ${p.unit}`}
                         </span>
@@ -2033,42 +2060,66 @@ export function PosBillingClient({
               </div>
             </div>
 
-            {/* Petpooja Channel / Order Mode Selector */}
-            <div className="mt-2 space-y-1.5">
-              <div className="flex flex-wrap gap-1">
-                {(
-                  [
-                    { id: "COUNTER", label: "Counter" },
-                    { id: "DINE_IN", label: "Dine-In" },
-                    { id: "TAKEAWAY", label: "Takeaway" },
-                    { id: "DELIVERY", label: "Delivery" },
-                    { id: "SWIGGY", label: "Swiggy" },
-                    { id: "ZOMATO", label: "Zomato" },
-                  ] as const
-                ).map((mode) => (
-                  <button
-                    key={mode.id}
-                    type="button"
-                    onClick={() => setOrderType(mode.id)}
-                    className={`rounded-md px-2 py-0.5 text-[10px] font-bold transition cursor-pointer ${
-                      orderType === mode.id
-                        ? "bg-slate-900 text-white"
-                        : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-100"
-                    }`}
-                  >
-                    {mode.label}
-                  </button>
-                ))}
+            {/* Channel / Order Mode Selector (Controlled by Super Admin Category) */}
+            {(feat.enableTablesKot || feat.enableOnlineOrders) && (
+              <div className="mt-2 space-y-1.5">
+                <div className="flex flex-wrap gap-1">
+                  {(
+                    [
+                      { id: "COUNTER" as const, label: "Counter", show: true },
+                      {
+                        id: "DINE_IN" as const,
+                        label: term.dineInModeLabel,
+                        show: feat.enableTablesKot,
+                      },
+                      {
+                        id: "TAKEAWAY" as const,
+                        label: "Takeaway",
+                        show: feat.enableOnlineOrders || feat.enableTablesKot,
+                      },
+                      {
+                        id: "DELIVERY" as const,
+                        label: "Delivery",
+                        show: feat.enableOnlineOrders,
+                      },
+                      {
+                        id: "SWIGGY" as const,
+                        label: "Swiggy",
+                        show: feat.enableOnlineOrders,
+                      },
+                      {
+                        id: "ZOMATO" as const,
+                        label: "Zomato",
+                        show: feat.enableOnlineOrders,
+                      },
+                    ] as const
+                  )
+                    .filter((m) => m.show)
+                    .map((mode) => (
+                      <button
+                        key={mode.id}
+                        type="button"
+                        onClick={() => setOrderType(mode.id)}
+                        className={`rounded-md px-2 py-0.5 text-[10px] font-bold transition cursor-pointer ${
+                          orderType === mode.id
+                            ? "bg-slate-900 text-white"
+                            : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-100"
+                        }`}
+                      >
+                        {mode.label}
+                      </button>
+                    ))}
+                </div>
+                {orderType === "DINE_IN" && feat.enableTablesKot && (
+                  <input
+                    value={tableName}
+                    onChange={(e) => setTableName(e.target.value)}
+                    placeholder={`${term.tablesNavLabel} Name / No (e.g. T1, R-101)`}
+                    className="w-full rounded-lg border border-orange-300 bg-orange-50/40 px-2.5 py-1 text-xs font-semibold text-slate-800 outline-none focus:border-orange-500"
+                  />
+                )}
               </div>
-              {orderType === "DINE_IN" && (
-                <input
-                  value={tableName}
-                  onChange={(e) => setTableName(e.target.value)}
-                  placeholder="Table Name / No (e.g. T1, A2)"
-                  className="w-full rounded-lg border border-orange-300 bg-orange-50/40 px-2.5 py-1 text-xs font-semibold text-slate-800 outline-none focus:border-orange-500"
-                />
-              )}
-            </div>
+            )}
 
             <div className="relative mt-2 grid grid-cols-2 gap-2">
               <div className="relative">
@@ -2212,9 +2263,12 @@ export function PosBillingClient({
                   line.qty *
                   (1 - line.discountPct / 100);
                 const step = line.product.allowDecimalQty ? 0.25 : 1;
-                const availableStock = Math.max(0, Number(line.product.stockQty) || 0);
-                const exceedsStock = line.qty > availableStock;
-                const atMaxStock = line.qty >= availableStock;
+                const isSvcLine = isServiceUnit(line.product.unit);
+                const availableStock = isSvcLine
+                  ? 999999
+                  : Math.max(0, Number(line.product.stockQty) || 0);
+                const exceedsStock = !isSvcLine && line.qty > availableStock;
+                const atMaxStock = !isSvcLine && line.qty >= availableStock;
 
                 return (
                   <div key={line.product.id} className="py-2.5 space-y-1.5">
@@ -2445,66 +2499,74 @@ export function PosBillingClient({
               </div>
             )}
 
-            {/* Coupon Code, Service/Packaging & Loyalty Strip */}
-            <div className="grid grid-cols-3 gap-1.5 text-[11px]">
-              <div className="col-span-2 flex gap-1">
-                <input
-                  value={couponCodeInput}
-                  onChange={(e) => setCouponCodeInput(e.target.value.toUpperCase())}
-                  placeholder="Promo Coupon"
-                  className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1 text-[11px] font-bold uppercase outline-none focus:border-emerald-600"
-                />
-                <button
-                  type="button"
-                  disabled={!couponCodeInput.trim() || validatingCoupon || cart.length === 0}
-                  onClick={async () => {
-                    setValidatingCoupon(true);
-                    setError(null);
-                    try {
-                      const res = await fetch("/api/pos/crm", {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({
-                          action: "VALIDATE_COUPON",
-                          code: couponCodeInput.trim(),
-                          subtotal: totals.rawSubtotal,
-                        }),
-                      });
-                      const d = await res.json();
-                      if (!res.ok) {
-                        setAppliedCoupon(null);
-                        setError(d.error || "Invalid coupon code.");
-                        return;
-                      }
-                      setAppliedCoupon({
-                        code: d.coupon.code,
-                        discountAmount: Number(d.discountAmount) || 0,
-                      });
-                      showToast(`Coupon ${d.coupon.code} applied (-${formatINR(d.discountAmount)})`);
-                    } catch {
-                      setError("Coupon validation requires internet.");
-                    } finally {
-                      setValidatingCoupon(false);
+            {/* Coupon Code & Service/Packaging Strip (Adapted to Super Admin Category) */}
+            {(feat.enableCrmLoyalty || feat.enableTablesKot || feat.enableOnlineOrders) && (
+              <div className="grid grid-cols-3 gap-1.5 text-[11px]">
+                {feat.enableCrmLoyalty && (
+                  <div className="col-span-2 flex gap-1">
+                    <input
+                      value={couponCodeInput}
+                      onChange={(e) => setCouponCodeInput(e.target.value.toUpperCase())}
+                      placeholder="Promo Coupon"
+                      className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1 text-[11px] font-bold uppercase outline-none focus:border-emerald-600"
+                    />
+                    <button
+                      type="button"
+                      disabled={!couponCodeInput.trim() || validatingCoupon || cart.length === 0}
+                      onClick={async () => {
+                        setValidatingCoupon(true);
+                        setError(null);
+                        try {
+                          const res = await fetch("/api/pos/crm", {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({
+                              action: "VALIDATE_COUPON",
+                              code: couponCodeInput.trim(),
+                              subtotal: totals.rawSubtotal,
+                            }),
+                          });
+                          const d = await res.json();
+                          if (!res.ok) {
+                            setAppliedCoupon(null);
+                            setError(d.error || "Invalid coupon code.");
+                            return;
+                          }
+                          setAppliedCoupon({
+                            code: d.coupon.code,
+                            discountAmount: Number(d.discountAmount) || 0,
+                          });
+                          showToast(`Coupon ${d.coupon.code} applied (-${formatINR(d.discountAmount)})`);
+                        } catch {
+                          setError("Coupon validation requires internet.");
+                        } finally {
+                          setValidatingCoupon(false);
+                        }
+                      }}
+                      className="shrink-0 rounded-lg bg-slate-800 px-2.5 py-1 text-[10px] font-bold text-white hover:bg-slate-900 disabled:opacity-50 cursor-pointer"
+                    >
+                      {appliedCoupon ? "✓" : validatingCoupon ? "..." : "Apply"}
+                    </button>
+                  </div>
+                )}
+                {(feat.enableTablesKot || feat.enableOnlineOrders) && (
+                  <input
+                    type="number"
+                    min={0}
+                    value={orderType === "DINE_IN" ? serviceChargeInput : packagingChargeInput}
+                    onChange={(e) =>
+                      orderType === "DINE_IN"
+                        ? setServiceChargeInput(e.target.value)
+                        : setPackagingChargeInput(e.target.value)
                     }
-                  }}
-                  className="shrink-0 rounded-lg bg-slate-800 px-2.5 py-1 text-[10px] font-bold text-white hover:bg-slate-900 disabled:opacity-50 cursor-pointer"
-                >
-                  {appliedCoupon ? "✓" : validatingCoupon ? "..." : "Apply"}
-                </button>
+                    placeholder={orderType === "DINE_IN" ? "Svc Chg ₹" : "Pack ₹"}
+                    className={`rounded-lg border border-slate-300 bg-white px-2 py-1 text-right text-[11px] font-semibold outline-none focus:border-emerald-600 ${
+                      feat.enableCrmLoyalty ? "" : "col-span-3"
+                    }`}
+                  />
+                )}
               </div>
-              <input
-                type="number"
-                min={0}
-                value={orderType === "DINE_IN" ? serviceChargeInput : packagingChargeInput}
-                onChange={(e) =>
-                  orderType === "DINE_IN"
-                    ? setServiceChargeInput(e.target.value)
-                    : setPackagingChargeInput(e.target.value)
-                }
-                placeholder={orderType === "DINE_IN" ? "Svc Chg ₹" : "Pack ₹"}
-                className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-right text-[11px] font-semibold outline-none focus:border-emerald-600"
-              />
-            </div>
+            )}
 
             {/* Discount Row */}
             <div className="flex items-center justify-between gap-2 text-xs">
@@ -2586,17 +2648,19 @@ export function PosBillingClient({
               )}
             </div>
 
-            {/* Payment Mode Selector (Includes Credit / Half Payment) */}
-            <div className="grid grid-cols-5 gap-1">
+            {/* Payment Mode Selector (Respects Credit Ledger permission) */}
+            <div className={`grid gap-1 ${feat.enableCreditLedger ? "grid-cols-5" : "grid-cols-4"}`}>
               {(
                 [
-                  { key: "CASH", label: "Cash", icon: Banknote },
-                  { key: "UPI", label: "UPI QR", icon: QrCode },
-                  { key: "CARD", label: "Card", icon: CreditCard },
-                  { key: "SPLIT", label: "Split", icon: Split },
-                  { key: "CREDIT", label: "Credit", icon: BookOpen },
+                  { key: "CASH", label: "Cash", icon: Banknote, show: true },
+                  { key: "UPI", label: "UPI QR", icon: QrCode, show: true },
+                  { key: "CARD", label: "Card", icon: CreditCard, show: true },
+                  { key: "SPLIT", label: "Split", icon: Split, show: true },
+                  { key: "CREDIT", label: "Credit", icon: BookOpen, show: feat.enableCreditLedger },
                 ] as const
-              ).map((m) => {
+              )
+                .filter((m) => m.show)
+                .map((m) => {
                 const Icon = m.icon;
                 return (
                   <button
@@ -2894,52 +2958,54 @@ export function PosBillingClient({
             )}
 
             <div className="flex gap-2">
-              <button
-                type="button"
-                disabled={cart.length === 0 || firingKot || submitting}
-                onClick={async () => {
-                  setFiringKot(true);
-                  setError(null);
-                  try {
-                    const res = await fetch("/api/pos/kots", {
-                      method: "POST",
-                      headers: { "Content-Type": "application/json" },
-                      body: JSON.stringify({
-                        channel: orderType === "COUNTER" ? "DINE_IN" : orderType,
-                        tableName: tableName.trim() || undefined,
-                        customerName: customerName.trim() || "Walk-in",
-                        customerPhone: customerPhone.trim() || undefined,
-                        items: cart.map((l) => ({
-                          productId: l.product.id.startsWith("voice_") ? null : l.product.id,
-                          productName: l.product.name,
-                          unit: l.product.unit,
-                          qty: l.qty,
-                          unitPrice: l.product.sellingPrice,
-                          gstRate: l.gstOverride ?? l.product.gstRate,
-                          station: "MAIN_KITCHEN",
-                        })),
-                      }),
-                    });
-                    const d = await res.json();
-                    if (!res.ok) {
-                      setError(d.error || "Failed to fire KOT.");
-                      return;
+              {(feat.enableTablesKot || feat.enableKdsKitchen) && (
+                <button
+                  type="button"
+                  disabled={cart.length === 0 || firingKot || submitting}
+                  onClick={async () => {
+                    setFiringKot(true);
+                    setError(null);
+                    try {
+                      const res = await fetch("/api/pos/kots", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({
+                          channel: orderType === "COUNTER" ? "DINE_IN" : orderType,
+                          tableName: tableName.trim() || undefined,
+                          customerName: customerName.trim() || "Walk-in",
+                          customerPhone: customerPhone.trim() || undefined,
+                          items: cart.map((l) => ({
+                            productId: l.product.id.startsWith("voice_") ? null : l.product.id,
+                            productName: l.product.name,
+                            unit: l.product.unit,
+                            qty: l.qty,
+                            unitPrice: l.product.sellingPrice,
+                            gstRate: l.gstOverride ?? l.product.gstRate,
+                            station: "MAIN_KITCHEN",
+                          })),
+                        }),
+                      });
+                      const d = await res.json();
+                      if (!res.ok) {
+                        setError(d.error || "Failed to fire KOT.");
+                        return;
+                      }
+                      playScanBeep("success");
+                      const kotObj = d.order ?? d.kot;
+                      showToast(`${term.kotActionLabel} ${kotObj?.kotNo || ""} sent ✓`);
+                    } catch {
+                      setError(`Network error sending ${term.kotActionLabel}.`);
+                    } finally {
+                      setFiringKot(false);
                     }
-                    playScanBeep("success");
-                    const kotObj = d.order ?? d.kot;
-                    showToast(`KOT ${kotObj?.kotNo || ""} fired to Kitchen ✓`);
-                  } catch {
-                    setError("Network error firing KOT.");
-                  } finally {
-                    setFiringKot(false);
-                  }
-                }}
-                title="Send Order Ticket to Kitchen Display (KDS)"
-                className="flex shrink-0 items-center justify-center gap-1 rounded-xl border border-orange-300 bg-orange-50 px-2.5 py-3 text-xs font-bold text-orange-800 hover:bg-orange-100 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
-              >
-                <ChefHat className="h-3.5 w-3.5 text-orange-600" />
-                {firingKot ? "KOT..." : "KOT"}
-              </button>
+                  }}
+                  title={`Send ${term.kotActionLabel} to ${term.kdsNavLabel}`}
+                  className="flex shrink-0 items-center justify-center gap-1 rounded-xl border border-orange-300 bg-orange-50 px-2.5 py-3 text-xs font-bold text-orange-800 hover:bg-orange-100 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
+                >
+                  <ChefHat className="h-3.5 w-3.5 text-orange-600" />
+                  {firingKot ? "..." : term.kotActionLabel}
+                </button>
+              )}
               <button
                 type="button"
                 disabled={cart.length === 0 || submitting}

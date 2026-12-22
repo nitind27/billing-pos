@@ -1,11 +1,22 @@
 import { KitchenOrdersClient } from "@/components/KitchenOrdersClient";
+import { ModuleDisabledCard } from "@/components/ModuleDisabledCard";
+import { resolveStoreCategoryMeta } from "@/lib/categories";
 import { ensureOfflineSyncTable } from "@/lib/offline-sync-server";
 import { requirePosContext } from "@/lib/pos-context";
 import { prisma } from "@/lib/prisma";
 import { serializeKitchenOrder, serializeProduct } from "@/lib/serializers";
 
 export default async function PosKitchenPage() {
-  const { store } = await requirePosContext();
+  const { store, businessCategories } = await requirePosContext();
+  const catMeta = resolveStoreCategoryMeta(store, businessCategories);
+  if (!catMeta.features.enableKdsKitchen) {
+    return (
+      <ModuleDisabledCard
+        moduleName="Kitchen Display / Service Job Queue"
+        categoryName={catMeta.label}
+      />
+    );
+  }
   await ensureOfflineSyncTable();
 
   const [orders, products] = await Promise.all([

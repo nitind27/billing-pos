@@ -1,5 +1,8 @@
 import type { BusinessCategory } from "@prisma/client";
-import { DEFAULT_BUSINESS_CATEGORIES } from "@/lib/categories";
+import {
+  DEFAULT_BUSINESS_CATEGORIES,
+  normalizeCategoryFeatures,
+} from "@/lib/categories";
 import { ensureOfflineSyncTable } from "@/lib/offline-sync-server";
 import { prisma } from "@/lib/prisma";
 import type { BusinessCategoryDTO, BusinessCategoryFeatures } from "@/types/pos";
@@ -17,30 +20,24 @@ function parseJsonArray(raw: string, fallback: string[]): string[] {
   }
 }
 
-function parseFeatures(raw: string): BusinessCategoryFeatures {
+function parseFeatures(
+  raw: string,
+  categoryCode?: string
+): BusinessCategoryFeatures {
+  const preset = DEFAULT_BUSINESS_CATEGORIES.find(
+    (c) => c.code === categoryCode
+  );
   try {
     const parsed = JSON.parse(raw) as Partial<BusinessCategoryFeatures>;
-    return {
-      hasSizeColor: Boolean(parsed.hasSizeColor),
-      hasExpiryBatch: Boolean(parsed.hasExpiryBatch),
-      hasLooseWeight: Boolean(parsed.hasLooseWeight),
-      hasSerialImei: Boolean(parsed.hasSerialImei),
-      hasKotTable: Boolean(parsed.hasKotTable),
-      barcodePrefix: String(parsed.barcodePrefix || "890").slice(0, 6),
-    };
+    return normalizeCategoryFeatures(parsed, preset?.features);
   } catch {
-    return {
-      hasSizeColor: false,
-      hasExpiryBatch: false,
-      hasLooseWeight: true,
-      hasSerialImei: false,
-      hasKotTable: false,
-      barcodePrefix: "890",
-    };
+    return normalizeCategoryFeatures(undefined, preset?.features);
   }
 }
 
-export function serializeBusinessCategory(row: BusinessCategory): BusinessCategoryDTO {
+export function serializeBusinessCategory(
+  row: BusinessCategory
+): BusinessCategoryDTO {
   return {
     id: row.id,
     code: row.code,
@@ -53,40 +50,39 @@ export function serializeBusinessCategory(row: BusinessCategory): BusinessCatego
     unitPresets: parseJsonArray(row.unitPresetsJson, ["pcs"]),
     defaultHsn: row.defaultHsn,
     defaultGstRate: Number(row.defaultGstRate),
-    features: parseFeatures(row.featuresJson),
+    features: parseFeatures(row.featuresJson, row.code),
     isActive: row.isActive,
   };
 }
 
-export async function ensureAndListBusinessCategories(): Promise<BusinessCategoryDTO[]> {
+export async function ensureAndListBusinessCategories(
+  forceSyncPresets = false
+): Promise<BusinessCategoryDTO[]> {
   await ensureOfflineSyncTable();
 
-  if (!seededOnce) {
+  if (!seededOnce || forceSyncPresets) {
     try {
-      const existingCount = await prisma.businessCategory.count();
-      if (existingCount === 0) {
-        for (const cat of DEFAULT_BUSINESS_CATEGORIES) {
-          await prisma.businessCategory
-            .upsert({
-              where: { code: cat.code },
-              update: {},
-              create: {
-                code: cat.code,
-                name: cat.label,
-                shortLabel: cat.shortLabel,
-                description: cat.description,
-                badgeColor: cat.badgeColor,
-                productCategoriesJson: JSON.stringify(cat.productCategories),
-                sizePresetsJson: JSON.stringify(cat.sizePresets),
-                unitPresetsJson: JSON.stringify(cat.unitPresets),
-                defaultHsn: cat.defaultHsn,
-                defaultGstRate: cat.defaultGstRate,
-                featuresJson: JSON.stringify(cat.features),
-                isActive: true,
-              },
-            })
-            .catch(() => {});
-        }
+      for (const cat of DEFAULT_BUSINESS_CATEGORIES) {
+        await prisma.businessCategory
+          .upsert({
+            where: { code: cat.code },
+            update: {},
+            create: {
+              code: cat.code,
+              name: cat.label,
+              shortLabel: cat.shortLabel,
+              description: cat.description,
+              badgeColor: cat.badgeColor,
+              productCategoriesJson: JSON.stringify(cat.productCategories),
+              sizePresetsJson: JSON.stringify(cat.sizePresets),
+              unitPresetsJson: JSON.stringify(cat.unitPresets),
+              defaultHsn: cat.defaultHsn,
+              defaultGstRate: cat.defaultGstRate,
+              featuresJson: JSON.stringify(cat.features),
+              isActive: true,
+            },
+          })
+          .catch(() => {});
       }
       seededOnce = true;
     } catch {
@@ -120,4 +116,16 @@ export async function ensureAndListBusinessCategories(): Promise<BusinessCategor
     features: c.features,
     isActive: true,
   }));
+}
+
+export async function hydrateStoreCategoryFeatures(
+  store: { category: "CLOTH_RETAIL" | "GROCERY" | "GENERAL"; businessCategoryCode: string | null }
+): Promise<BusinessCategoryFeatures> {
+  const categories = await ensureAndListBusinessCategories();
+  const code = store.businessCategoryCode?.trim() || store.category;
+  const matched =
+    categories.find((c) => c.code === code) ??
+    categories.find((c) => c.code === store.category);
+  const preset = DEFAULT_BUSINESS_CATEGORIES.find((c) => c.code === code);
+  return normalizeCategoryFeatures(matched?.features, preset?.features);
 }

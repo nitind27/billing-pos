@@ -25,8 +25,13 @@ import {
   Upload,
   X,
 } from "lucide-react";
-import type { ProductDTO, StockMovementDTO, StoreDTO } from "@/types/pos";
-import { STORE_CATEGORIES } from "@/lib/categories";
+import type {
+  BusinessCategoryDTO,
+  ProductDTO,
+  StockMovementDTO,
+  StoreDTO,
+} from "@/types/pos";
+import { resolveStoreCategoryMeta } from "@/lib/categories";
 import { formatDateTime, formatINR, generateBarcodeValue } from "@/lib/format";
 import { downloadStockCsv } from "@/lib/stock-export";
 import { playScanBeep } from "@/lib/sound";
@@ -57,6 +62,7 @@ interface StockSummary {
 
 interface ProductsManagerClientProps {
   store: StoreDTO;
+  businessCategories?: BusinessCategoryDTO[];
   initialProducts: ProductDTO[];
   initialTotalCount: number;
   initialHasMore: boolean;
@@ -68,14 +74,16 @@ const PAGE_SIZE = 25;
 
 export function ProductsManagerClient({
   store,
+  businessCategories,
   initialProducts,
   initialTotalCount,
   initialHasMore,
   initialCategoryCounts,
   initialStockSummary,
 }: ProductsManagerClientProps) {
-  const isGrocery = store.category === "GROCERY";
-  const catMeta = STORE_CATEGORIES[store.category];
+  const catMeta = resolveStoreCategoryMeta(store, businessCategories);
+  const feat = catMeta.features;
+  const isGrocery = store.category === "GROCERY" || feat.hasLooseWeight;
 
   const [products, setProducts] = useState<ProductDTO[]>(initialProducts);
   const [totalCount, setTotalCount] = useState(initialTotalCount);
@@ -152,8 +160,9 @@ export function ProductsManagerClient({
     color: "",
     fabric: "",
     packSize: isGrocery ? "200g" : "",
-    unit: isGrocery ? "pack" : "pcs",
+    unit: catMeta.unitPresets[0] || (isGrocery ? "pack" : "pcs"),
     allowDecimalQty: false,
+    batchNo: "",
     expiryDate: "",
     hsnCode: catMeta.defaultHsn,
     imageUrl: "",
@@ -335,8 +344,9 @@ export function ProductsManagerClient({
         color: "",
         fabric: "",
         packSize: sug?.packSize || (isGrocery ? "100g" : ""),
-        unit: sug?.unit || (isGrocery ? "pack" : "pcs"),
+        unit: sug?.unit || catMeta.unitPresets[0] || (isGrocery ? "pack" : "pcs"),
         allowDecimalQty: false,
+        batchNo: "",
         expiryDate: "",
         hsnCode: sug?.hsnCode || catMeta.defaultHsn,
         imageUrl: sug?.imageUrl || "",
@@ -385,8 +395,9 @@ export function ProductsManagerClient({
       color: "",
       fabric: "",
       packSize: isGrocery ? "100g" : "",
-      unit: isGrocery ? "pack" : "pcs",
+      unit: catMeta.unitPresets[0] || (isGrocery ? "pack" : "pcs"),
       allowDecimalQty: false,
+      batchNo: "",
       expiryDate: "",
       hsnCode: catMeta.defaultHsn,
       imageUrl: "",
@@ -420,6 +431,7 @@ export function ProductsManagerClient({
       packSize: p.packSize || "",
       unit: p.unit || "pcs",
       allowDecimalQty: p.allowDecimalQty,
+      batchNo: p.batchNo || "",
       expiryDate: p.expiryDate ? p.expiryDate.slice(0, 10) : "",
       hsnCode: p.hsnCode || "",
       imageUrl: p.imageUrl || "",
@@ -456,6 +468,7 @@ export function ProductsManagerClient({
       packSize: p.packSize || "",
       unit: p.unit || "pcs",
       allowDecimalQty: p.allowDecimalQty,
+      batchNo: p.batchNo || "",
       expiryDate: p.expiryDate ? p.expiryDate.slice(0, 10) : "",
       hsnCode: p.hsnCode || "",
       imageUrl: p.imageUrl || "",
@@ -955,46 +968,50 @@ export function ProductsManagerClient({
                   : "Pair Phone Scanner"}
               </button>
             )}
-            <button
-              type="button"
-              onClick={() => {
-                const fullList =
-                  offlineSync?.snapshot?.products &&
-                  offlineSync.snapshot.products.length > products.length &&
-                  !search.trim() &&
-                  categoryFilter === "ALL" &&
-                  stockStatus === "ALL"
-                    ? offlineSync.snapshot.products
-                    : products;
-                downloadStockCsv({ store, products: fullList });
-                setScanToast(
-                  `Downloaded Stock Sheet (${fullList.length} items) ✓`
-                );
-                setTimeout(() => setScanToast(null), 3000);
-              }}
-              className="flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 cursor-pointer"
-              title="Download full Excel/CSV Stock Sheet (Works Offline)"
-            >
-              <Download className="h-4 w-4" />
-              Export Sheet
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                const picked =
-                  selectedIds.length > 0
-                    ? products.filter((p) => selectedIds.includes(p.id))
-                    : products;
-                if (picked.length > 0) setBulkTagProducts(picked);
-              }}
-              className="flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-xs font-semibold text-indigo-800 hover:bg-indigo-100 cursor-pointer"
-              title="Open Barcode Label Studio for selected or visible products"
-            >
-              <Tag className="h-4 w-4" />
-              {selectedIds.length > 0
-                ? `Barcode Sheet (${selectedIds.length})`
-                : "Barcode Sheet"}
-            </button>
+            {feat.enableBarcodeTags && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const fullList =
+                      offlineSync?.snapshot?.products &&
+                      offlineSync.snapshot.products.length > products.length &&
+                      !search.trim() &&
+                      categoryFilter === "ALL" &&
+                      stockStatus === "ALL"
+                        ? offlineSync.snapshot.products
+                        : products;
+                    downloadStockCsv({ store, products: fullList });
+                    setScanToast(
+                      `Downloaded Stock Sheet (${fullList.length} items) ✓`
+                    );
+                    setTimeout(() => setScanToast(null), 3000);
+                  }}
+                  className="flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 cursor-pointer"
+                  title="Download full Excel/CSV Stock Sheet (Works Offline)"
+                >
+                  <Download className="h-4 w-4" />
+                  Export Sheet
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const picked =
+                      selectedIds.length > 0
+                        ? products.filter((p) => selectedIds.includes(p.id))
+                        : products;
+                    if (picked.length > 0) setBulkTagProducts(picked);
+                  }}
+                  className="flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-xs font-semibold text-indigo-800 hover:bg-indigo-100 cursor-pointer"
+                  title="Open Barcode Label Studio for selected or visible products"
+                >
+                  <Tag className="h-4 w-4" />
+                  {selectedIds.length > 0
+                    ? `Barcode Sheet (${selectedIds.length})`
+                    : "Barcode Sheet"}
+                </button>
+              </>
+            )}
             <button
               type="button"
               onClick={() => {
@@ -1807,74 +1824,103 @@ export function ProductsManagerClient({
                   </select>
                 </div>
 
-                <div>
-                  <label className="mb-1 block font-semibold text-slate-700">
-                    Quick Shortcode (Petpooja fast code)
-                  </label>
-                  <input
-                    value={form.shortcode}
-                    onChange={(e) =>
-                      setForm((f) => ({ ...f, shortcode: e.target.value }))
-                    }
-                    placeholder="e.g. 101 or PNR (type #101 in billing)"
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-emerald-600"
-                  />
-                </div>
+                {(feat.hasShortcodes || feat.enableTablesKot) && (
+                  <div>
+                    <label className="mb-1 block font-semibold text-slate-700">
+                      Quick Shortcode (Fast #Code)
+                    </label>
+                    <input
+                      value={form.shortcode}
+                      onChange={(e) =>
+                        setForm((f) => ({ ...f, shortcode: e.target.value }))
+                      }
+                      placeholder="e.g. 101 or PNR (type #101 in billing)"
+                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-emerald-600"
+                    />
+                  </div>
+                )}
+
+                {feat.hasSerialImei && (
+                  <div>
+                    <label className="mb-1 block font-semibold text-slate-700">
+                      Serial / IMEI / Warranty Tag
+                    </label>
+                    <input
+                      value={form.batchNo}
+                      onChange={(e) =>
+                        setForm((f) => ({ ...f, batchNo: e.target.value }))
+                      }
+                      placeholder="IMEI / Serial / Warranty period"
+                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-emerald-600"
+                    />
+                  </div>
+                )}
 
                 <div>
                   <label className="mb-1 block font-semibold text-slate-700">
-                    Brand
+                    Brand / Make
                   </label>
                   <input
                     value={form.brand}
                     onChange={(e) =>
                       setForm((f) => ({ ...f, brand: e.target.value }))
                     }
-                    placeholder={isGrocery ? "Colgate / Amul" : "Urban Thread"}
+                    placeholder={isGrocery ? "Colgate / Amul" : catMeta.shortLabel}
                     className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-emerald-600"
                   />
                 </div>
 
-                {isGrocery ? (
+                <div>
+                  <label className="mb-1 block font-semibold text-slate-700">
+                    Billing Unit
+                  </label>
+                  <select
+                    value={form.unit}
+                    onChange={(e) =>
+                      setForm((f) => ({ ...f, unit: e.target.value }))
+                    }
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none"
+                  >
+                    {Array.from(
+                      new Set([
+                        ...catMeta.unitPresets,
+                        ...(feat.isServiceIndustry
+                          ? ["service", "job", "hr", "night", "session"]
+                          : []),
+                        "pcs",
+                        "pack",
+                        "kg",
+                        "box",
+                      ])
+                    ).map((u) => (
+                      <option key={u} value={u}>
+                        {u}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {feat.hasLooseWeight && (
+                  <div>
+                    <label className="mb-1 block font-semibold text-slate-700">
+                      Pack Size / Weight
+                    </label>
+                    <input
+                      value={form.packSize}
+                      onChange={(e) =>
+                        setForm((f) => ({ ...f, packSize: e.target.value }))
+                      }
+                      placeholder="200g / 1kg / 500ml"
+                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-emerald-600"
+                    />
+                  </div>
+                )}
+
+                {feat.hasSizeColor && (
                   <>
                     <div>
                       <label className="mb-1 block font-semibold text-slate-700">
-                        Pack Size / Weight
-                      </label>
-                      <input
-                        value={form.packSize}
-                        onChange={(e) =>
-                          setForm((f) => ({ ...f, packSize: e.target.value }))
-                        }
-                        placeholder="200g / 1kg / 500ml"
-                        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-emerald-600"
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-1 block font-semibold text-slate-700">
-                        Billing Unit
-                      </label>
-                      <select
-                        value={form.unit}
-                        onChange={(e) =>
-                          setForm((f) => ({ ...f, unit: e.target.value }))
-                        }
-                        className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none"
-                      >
-                        <option value="pcs">pcs (Piece)</option>
-                        <option value="pack">pack (Packet / Box)</option>
-                        <option value="kg">kg (Kilogram)</option>
-                        <option value="g">g (Gram)</option>
-                        <option value="L">L (Litre)</option>
-                        <option value="ml">ml (Millilitre)</option>
-                      </select>
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    <div>
-                      <label className="mb-1 block font-semibold text-slate-700">
-                        Size
+                        Size / Variant
                       </label>
                       <div className="flex gap-1.5">
                         <input
@@ -1882,7 +1928,7 @@ export function ProductsManagerClient({
                           onChange={(e) =>
                             setForm((f) => ({ ...f, size: e.target.value }))
                           }
-                          placeholder="L / 32 / Free Size"
+                          placeholder={catMeta.sizePresets[0] || "Standard"}
                           className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-emerald-600"
                         />
                         <select
@@ -1904,14 +1950,14 @@ export function ProductsManagerClient({
                     </div>
                     <div>
                       <label className="mb-1 block font-semibold text-slate-700">
-                        Color
+                        Color / Style
                       </label>
                       <input
                         value={form.color}
                         onChange={(e) =>
                           setForm((f) => ({ ...f, color: e.target.value }))
                         }
-                        placeholder="Navy Blue"
+                        placeholder="Optional"
                         className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-emerald-600"
                       />
                     </div>
@@ -2005,7 +2051,7 @@ export function ProductsManagerClient({
                   />
                 </div>
 
-                {isGrocery ? (
+                {feat.hasExpiryBatch ? (
                   <div>
                     <label className="mb-1 block font-semibold text-slate-700">
                       Expiry Date (Optional)
@@ -2037,22 +2083,24 @@ export function ProductsManagerClient({
                 )}
               </div>
 
-              <label className="flex items-center gap-2 rounded-lg border border-teal-200 bg-teal-50/50 px-3 py-2 cursor-pointer font-medium text-slate-700">
-                <input
-                  type="checkbox"
-                  checked={form.isRawMaterial}
-                  onChange={(e) =>
-                    setForm((f) => ({
-                      ...f,
-                      isRawMaterial: e.target.checked,
-                    }))
-                  }
-                  className="h-4 w-4 rounded accent-teal-600"
-                />
-                Raw Material / Kitchen Ingredient (for Recipe auto-deduction)
-              </label>
+              {feat.enableRecipes && (
+                <label className="flex items-center gap-2 rounded-lg border border-teal-200 bg-teal-50/50 px-3 py-2 cursor-pointer font-medium text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={form.isRawMaterial}
+                    onChange={(e) =>
+                      setForm((f) => ({
+                        ...f,
+                        isRawMaterial: e.target.checked,
+                      }))
+                    }
+                    className="h-4 w-4 rounded accent-teal-600"
+                  />
+                  Raw Material / Consumable Ingredient (for Recipe / BOM auto-deduction)
+                </label>
+              )}
 
-              {isGrocery && (
+              {feat.hasLooseWeight && (
                 <label className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 cursor-pointer font-medium text-slate-700">
                   <input
                     type="checkbox"

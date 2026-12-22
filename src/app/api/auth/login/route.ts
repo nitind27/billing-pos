@@ -9,7 +9,10 @@ import {
 } from "@/lib/auth";
 import { serializeStore } from "@/lib/serializers";
 import { serializeStation } from "@/lib/scanner-bus";
-import { ensureOfflineSyncTable } from "@/lib/offline-sync-server";
+import {
+  ensureOfflineSyncTable,
+} from "@/lib/offline-sync-server";
+import { hydrateStoreCategoryFeatures } from "@/lib/business-categories-server";
 
 export async function POST(request: Request) {
   try {
@@ -87,7 +90,12 @@ export async function POST(request: Request) {
         role: user.role,
         storeId: user.storeId,
       },
-      store: user.store ? serializeStore(user.store) : null,
+      store: user.store
+        ? {
+            ...serializeStore(user.store),
+            categoryFeatures: await hydrateStoreCategoryFeatures(user.store),
+          }
+        : null,
       scannerStation: linkedStation ? serializeStation(linkedStation) : null,
       redirectTo,
     });

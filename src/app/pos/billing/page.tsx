@@ -6,7 +6,7 @@ import { PosBillingClient } from "@/components/PosBillingClient";
 const INITIAL_PAGE_SIZE = 24;
 
 export default async function PosBillingCounterPage() {
-  const { store } = await requirePosContext();
+  const { store, businessCategories } = await requirePosContext();
   const [products, totalCount, catGroups] = await Promise.all([
     prisma.product.findMany({
       where: { storeId: store.id, isActive: true },
@@ -26,6 +26,7 @@ export default async function PosBillingCounterPage() {
   return (
     <PosBillingClient
       store={store}
+      businessCategories={businessCategories}
       initialProducts={products.map(serializeProduct)}
       initialTotalCount={totalCount}
       initialHasMore={totalCount > INITIAL_PAGE_SIZE}

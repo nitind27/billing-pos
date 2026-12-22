@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getEffectiveStoreId, getSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { hydrateStoreCategoryFeatures } from "@/lib/business-categories-server";
 import {
   serializeInvoice,
   serializeProduct,
@@ -59,6 +60,7 @@ export async function GET() {
   if (!store) {
     return NextResponse.json({ error: "Store not found" }, { status: 404 });
   }
+  const categoryFeatures = await hydrateStoreCategoryFeatures(store);
 
   let todaySales = 0;
   let todayTax = 0;
@@ -82,7 +84,10 @@ export async function GET() {
     .map(serializeProduct);
 
   return NextResponse.json({
-    store: serializeStore(store),
+    store: {
+      ...serializeStore(store),
+      categoryFeatures,
+    },
     summary: {
       todaySales,
       todayBills: todayInvoices.length,

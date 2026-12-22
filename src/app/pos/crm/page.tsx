@@ -1,11 +1,22 @@
 import { CrmLoyaltyClient } from "@/components/CrmLoyaltyClient";
+import { ModuleDisabledCard } from "@/components/ModuleDisabledCard";
+import { resolveStoreCategoryMeta } from "@/lib/categories";
 import { ensureOfflineSyncTable } from "@/lib/offline-sync-server";
 import { requirePosContext } from "@/lib/pos-context";
 import { prisma } from "@/lib/prisma";
 import { serializeCoupon } from "@/lib/serializers";
 
 export default async function PosCrmPage() {
-  const { store } = await requirePosContext();
+  const { store, businessCategories } = await requirePosContext();
+  const catMeta = resolveStoreCategoryMeta(store, businessCategories);
+  if (!catMeta.features.enableCrmLoyalty) {
+    return (
+      <ModuleDisabledCard
+        moduleName="CRM Loyalty & Coupons"
+        categoryName={catMeta.label}
+      />
+    );
+  }
   await ensureOfflineSyncTable();
 
   const [customers, coupons] = await Promise.all([

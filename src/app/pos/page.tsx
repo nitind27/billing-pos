@@ -5,7 +5,7 @@ import { serializeInvoice, serializeProduct } from "@/lib/serializers";
 import { PosCommandCenterClient } from "@/components/PosCommandCenterClient";
 
 export default async function PosHomePage() {
-  const { session, store } = await requirePosContext();
+  const { session, store, businessCategories } = await requirePosContext();
   const startOfDay = new Date();
   startOfDay.setHours(0, 0, 0, 0);
 
@@ -85,6 +85,7 @@ export default async function PosHomePage() {
   return (
     <PosCommandCenterClient
       store={store}
+      businessCategories={businessCategories}
       userRole={session.role}
       userName={session.name}
       summary={{

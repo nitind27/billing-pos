@@ -29,14 +29,23 @@ import {
   UtensilsCrossed,
   Wallet,
 } from "lucide-react";
-import type { InvoiceDTO, ProductDTO, StoreDTO } from "@/types/pos";
-import { resolveStoreCategoryMeta } from "@/lib/categories";
+import type {
+  BusinessCategoryDTO,
+  InvoiceDTO,
+  ProductDTO,
+  StoreDTO,
+} from "@/types/pos";
+import {
+  getVerticalTerminology,
+  resolveStoreCategoryMeta,
+} from "@/lib/categories";
 import { formatDateTime, formatINR } from "@/lib/format";
 import { useOfflineSync } from "@/components/OfflineSyncProvider";
 import { ProductThumb } from "@/components/ProductThumb";
 
 interface PosCommandCenterClientProps {
   store: StoreDTO;
+  businessCategories?: BusinessCategoryDTO[];
   userRole: string;
   userName: string;
   summary: {
@@ -60,6 +69,7 @@ interface PosCommandCenterClientProps {
 
 export function PosCommandCenterClient({
   store,
+  businessCategories,
   userRole,
   userName,
   summary: initialSummary,
@@ -67,7 +77,9 @@ export function PosCommandCenterClient({
   recentInvoices: initialRecent,
 }: PosCommandCenterClientProps) {
   const offlineSync = useOfflineSync();
-  const catMeta = resolveStoreCategoryMeta(store);
+  const catMeta = resolveStoreCategoryMeta(store, businessCategories);
+  const feat = catMeta.features;
+  const term = getVerticalTerminology(catMeta);
   const canManage =
     userRole === "SUPER_ADMIN" ||
     userRole === "STORE_OWNER" ||
@@ -138,7 +150,7 @@ export function PosCommandCenterClient({
 
   const workflowStages = [
     {
-      stage: "STAGE 1 · SELL & VOICE BILLING",
+      stage: "STAGE 1 · SELL & COUNTER BILLING",
       accent: "border-emerald-200 bg-emerald-50/40",
       badge: "bg-emerald-600",
       cards: [
@@ -149,17 +161,25 @@ export function PosCommandCenterClient({
           icon: Calculator,
           color: "bg-emerald-600 text-white",
         },
-        {
-          href: "/pos/billing?voice=1",
-          title: "Voice & Loose Bill",
-          desc: 'Speak "chaval 5 kg 10 rs aur 5% gst" — auto calculates',
-          icon: Mic,
-          color: "bg-indigo-600 text-white",
-        },
+        ...(feat.enableVoiceBilling
+          ? [
+              {
+                href: "/pos/billing?voice=1",
+                title: "Voice & Loose Bill",
+                desc: 'Speak "chaval 5 kg 10 rs aur 5% gst" — auto calculates',
+                icon: Mic,
+                color: "bg-indigo-600 text-white",
+              },
+            ]
+          : []),
         {
           href: "/pos/invoices",
-          title: "Bills, Estimates & Returns",
-          desc: "Tax invoices, quotations, 1-click convert & exchange",
+          title: feat.enableReturnExchange
+            ? "Bills, Estimates & Returns"
+            : "Invoices & Bills",
+          desc: feat.enableReturnExchange
+            ? "Tax invoices, quotations, 1-click convert & exchange"
+            : "Tax invoices, quotations & 80mm / A4 reprint",
           icon: ReceiptText,
           color: "bg-slate-800 text-white",
         },
@@ -172,12 +192,18 @@ export function PosCommandCenterClient({
       cards: [
         {
           href: "/pos/products",
-          title: "Catalog & Barcode Tags",
-          desc: `${summary.totalProducts} active items · Auto image & CSV export`,
+          title: feat.enableBarcodeTags
+            ? "Catalog & Barcode Tags"
+            : feat.isServiceIndustry
+            ? "Services & Item Catalog"
+            : `${catMeta.shortLabel} Catalog`,
+          desc: `${summary.totalProducts} active items · Auto image & ${
+            feat.enableBarcodeTags ? "CSV export" : "GST setup"
+          }`,
           icon: Package,
           color: "bg-sky-600 text-white",
         },
-        ...(canManage
+        ...(canManage && feat.enablePurchases
           ? [
               {
                 href: "/pos/purchases",
@@ -202,20 +228,28 @@ export function PosCommandCenterClient({
       accent: "border-violet-200 bg-violet-50/40",
       badge: "bg-violet-600",
       cards: [
-        {
-          href: "/pos/expenses",
-          title: "Cashbook & Expenses",
-          desc: `Drawer Cash: ${formatINR(summary.netCashInDrawer)}`,
-          icon: Wallet,
-          color: "bg-teal-600 text-white",
-        },
-        {
-          href: "/pos/ledger",
-          title: "Fixed Parties & Udhaar",
-          desc: `Receivable Due: ${formatINR(summary.totalReceivableDue)}`,
-          icon: BookOpen,
-          color: "bg-orange-600 text-white",
-        },
+        ...(feat.enableExpenses
+          ? [
+              {
+                href: "/pos/expenses",
+                title: "Cashbook & Expenses",
+                desc: `Drawer Cash: ${formatINR(summary.netCashInDrawer)}`,
+                icon: Wallet,
+                color: "bg-teal-600 text-white",
+              },
+            ]
+          : []),
+        ...(feat.enableCreditLedger
+          ? [
+              {
+                href: "/pos/ledger",
+                title: "Fixed Parties & Udhaar",
+                desc: `Receivable Due: ${formatINR(summary.totalReceivableDue)}`,
+                icon: BookOpen,
+                color: "bg-orange-600 text-white",
+              },
+            ]
+          : []),
         {
           href: "/pos/reports",
           title: "GSTR-1 & Net Profit",
@@ -251,59 +285,79 @@ export function PosCommandCenterClient({
       ],
     },
     {
-      stage: "STAGE 4 · PETPOOJA KITCHEN, TABLES, CRM & SHIFT",
+      stage: `STAGE 4 · ${catMeta.shortLabel.toUpperCase()} SERVICE, CRM & SHIFT`,
       accent: "border-orange-200 bg-orange-50/40",
       badge: "bg-orange-600",
       cards: [
-        {
-          href: "/pos/tables",
-          title: "Tables & Floor Plan",
-          desc: "Dine-in areas, running tables, transfer & settle",
-          icon: UtensilsCrossed,
-          color: "bg-orange-600 text-white",
-        },
-        {
-          href: "/pos/kitchen",
-          title: "Kitchen Display (KDS)",
-          desc: "Station-wise KOT queue: Preparing, Ready & Served",
-          icon: ChefHat,
-          color: "bg-rose-600 text-white",
-        },
-        {
-          href: "/pos/orders",
-          title: "Swiggy / Zomato / Online",
-          desc: "Omnichannel order intake -> 1-click tax bill",
-          icon: Globe,
-          color: "bg-amber-600 text-white",
-        },
-        ...(canManage
+        ...(feat.enableTablesKot
+          ? [
+              {
+                href: "/pos/tables",
+                title: term.tablesStageTitle,
+                desc: term.tablesStageDesc,
+                icon: UtensilsCrossed,
+                color: "bg-orange-600 text-white",
+              },
+            ]
+          : []),
+        ...(feat.enableKdsKitchen
+          ? [
+              {
+                href: "/pos/kitchen",
+                title: term.kdsStageTitle,
+                desc: term.kdsStageDesc,
+                icon: ChefHat,
+                color: "bg-rose-600 text-white",
+              },
+            ]
+          : []),
+        ...(feat.enableOnlineOrders
+          ? [
+              {
+                href: "/pos/orders",
+                title: term.ordersStageTitle,
+                desc: term.ordersStageDesc,
+                icon: Globe,
+                color: "bg-amber-600 text-white",
+              },
+            ]
+          : []),
+        ...(canManage && feat.enableRecipes
           ? [
               {
                 href: "/pos/recipes",
-                title: "Recipes & Raw Material",
-                desc: "Food cost %, BOM & auto raw stock deduction",
+                title: term.recipesStageTitle,
+                desc: term.recipesStageDesc,
                 icon: FlaskConical,
                 color: "bg-teal-600 text-white",
               },
             ]
           : []),
-        {
-          href: "/pos/crm",
-          title: "CRM, Loyalty & Coupons",
-          desc: "Customer points, promo codes & WhatsApp campaigns",
-          icon: Gift,
-          color: "bg-fuchsia-600 text-white",
-        },
-        {
-          href: "/pos/shift",
-          title: "Day-End Shift Close",
-          desc: "Opening drawer, cash variance & Z-Report close",
-          icon: Clock,
-          color: "bg-slate-800 text-white",
-        },
+        ...(feat.enableCrmLoyalty
+          ? [
+              {
+                href: "/pos/crm",
+                title: "CRM, Loyalty & Coupons",
+                desc: "Customer points, promo codes & WhatsApp campaigns",
+                icon: Gift,
+                color: "bg-fuchsia-600 text-white",
+              },
+            ]
+          : []),
+        ...(feat.enableShiftClose
+          ? [
+              {
+                href: "/pos/shift",
+                title: "Day-End Shift Close",
+                desc: "Opening drawer, cash variance & Z-Report close",
+                icon: Clock,
+                color: "bg-slate-800 text-white",
+              },
+            ]
+          : []),
       ],
     },
-  ];
+  ].filter((g) => g.cards.length > 0);
 
   return (
     <div className="h-full overflow-y-auto bg-slate-50/70 p-4 sm:p-6 space-y-6">
@@ -340,13 +394,15 @@ export function PosCommandCenterClient({
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
-            <Link
-              href="/pos/billing?voice=1"
-              className="inline-flex items-center gap-2 rounded-xl bg-indigo-500 px-4 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-indigo-400"
-            >
-              <Mic className="h-4 w-4" />
-              Voice Bill
-            </Link>
+            {feat.enableVoiceBilling && (
+              <Link
+                href="/pos/billing?voice=1"
+                className="inline-flex items-center gap-2 rounded-xl bg-indigo-500 px-4 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-indigo-400"
+              >
+                <Mic className="h-4 w-4" />
+                Voice Bill
+              </Link>
+            )}
             <Link
               href="/pos/billing"
               className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-5 py-2.5 text-xs font-extrabold text-slate-950 shadow-sm transition hover:bg-emerald-400"

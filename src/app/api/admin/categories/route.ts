@@ -4,6 +4,7 @@ import {
   ensureAndListBusinessCategories,
   serializeBusinessCategory,
 } from "@/lib/business-categories-server";
+import { DEFAULT_BUSINESS_CATEGORIES, normalizeCategoryFeatures } from "@/lib/categories";
 import { prisma } from "@/lib/prisma";
 
 export async function GET() {
@@ -19,6 +20,10 @@ export async function POST(request: Request) {
 
   try {
     const body = await request.json();
+    if (body?.action === "SYNC_PRESETS") {
+      const categories = await ensureAndListBusinessCategories(true);
+      return NextResponse.json({ categories });
+    }
     const name = String(body?.name ?? "").trim();
     const shortLabel = String(body?.shortLabel ?? name).trim();
     const rawCode = String(body?.code ?? name)
@@ -48,14 +53,8 @@ export async function POST(request: Request) {
     const unitPresets = toArray(body?.unitPresets, ["pcs"]);
     const defaultHsn = String(body?.defaultHsn ?? "2106").trim() || "2106";
     const defaultGstRate = Math.min(28, Math.max(0, Number(body?.defaultGstRate ?? 5) || 0));
-    const features = {
-      hasSizeColor: Boolean(body?.features?.hasSizeColor),
-      hasExpiryBatch: Boolean(body?.features?.hasExpiryBatch),
-      hasLooseWeight: Boolean(body?.features?.hasLooseWeight),
-      hasSerialImei: Boolean(body?.features?.hasSerialImei),
-      hasKotTable: Boolean(body?.features?.hasKotTable),
-      barcodePrefix: String(body?.features?.barcodePrefix ?? "890").slice(0, 6) || "890",
-    };
+    const preset = DEFAULT_BUSINESS_CATEGORIES.find((c) => c.code === rawCode);
+    const features = normalizeCategoryFeatures(body?.features, preset?.features);
 
     const row = await prisma.businessCategory.upsert({
       where: { code: rawCode },

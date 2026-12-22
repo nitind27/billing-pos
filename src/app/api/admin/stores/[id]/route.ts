@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import type { SubscriptionStatus } from "@prisma/client";
+import { StoreCategory, type SubscriptionStatus } from "@prisma/client";
 import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { serializeStore } from "@/lib/serializers";
@@ -59,6 +59,18 @@ export async function PATCH(
           : {}),
         ...(typeof body.taxInclusive === "boolean"
           ? { taxInclusive: body.taxInclusive }
+          : {}),
+        ...(typeof body.businessCategoryCode === "string" &&
+        body.businessCategoryCode.trim()
+          ? {
+              businessCategoryCode: body.businessCategoryCode
+                .trim()
+                .toUpperCase(),
+            }
+          : {}),
+        ...(typeof body.category === "string" &&
+        Object.values(StoreCategory).includes(body.category as StoreCategory)
+          ? { category: body.category as StoreCategory }
           : {}),
         ...(typeof body.planId === "string" && body.planId.trim()
           ? {

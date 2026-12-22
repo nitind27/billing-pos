@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getEffectiveStoreId, getSession, isManagerOrOwner } from "@/lib/auth";
-import { ensureAndListBusinessCategories } from "@/lib/business-categories-server";
+import { ensureAndListBusinessCategories, hydrateStoreCategoryFeatures } from "@/lib/business-categories-server";
 import { ensureOfflineSyncTable } from "@/lib/offline-sync-server";
 import { prisma } from "@/lib/prisma";
 import { normalizeAndCacheImageUrl } from "@/lib/product-image-service";
@@ -23,8 +23,12 @@ export async function GET() {
   if (!store) {
     return NextResponse.json({ error: "Store not found." }, { status: 404 });
   }
+  const categoryFeatures = await hydrateStoreCategoryFeatures(store);
   return NextResponse.json({
-    store: serializeStore(store),
+    store: {
+      ...serializeStore(store),
+      categoryFeatures,
+    },
     businessCategories,
   });
 }

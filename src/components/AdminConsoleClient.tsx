@@ -34,7 +34,11 @@ import type {
   StoreDTO,
   SubscriptionPlanDTO,
 } from "@/types/pos";
-import { STORE_CATEGORIES } from "@/lib/categories";
+import {
+  normalizeCategoryFeatures,
+  resolveStoreCategoryMeta,
+  STORE_CATEGORIES,
+} from "@/lib/categories";
 import { formatINR } from "@/lib/format";
 
 interface AdminStats {
@@ -80,6 +84,20 @@ export function AdminConsoleClient({
     hasLooseWeight: true,
     hasSerialImei: false,
     hasKotTable: false,
+    hasShortcodes: false,
+    isServiceIndustry: false,
+    enableTablesKot: false,
+    enableKdsKitchen: false,
+    enableOnlineOrders: false,
+    enableRecipes: false,
+    enableCrmLoyalty: true,
+    enableShiftClose: true,
+    enablePurchases: true,
+    enableReturnExchange: true,
+    enableCreditLedger: true,
+    enableExpenses: true,
+    enableVoiceBilling: true,
+    enableBarcodeTags: true,
   });
   const [savingCat, setSavingCat] = useState(false);
   const [catMsg, setCatMsg] = useState<string | null>(null);
@@ -93,10 +111,11 @@ export function AdminConsoleClient({
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
-  // Manage Store Subscription Modal
+  // Manage Store Subscription & Category Modal
   const [subStore, setSubStore] = useState<StoreDTO | null>(null);
   const [subPlanId, setSubPlanId] = useState("");
   const [subStatus, setSubStatus] = useState<SubscriptionStatus>("ACTIVE");
+  const [subCategoryCode, setSubCategoryCode] = useState("GENERAL");
   const [savingSub, setSavingSub] = useState(false);
 
   // Create / Edit Plan Modal
@@ -233,11 +252,18 @@ export function AdminConsoleClient({
     setSubStore(store);
     setSubPlanId(store.planId ?? plans[0]?.id ?? "");
     setSubStatus(store.subscriptionStatus);
+    setSubCategoryCode(store.businessCategoryCode || store.category);
   }
 
   async function handleSaveSubscription(extendDays?: number) {
     if (!subStore) return;
     setSavingSub(true);
+    const mappedCategory: StoreCategory =
+      subCategoryCode === "CLOTH_RETAIL"
+        ? "CLOTH_RETAIL"
+        : subCategoryCode === "GROCERY"
+        ? "GROCERY"
+        : "GENERAL";
     try {
       const res = await fetch(`/api/admin/stores/${subStore.id}`, {
         method: "PATCH",
@@ -245,6 +271,8 @@ export function AdminConsoleClient({
         body: JSON.stringify({
           planId: subPlanId || undefined,
           subscriptionStatus: subStatus,
+          category: mappedCategory,
+          businessCategoryCode: subCategoryCode,
           ...(extendDays ? { extendDays } : {}),
         }),
       });
@@ -388,7 +416,11 @@ export function AdminConsoleClient({
   }
 
   const filteredStores = stores.filter((s) => {
-    const matchesCat = catFilter === "ALL" || s.category === catFilter;
+    const resolved = resolveStoreCategoryMeta(s, categories);
+    const matchesCat =
+      catFilter === "ALL" ||
+      s.category === catFilter ||
+      resolved.code === catFilter;
     const q = search.toLowerCase();
     const matchesSearch =
       !q ||
@@ -659,10 +691,10 @@ export function AdminConsoleClient({
               </div>
             </div>
 
-            {/* Stores Grid */}
+              {/* Stores Grid */}
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
               {filteredStores.map((store) => {
-                const catMeta = STORE_CATEGORIES[store.category];
+                const catMeta = resolveStoreCategoryMeta(store, categories);
                 const expStr = store.planExpiresAt
                   ? new Date(store.planExpiresAt).toLocaleDateString("en-IN", {
                       day: "2-digit",
@@ -818,7 +850,21 @@ export function AdminConsoleClient({
                         hasExpiryBatch: catForm.hasExpiryBatch,
                         hasLooseWeight: catForm.hasLooseWeight,
                         hasSerialImei: catForm.hasSerialImei,
-                        hasKotTable: catForm.hasKotTable,
+                        hasKotTable: catForm.enableTablesKot,
+                        hasShortcodes: catForm.hasShortcodes,
+                        isServiceIndustry: catForm.isServiceIndustry,
+                        enableTablesKot: catForm.enableTablesKot,
+                        enableKdsKitchen: catForm.enableKdsKitchen,
+                        enableOnlineOrders: catForm.enableOnlineOrders,
+                        enableRecipes: catForm.enableRecipes,
+                        enableCrmLoyalty: catForm.enableCrmLoyalty,
+                        enableShiftClose: catForm.enableShiftClose,
+                        enablePurchases: catForm.enablePurchases,
+                        enableReturnExchange: catForm.enableReturnExchange,
+                        enableCreditLedger: catForm.enableCreditLedger,
+                        enableExpenses: catForm.enableExpenses,
+                        enableVoiceBilling: catForm.enableVoiceBilling,
+                        enableBarcodeTags: catForm.enableBarcodeTags,
                       },
                     }),
                   });
@@ -826,7 +872,7 @@ export function AdminConsoleClient({
                   if (!res.ok) {
                     setCatMsg(data.error || "Failed to save category.");
                   } else {
-                    setCatMsg(`Saved "${data.category.name}" (${data.category.code})!`);
+                    setCatMsg(`Saved "${data.category.name}" (${data.category.code})! Store panels update automatically.`);
                     await refreshAll();
                   }
                 } finally {
@@ -835,9 +881,31 @@ export function AdminConsoleClient({
               }}
               className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs text-xs h-fit"
             >
-              <h3 className="text-sm font-bold text-slate-900">
-                Create / Edit Business Category &amp; Services
-              </h3>
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-sm font-bold text-slate-900">
+                  Category Menus &amp; Service Modules
+                </h3>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    setSavingCat(true);
+                    try {
+                      await fetch("/api/admin/categories", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ action: "SYNC_PRESETS" }),
+                      });
+                      await refreshAll();
+                      setCatMsg("Synced all 11 industry presets (Hotel, Restaurant, Cloth, Grocery, Salon, Repair & more).");
+                    } finally {
+                      setSavingCat(false);
+                    }
+                  }}
+                  className="rounded-lg border border-indigo-200 bg-indigo-50 px-2 py-1 text-[10px] font-bold text-indigo-700 hover:bg-indigo-100 cursor-pointer"
+                >
+                  Sync Presets
+                </button>
+              </div>
               {catMsg && (
                 <div className="rounded-lg bg-emerald-50 px-3 py-2 font-semibold text-emerald-800">
                   {catMsg}
@@ -847,7 +915,7 @@ export function AdminConsoleClient({
                 required
                 value={catForm.name}
                 onChange={(e) => setCatForm((f) => ({ ...f, name: e.target.value }))}
-                placeholder="Industry Name (e.g. Sweet Shop & Bakery)"
+                placeholder="Industry Name (e.g. Hotel, Salon & Spa, Sweet Shop)"
                 className="w-full rounded-lg border border-slate-300 px-3 py-2 outline-none"
               />
               <div className="grid grid-cols-2 gap-2">
@@ -856,7 +924,7 @@ export function AdminConsoleClient({
                   onChange={(e) =>
                     setCatForm((f) => ({ ...f, code: e.target.value.toUpperCase() }))
                   }
-                  placeholder="Code (e.g. SWEET_SHOP)"
+                  placeholder="Code (e.g. HOTEL_RESORT)"
                   className="rounded-lg border border-slate-300 px-2.5 py-2 uppercase outline-none"
                 />
                 <input
@@ -871,14 +939,22 @@ export function AdminConsoleClient({
                 onChange={(e) =>
                   setCatForm((f) => ({ ...f, productCategories: e.target.value }))
                 }
-                placeholder="Comma product categories (Mithai, Namkeen, Cakes)"
+                placeholder="Comma item categories (Starters, Rooms, Services...)"
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 outline-none"
+              />
+              <input
+                value={catForm.sizePresets}
+                onChange={(e) =>
+                  setCatForm((f) => ({ ...f, sizePresets: e.target.value }))
+                }
+                placeholder="Variant/Size presets (S, M, L or Half, Full or Deluxe)"
                 className="w-full rounded-lg border border-slate-300 px-3 py-2 outline-none"
               />
               <div className="grid grid-cols-2 gap-2">
                 <input
                   value={catForm.unitPresets}
                   onChange={(e) => setCatForm((f) => ({ ...f, unitPresets: e.target.value }))}
-                  placeholder="Units (kg, box, pcs)"
+                  placeholder="Units (pcs, kg, plate, night, service)"
                   className="rounded-lg border border-slate-300 px-2.5 py-2 outline-none"
                 />
                 <div className="flex gap-1.5">
@@ -899,48 +975,73 @@ export function AdminConsoleClient({
                   />
                 </div>
               </div>
-              <div className="grid grid-cols-2 gap-2 pt-1">
-                <label className="flex items-center gap-1.5 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={catForm.hasSizeColor}
-                    onChange={(e) =>
-                      setCatForm((f) => ({ ...f, hasSizeColor: e.target.checked }))
-                    }
-                  />
-                  Size &amp; Color
-                </label>
-                <label className="flex items-center gap-1.5 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={catForm.hasExpiryBatch}
-                    onChange={(e) =>
-                      setCatForm((f) => ({ ...f, hasExpiryBatch: e.target.checked }))
-                    }
-                  />
-                  Expiry &amp; Batch
-                </label>
-                <label className="flex items-center gap-1.5 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={catForm.hasLooseWeight}
-                    onChange={(e) =>
-                      setCatForm((f) => ({ ...f, hasLooseWeight: e.target.checked }))
-                    }
-                  />
-                  Loose Weight Billing
-                </label>
-                <label className="flex items-center gap-1.5 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={catForm.hasKotTable}
-                    onChange={(e) =>
-                      setCatForm((f) => ({ ...f, hasKotTable: e.target.checked }))
-                    }
-                  />
-                  KOT / Table Mode
-                </label>
+
+              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-2.5 space-y-2">
+                <div className="text-[10.5px] font-extrabold uppercase tracking-wider text-slate-600">
+                  POS Panel Menus &amp; Service Modules
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {(
+                    [
+                      ["enableTablesKot", "Tables / Rooms / Bays"],
+                      ["enableKdsKitchen", "KDS / Job Queue"],
+                      ["enableOnlineOrders", "Online / Swiggy / Bookings"],
+                      ["enableRecipes", "Recipes & Raw BOM"],
+                      ["enableCrmLoyalty", "CRM Loyalty & Coupons"],
+                      ["enableShiftClose", "Day Close (Z-Report)"],
+                      ["enablePurchases", "Purchases & Suppliers"],
+                      ["enableReturnExchange", "Return & Exchange"],
+                      ["enableCreditLedger", "Parties & Udhaar"],
+                      ["enableExpenses", "Cashbook & Expenses"],
+                      ["enableVoiceBilling", "Voice Billing Mic"],
+                      ["enableBarcodeTags", "Barcode Tags & Export"],
+                    ] as const
+                  ).map(([key, label]) => (
+                    <label key={key} className="flex items-center gap-1.5 cursor-pointer text-[11px] font-medium text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(catForm[key])}
+                        onChange={(e) =>
+                          setCatForm((f) => ({ ...f, [key]: e.target.checked }))
+                        }
+                        className="accent-emerald-600"
+                      />
+                      {label}
+                    </label>
+                  ))}
+                </div>
               </div>
+
+              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-2.5 space-y-2">
+                <div className="text-[10.5px] font-extrabold uppercase tracking-wider text-slate-600">
+                  Catalog Fields &amp; Service Mode
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {(
+                    [
+                      ["hasSizeColor", "Size / Color / Variants"],
+                      ["hasExpiryBatch", "Expiry & Batch"],
+                      ["hasLooseWeight", "Loose Weight (Decimal)"],
+                      ["hasSerialImei", "Serial / IMEI / Warranty"],
+                      ["hasShortcodes", "Quick Shortcodes (#101)"],
+                      ["isServiceIndustry", "Service Mode (No Stock Lock)"],
+                    ] as const
+                  ).map(([key, label]) => (
+                    <label key={key} className="flex items-center gap-1.5 cursor-pointer text-[11px] font-medium text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(catForm[key])}
+                        onChange={(e) =>
+                          setCatForm((f) => ({ ...f, [key]: e.target.checked }))
+                        }
+                        className="accent-indigo-600"
+                      />
+                      {label}
+                    </label>
+                  ))}
+                </div>
+              </div>
+
               <button
                 type="submit"
                 disabled={savingCat}
@@ -950,8 +1051,23 @@ export function AdminConsoleClient({
               </button>
             </form>
 
-            <div className="lg:col-span-2 grid grid-cols-1 gap-3 sm:grid-cols-2">
-              {categories.map((cat) => (
+            <div className="lg:col-span-2 grid grid-cols-1 gap-3 sm:grid-cols-2 content-start">
+              {categories.map((cat) => {
+                const nf = normalizeCategoryFeatures(cat.features);
+                const enabledModules = [
+                  nf.enableTablesKot ? "Tables/Bays" : null,
+                  nf.enableKdsKitchen ? "KDS/Jobs" : null,
+                  nf.enableOnlineOrders ? "Online" : null,
+                  nf.enableRecipes ? "Recipes/BOM" : null,
+                  nf.enableCrmLoyalty ? "CRM" : null,
+                  nf.enableShiftClose ? "Shift" : null,
+                  nf.enableReturnExchange ? "Returns" : null,
+                  nf.enableCreditLedger ? "Udhaar" : null,
+                  nf.hasSerialImei ? "IMEI" : null,
+                  nf.isServiceIndustry ? "Service" : null,
+                ].filter((x): x is string => Boolean(x));
+
+                return (
                 <div
                   key={cat.code}
                   className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs text-xs space-y-2"
@@ -963,37 +1079,78 @@ export function AdminConsoleClient({
                       </span>
                       <h4 className="mt-1 text-sm font-bold text-slate-900">{cat.name}</h4>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setCatForm({
-                          code: cat.code,
-                          name: cat.name,
-                          shortLabel: cat.shortLabel,
-                          description: cat.description ?? "",
-                          productCategories: cat.productCategories.join(", "),
-                          sizePresets: cat.sizePresets.join(", "),
-                          unitPresets: cat.unitPresets.join(", "),
-                          defaultHsn: cat.defaultHsn,
-                          defaultGstRate: String(cat.defaultGstRate),
-                          hasSizeColor: cat.features.hasSizeColor,
-                          hasExpiryBatch: cat.features.hasExpiryBatch,
-                          hasLooseWeight: cat.features.hasLooseWeight,
-                          hasSerialImei: cat.features.hasSerialImei,
-                          hasKotTable: cat.features.hasKotTable,
-                        })
-                      }
-                      className="rounded-lg border border-slate-200 px-2.5 py-1 font-semibold hover:bg-slate-50 cursor-pointer"
-                    >
-                      Edit
-                    </button>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setCatForm({
+                            code: cat.code,
+                            name: cat.name,
+                            shortLabel: cat.shortLabel,
+                            description: cat.description ?? "",
+                            productCategories: cat.productCategories.join(", "),
+                            sizePresets: cat.sizePresets.join(", "),
+                            unitPresets: cat.unitPresets.join(", "),
+                            defaultHsn: cat.defaultHsn,
+                            defaultGstRate: String(cat.defaultGstRate),
+                            hasSizeColor: nf.hasSizeColor,
+                            hasExpiryBatch: nf.hasExpiryBatch,
+                            hasLooseWeight: nf.hasLooseWeight,
+                            hasSerialImei: nf.hasSerialImei,
+                            hasKotTable: nf.hasKotTable,
+                            hasShortcodes: nf.hasShortcodes,
+                            isServiceIndustry: nf.isServiceIndustry,
+                            enableTablesKot: nf.enableTablesKot,
+                            enableKdsKitchen: nf.enableKdsKitchen,
+                            enableOnlineOrders: nf.enableOnlineOrders,
+                            enableRecipes: nf.enableRecipes,
+                            enableCrmLoyalty: nf.enableCrmLoyalty,
+                            enableShiftClose: nf.enableShiftClose,
+                            enablePurchases: nf.enablePurchases,
+                            enableReturnExchange: nf.enableReturnExchange,
+                            enableCreditLedger: nf.enableCreditLedger,
+                            enableExpenses: nf.enableExpenses,
+                            enableVoiceBilling: nf.enableVoiceBilling,
+                            enableBarcodeTags: nf.enableBarcodeTags,
+                          })
+                        }
+                        className="rounded-lg border border-slate-200 px-2.5 py-1 font-semibold hover:bg-slate-50 cursor-pointer"
+                      >
+                        Edit
+                      </button>
+                      {!["CLOTH_RETAIL", "GROCERY", "GENERAL"].includes(cat.code) && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await fetch(`/api/admin/categories?code=${encodeURIComponent(cat.code)}`, {
+                              method: "DELETE",
+                            });
+                            await refreshAll();
+                          }}
+                          className="rounded-lg border border-rose-200 p-1 text-rose-600 hover:bg-rose-50 cursor-pointer"
+                          title="Delete Category"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
                   </div>
                   <div className="text-[11px] text-slate-500">
                     HSN: {cat.defaultHsn} · GST: {cat.defaultGstRate}% · Units:{" "}
-                    {cat.unitPresets.join(", ")}
+                    {cat.unitPresets.slice(0, 5).join(", ")}
                   </div>
                   <div className="flex flex-wrap gap-1">
-                    {cat.productCategories.slice(0, 6).map((pc) => (
+                    {enabledModules.map((m) => (
+                      <span
+                        key={m}
+                        className="rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-bold text-indigo-700"
+                      >
+                        {m}
+                      </span>
+                    ))}
+                  </div>
+                  <div className="flex flex-wrap gap-1 pt-0.5">
+                    {cat.productCategories.slice(0, 5).map((pc) => (
                       <span
                         key={pc}
                         className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800"
@@ -1003,7 +1160,8 @@ export function AdminConsoleClient({
                     ))}
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         ) : (
@@ -1203,6 +1361,26 @@ export function AdminConsoleClient({
             </div>
 
             <div className="space-y-4 p-5 text-xs">
+              <div>
+                <label className="mb-1 block font-semibold text-slate-700">
+                  Business Category &amp; Panel Modules
+                </label>
+                <select
+                  value={subCategoryCode}
+                  onChange={(e) => setSubCategoryCode(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none"
+                >
+                  {categories.map((cat) => (
+                    <option key={cat.code} value={cat.code}>
+                      {cat.name} ({cat.shortLabel})
+                    </option>
+                  ))}
+                </select>
+                <p className="mt-1 text-[10.5px] text-slate-500">
+                  Changing category immediately adjusts Tables, KDS, Online Orders, Recipes &amp; Catalog fields in this store&apos;s Web &amp; App panel.
+                </p>
+              </div>
+
               <div>
                 <label className="mb-1 block font-semibold text-slate-700">
                   Subscription Plan

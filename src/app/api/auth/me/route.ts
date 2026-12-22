@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getEffectiveStoreId, getSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { hydrateStoreCategoryFeatures } from "@/lib/business-categories-server";
 import { serializeStore } from "@/lib/serializers";
 import { serializeStation } from "@/lib/scanner-bus";
 
@@ -35,7 +36,10 @@ export async function GET() {
         ),
     ]);
     if (store) {
-      activeStore = serializeStore(store);
+      activeStore = {
+        ...serializeStore(store),
+        categoryFeatures: await hydrateStoreCategoryFeatures(store),
+      };
     }
     if (linkedStation) {
       scannerStation = serializeStation(linkedStation);

@@ -1,10 +1,21 @@
+import { ModuleDisabledCard } from "@/components/ModuleDisabledCard";
 import { PurchasesClient } from "@/components/PurchasesClient";
+import { resolveStoreCategoryMeta } from "@/lib/categories";
 import { requirePosContext } from "@/lib/pos-context";
 import { prisma } from "@/lib/prisma";
 import { serializeProduct } from "@/lib/serializers";
 
 export default async function PosPurchasesPage() {
-  const { store } = await requirePosContext();
+  const { store, businessCategories } = await requirePosContext();
+  const catMeta = resolveStoreCategoryMeta(store, businessCategories);
+  if (!catMeta.features.enablePurchases) {
+    return (
+      <ModuleDisabledCard
+        moduleName="Purchases & Inward"
+        categoryName={catMeta.label}
+      />
+    );
+  }
   const [purchases, products, suppliers] = await Promise.all([
     prisma.purchase.findMany({
       where: { storeId: store.id },

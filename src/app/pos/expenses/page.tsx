@@ -1,9 +1,20 @@
 import { ExpensesCashbookClient } from "@/components/ExpensesCashbookClient";
+import { ModuleDisabledCard } from "@/components/ModuleDisabledCard";
+import { resolveStoreCategoryMeta } from "@/lib/categories";
 import { requirePosContext } from "@/lib/pos-context";
 import { prisma } from "@/lib/prisma";
 
 export default async function PosExpensesPage() {
-  const { store } = await requirePosContext();
+  const { store, businessCategories } = await requirePosContext();
+  const catMeta = resolveStoreCategoryMeta(store, businessCategories);
+  if (!catMeta.features.enableExpenses) {
+    return (
+      <ModuleDisabledCard
+        moduleName="Cashbook & Expenses"
+        categoryName={catMeta.label}
+      />
+    );
+  }
   const todayStart = new Date();
   todayStart.setHours(0, 0, 0, 0);
   const since = new Date(todayStart);

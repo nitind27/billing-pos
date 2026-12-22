@@ -34,7 +34,11 @@ import {
 } from "lucide-react";
 import { useState, useSyncExternalStore } from "react";
 import type { AuthUserDTO, BusinessCategoryDTO, StoreDTO } from "@/types/pos";
-import { resolveStoreCategoryMeta } from "@/lib/categories";
+import {
+  getVerticalTerminology,
+  resolveStoreCategoryMeta,
+  type CategoryMeta,
+} from "@/lib/categories";
 import {
   OfflineSyncProvider,
   useOfflineSync,
@@ -51,35 +55,58 @@ interface PosShellProps {
   children: React.ReactNode;
 }
 
-const getNavItems = (shortLabel: string, role: AuthUserDTO["role"]) => {
+const getNavItems = (catMeta: CategoryMeta, role: AuthUserDTO["role"]) => {
   const canManage =
     role === "SUPER_ADMIN" || role === "STORE_OWNER" || role === "MANAGER";
+  const f = catMeta.features;
+  const term = getVerticalTerminology(catMeta);
+
   return [
     { href: "/pos", label: "Home", icon: Home },
     { href: "/pos/billing", label: "POS Bill", icon: Calculator },
-    { href: "/pos/tables", label: "Tables", icon: UtensilsCrossed },
-    { href: "/pos/kitchen", label: "KDS / KOT", icon: ChefHat },
-    { href: "/pos/orders", label: "Online", icon: Globe },
+    ...(f.enableTablesKot
+      ? [{ href: "/pos/tables", label: term.tablesNavLabel, icon: UtensilsCrossed }]
+      : []),
+    ...(f.enableKdsKitchen
+      ? [{ href: "/pos/kitchen", label: term.kdsNavLabel, icon: ChefHat }]
+      : []),
+    ...(f.enableOnlineOrders
+      ? [{ href: "/pos/orders", label: term.ordersNavLabel, icon: Globe }]
+      : []),
     {
       href: "/pos/products",
-      label: shortLabel.includes("Grocery")
+      label: catMeta.shortLabel.includes("Grocery")
         ? "Grocery"
-        : shortLabel.includes("Cloth")
+        : catMeta.shortLabel.includes("Cloth")
         ? "Garments"
-        : shortLabel.includes("Mithai")
+        : catMeta.shortLabel.includes("Mithai")
         ? "Mithai"
-        : shortLabel.includes("Medical")
+        : catMeta.shortLabel.includes("Medical")
         ? "Medicines"
+        : f.isServiceIndustry
+        ? "Services & Items"
         : "Catalog",
       icon: Package,
     },
-    ...(canManage ? [{ href: "/pos/recipes", label: "Recipes", icon: FlaskConical }] : []),
+    ...(f.enableRecipes && canManage
+      ? [{ href: "/pos/recipes", label: term.recipesNavLabel, icon: FlaskConical }]
+      : []),
     { href: "/pos/invoices", label: "Bills", icon: ReceiptText },
-    ...(canManage ? [{ href: "/pos/purchases", label: "Purchase", icon: ShoppingCart }] : []),
-    { href: "/pos/ledger", label: "Parties", icon: BookOpen },
-    { href: "/pos/crm", label: "CRM & Promo", icon: Gift },
-    { href: "/pos/expenses", label: "Cashbook", icon: Wallet },
-    { href: "/pos/shift", label: "Day Close", icon: Clock },
+    ...(f.enablePurchases && canManage
+      ? [{ href: "/pos/purchases", label: "Purchase", icon: ShoppingCart }]
+      : []),
+    ...(f.enableCreditLedger
+      ? [{ href: "/pos/ledger", label: "Parties", icon: BookOpen }]
+      : []),
+    ...(f.enableCrmLoyalty
+      ? [{ href: "/pos/crm", label: "CRM & Promo", icon: Gift }]
+      : []),
+    ...(f.enableExpenses
+      ? [{ href: "/pos/expenses", label: "Cashbook", icon: Wallet }]
+      : []),
+    ...(f.enableShiftClose
+      ? [{ href: "/pos/shift", label: "Day Close", icon: Clock }]
+      : []),
     { href: "/pos/alerts", label: "Alerts", icon: AlertTriangle },
     { href: "/pos/reports", label: "GST & P&L", icon: FileSpreadsheet },
     { href: "/pos/dashboard", label: "Summary", icon: BarChart3 },
@@ -206,7 +233,7 @@ export function PosShell({
   }
 
   const catMeta = resolveStoreCategoryMeta(store, businessCategories);
-  const navItems = getNavItems(catMeta.shortLabel, user.role);
+  const navItems = getNavItems(catMeta, user.role);
   const primaryMobileItems = navItems.slice(0, 4);
 
   return (

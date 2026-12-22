@@ -1,11 +1,22 @@
+import { ModuleDisabledCard } from "@/components/ModuleDisabledCard";
 import { TablesKotClient } from "@/components/TablesKotClient";
+import { resolveStoreCategoryMeta } from "@/lib/categories";
 import { ensureOfflineSyncTable } from "@/lib/offline-sync-server";
 import { requirePosContext } from "@/lib/pos-context";
 import { prisma } from "@/lib/prisma";
 import { serializeDiningTable, serializeProduct } from "@/lib/serializers";
 
 export default async function PosTablesPage() {
-  const { store } = await requirePosContext();
+  const { store, businessCategories } = await requirePosContext();
+  const catMeta = resolveStoreCategoryMeta(store, businessCategories);
+  if (!catMeta.features.enableTablesKot) {
+    return (
+      <ModuleDisabledCard
+        moduleName="Tables / Room / Bay KOT"
+        categoryName={catMeta.label}
+      />
+    );
+  }
   await ensureOfflineSyncTable();
 
   let tables = await prisma.diningTable.findMany({

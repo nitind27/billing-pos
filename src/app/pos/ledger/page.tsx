@@ -1,9 +1,20 @@
+import { ModuleDisabledCard } from "@/components/ModuleDisabledCard";
+import { resolveStoreCategoryMeta } from "@/lib/categories";
 import { requirePosContext } from "@/lib/pos-context";
 import { prisma } from "@/lib/prisma";
 import { CustomerLedgerClient } from "@/components/CustomerLedgerClient";
 
 export default async function PosLedgerPage() {
-  const { store } = await requirePosContext();
+  const { store, businessCategories } = await requirePosContext();
+  const catMeta = resolveStoreCategoryMeta(store, businessCategories);
+  if (!catMeta.features.enableCreditLedger) {
+    return (
+      <ModuleDisabledCard
+        moduleName="Fixed Parties & Udhaar Khata"
+        categoryName={catMeta.label}
+      />
+    );
+  }
 
   const [customers, allStats, dueCount] = await Promise.all([
     prisma.customer.findMany({

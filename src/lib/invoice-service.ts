@@ -2,6 +2,7 @@ import { DiscountType, PaymentMode, PaymentStatus } from "@prisma/client";
 import { ensureOfflineSyncTable } from "@/lib/offline-sync-server";
 import { prisma } from "@/lib/prisma";
 import { serializeInvoice, serializeProduct } from "@/lib/serializers";
+import { isServiceUnit } from "@/lib/categories";
 import {
   dispatchStoreMessage,
   formatInvoiceMessageText,
@@ -107,12 +108,13 @@ export async function executeInvoiceCreation(params: {
       }
 
       const rawQty = Number(item.qty) || 1;
-      const allowDec = product ? product.allowDecimalQty : true;
+      const isServiceProduct = product ? isServiceUnit(product.unit) : false;
+      const allowDec = product ? product.allowDecimalQty || isServiceProduct : true;
       const qty = allowDec
         ? Math.max(0.05, Number(rawQty.toFixed(3)))
         : Math.max(1, Math.floor(rawQty));
 
-      if (product && !isEstimate) {
+      if (product && !isEstimate && !isServiceProduct) {
         const availableStock = Number(product.stockQty);
         if (!skipAutoMessaging && (availableStock <= 0 || qty > availableStock)) {
           throw new Error(
@@ -302,6 +304,9 @@ export async function executeInvoiceCreation(params: {
           item.product.id,
           (soldQuantities.get(item.product.id) ?? 0) + item.qty
         );
+        if (isServiceUnit(item.product.unit)) {
+          continue;
+        }
         const currentQty = Number(item.product.stockQty);
         const nextStock = Math.max(
           0,

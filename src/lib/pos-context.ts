@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { getEffectiveStoreId, getSession } from "@/lib/auth";
-import { ensureAndListBusinessCategories } from "@/lib/business-categories-server";
+import { ensureAndListBusinessCategories, hydrateStoreCategoryFeatures } from "@/lib/business-categories-server";
 import { prisma } from "@/lib/prisma";
 import { serializeStore } from "@/lib/serializers";
 
@@ -27,9 +27,14 @@ export async function requirePosContext() {
     redirect("/login");
   }
 
+  const categoryFeatures = await hydrateStoreCategoryFeatures(store);
+
   return {
     session,
-    store: serializeStore(store),
+    store: {
+      ...serializeStore(store),
+      categoryFeatures,
+    },
     businessCategories,
   };
 }

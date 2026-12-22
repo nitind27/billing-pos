@@ -1,11 +1,22 @@
 import { KitchenOrdersClient } from "@/components/KitchenOrdersClient";
+import { ModuleDisabledCard } from "@/components/ModuleDisabledCard";
+import { resolveStoreCategoryMeta } from "@/lib/categories";
 import { ensureOfflineSyncTable } from "@/lib/offline-sync-server";
 import { requirePosContext } from "@/lib/pos-context";
 import { prisma } from "@/lib/prisma";
 import { serializeKitchenOrder, serializeProduct } from "@/lib/serializers";
 
 export default async function PosOnlineOrdersPage() {
-  const { store } = await requirePosContext();
+  const { store, businessCategories } = await requirePosContext();
+  const catMeta = resolveStoreCategoryMeta(store, businessCategories);
+  if (!catMeta.features.enableOnlineOrders) {
+    return (
+      <ModuleDisabledCard
+        moduleName="Online Orders & Bookings"
+        categoryName={catMeta.label}
+      />
+    );
+  }
   await ensureOfflineSyncTable();
 
   const [orders, products] = await Promise.all([
