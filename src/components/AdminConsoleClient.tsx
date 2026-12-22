@@ -4,23 +4,29 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   ArrowRight,
+  Bell,
   Building2,
   CalendarClock,
+  Check,
   CheckCircle2,
+  Clock,
   Crown,
   Edit3,
+  ExternalLink,
   LogOut,
   MessageSquare,
   PauseCircle,
   PlayCircle,
   Plus,
-  Receipt,
+  RotateCcw,
   Search,
+  Send,
   Shield,
-  Shirt,
-  ShoppingBasket,
+  Sliders,
+  Sparkles,
   Store as StoreIcon,
   Trash2,
+  TrendingUp,
   X,
 } from "lucide-react";
 import type {
@@ -31,15 +37,16 @@ import type {
 import type {
   AuthUserDTO,
   BusinessCategoryDTO,
+  BusinessCategoryFeatures,
   StoreDTO,
+  StoreReminderDTO,
   SubscriptionPlanDTO,
 } from "@/types/pos";
 import {
   normalizeCategoryFeatures,
   resolveStoreCategoryMeta,
-  STORE_CATEGORIES,
 } from "@/lib/categories";
-import { formatINR } from "@/lib/format";
+import { formatDate, formatINR } from "@/lib/format";
 
 interface AdminStats {
   totalStores: number;
@@ -54,21 +61,64 @@ interface AdminConsoleClientProps {
   initialStores: StoreDTO[];
   initialPlans: SubscriptionPlanDTO[];
   initialCategories: BusinessCategoryDTO[];
+  initialReminders?: StoreReminderDTO[];
   initialStats: AdminStats;
+  serverNowMs?: number;
 }
+
+const MODULE_PERMISSION_FIELDS: Array<{
+  key: keyof BusinessCategoryFeatures;
+  label: string;
+  group: "MODULES" | "CATALOG";
+}> = [
+  { key: "enableTablesKot", label: "Tables / Bays / Rooms", group: "MODULES" },
+  { key: "enableKdsKitchen", label: "KDS / Job Queue", group: "MODULES" },
+  { key: "enableOnlineOrders", label: "Online / Delivery Orders", group: "MODULES" },
+  { key: "enableRecipes", label: "Recipes / BOM / Costing", group: "MODULES" },
+  { key: "enableCrmLoyalty", label: "CRM / Loyalty / Coupons", group: "MODULES" },
+  { key: "enableShiftClose", label: "Cash Register & Shift", group: "MODULES" },
+  { key: "enablePurchases", label: "Purchases & Suppliers", group: "MODULES" },
+  { key: "enableReturnExchange", label: "Returns & Exchange", group: "MODULES" },
+  { key: "enableCreditLedger", label: "Credit / Udhaar Ledger", group: "MODULES" },
+  { key: "enableExpenses", label: "Expenses Entry", group: "MODULES" },
+  { key: "enableVoiceBilling", label: "Voice Billing Assistant", group: "MODULES" },
+  { key: "enableBarcodeTags", label: "Barcode Label Printer", group: "MODULES" },
+  { key: "hasSizeColor", label: "Size / Color Variants", group: "CATALOG" },
+  { key: "hasExpiryBatch", label: "Expiry & Batch Tracking", group: "CATALOG" },
+  { key: "hasLooseWeight", label: "Loose Weight (Decimal)", group: "CATALOG" },
+  { key: "hasSerialImei", label: "Serial / IMEI / Warranty", group: "CATALOG" },
+  { key: "hasShortcodes", label: "Quick Shortcodes (#101)", group: "CATALOG" },
+  { key: "isServiceIndustry", label: "Service Mode (No Stock Lock)", group: "CATALOG" },
+];
 
 export function AdminConsoleClient({
   user,
   initialStores,
   initialPlans,
   initialCategories,
+  initialReminders = [],
   initialStats,
+  serverNowMs = 0,
 }: AdminConsoleClientProps) {
   const router = useRouter();
-  const [activeTab, setActiveTab] = useState<"STORES" | "CATEGORIES" | "PLANS">("STORES");
+  const [activeTab, setActiveTab] = useState<
+    "STORES" | "REMINDERS" | "CATEGORIES" | "PLANS"
+  >("STORES");
   const [stores, setStores] = useState<StoreDTO[]>(initialStores);
   const [plans, setPlans] = useState<SubscriptionPlanDTO[]>(initialPlans);
-  const [categories, setCategories] = useState<BusinessCategoryDTO[]>(initialCategories);
+  const [categories, setCategories] =
+    useState<BusinessCategoryDTO[]>(initialCategories);
+  const [reminders, setReminders] =
+    useState<StoreReminderDTO[]>(initialReminders);
+  const [remForm, setRemForm] = useState({
+    storeId: "ALL",
+    type: "ANNOUNCEMENT",
+    title: "",
+    message: "",
+    dueAt: "",
+  });
+  const [savingRem, setSavingRem] = useState(false);
+  const [remMsg, setRemMsg] = useState<string | null>(null);
   const [catForm, setCatForm] = useState({
     code: "",
     name: "",
@@ -111,11 +161,13 @@ export function AdminConsoleClient({
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
-  // Manage Store Subscription & Category Modal
+  // Manage Store Subscription, Category & Custom Permissions Modal
   const [subStore, setSubStore] = useState<StoreDTO | null>(null);
   const [subPlanId, setSubPlanId] = useState("");
   const [subStatus, setSubStatus] = useState<SubscriptionStatus>("ACTIVE");
   const [subCategoryCode, setSubCategoryCode] = useState("GENERAL");
+  const [subFeatureOverrides, setSubFeatureOverrides] =
+    useState<Partial<BusinessCategoryFeatures> | null>(null);
   const [savingSub, setSavingSub] = useState(false);
 
   // Create / Edit Plan Modal
@@ -160,10 +212,11 @@ export function AdminConsoleClient({
   });
 
   async function refreshAll() {
-    const [storesRes, plansRes, catsRes] = await Promise.all([
+    const [storesRes, plansRes, catsRes, remRes] = await Promise.all([
       fetch("/api/admin/stores"),
       fetch("/api/admin/plans"),
       fetch("/api/admin/categories"),
+      fetch("/api/admin/reminders"),
     ]);
     if (storesRes.ok) {
       const data = await storesRes.json();
@@ -177,6 +230,10 @@ export function AdminConsoleClient({
     if (catsRes.ok) {
       const data = await catsRes.json();
       setCategories(data.categories);
+    }
+    if (remRes.ok) {
+      const data = await remRes.json();
+      setReminders(data.reminders ?? []);
     }
   }
 
@@ -253,6 +310,34 @@ export function AdminConsoleClient({
     setSubPlanId(store.planId ?? plans[0]?.id ?? "");
     setSubStatus(store.subscriptionStatus);
     setSubCategoryCode(store.businessCategoryCode || store.category);
+    setSubFeatureOverrides(
+      store.featureOverrides ? { ...store.featureOverrides } : null
+    );
+  }
+
+  function getResolvedModalFeatures(): BusinessCategoryFeatures {
+    const cat = categories.find((c) => c.code === subCategoryCode);
+    const plan = plans.find((p) => p.id === subPlanId);
+    const base = normalizeCategoryFeatures(cat?.features);
+    const withPlan: BusinessCategoryFeatures = {
+      ...base,
+      enableCreditLedger:
+        base.enableCreditLedger && (plan?.allowCreditLedger ?? true),
+      enableBarcodeTags:
+        base.enableBarcodeTags && (plan?.allowBarcodeTags ?? true),
+    };
+    if (!subFeatureOverrides) return withPlan;
+    return normalizeCategoryFeatures(subFeatureOverrides, withPlan);
+  }
+
+  function toggleSubFeature(key: keyof BusinessCategoryFeatures) {
+    const current = getResolvedModalFeatures();
+    const nextVal = !Boolean(current[key]);
+    setSubFeatureOverrides((prev) => ({
+      ...(prev ?? {}),
+      [key]: nextVal,
+      ...(key === "enableTablesKot" ? { hasKotTable: nextVal } : {}),
+    }));
   }
 
   async function handleSaveSubscription(extendDays?: number) {
@@ -273,6 +358,7 @@ export function AdminConsoleClient({
           subscriptionStatus: subStatus,
           category: mappedCategory,
           businessCategoryCode: subCategoryCode,
+          featureOverrides: subFeatureOverrides,
           ...(extendDays ? { extendDays } : {}),
         }),
       });
@@ -283,6 +369,63 @@ export function AdminConsoleClient({
     } finally {
       setSavingSub(false);
     }
+  }
+
+  async function handleQuickRenew(storeId: string, days: number) {
+    const res = await fetch(`/api/admin/stores/${storeId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ extendDays: days, subscriptionStatus: "ACTIVE" }),
+    });
+    if (res.ok) await refreshAll();
+  }
+
+  async function handleSendReminder(e: React.FormEvent) {
+    e.preventDefault();
+    if (!remForm.title.trim() || !remForm.message.trim()) return;
+    setSavingRem(true);
+    setRemMsg(null);
+    try {
+      const res = await fetch("/api/admin/reminders", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(remForm),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setRemMsg(data.error || "Failed to send reminder.");
+        return;
+      }
+      setRemForm({
+        storeId: "ALL",
+        type: "ANNOUNCEMENT",
+        title: "",
+        message: "",
+        dueAt: "",
+      });
+      setRemMsg("Reminder pushed to store Web & Mobile POS.");
+      await refreshAll();
+    } finally {
+      setSavingRem(false);
+    }
+  }
+
+  async function handleReminderAction(
+    id: string,
+    action: "DONE" | "DISMISSED" | "DELETE"
+  ) {
+    if (action === "DELETE") {
+      await fetch(`/api/admin/reminders?id=${encodeURIComponent(id)}`, {
+        method: "DELETE",
+      });
+    } else {
+      await fetch("/api/admin/reminders", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id, status: action }),
+      });
+    }
+    await refreshAll();
   }
 
   function openCreatePlanModal() {
@@ -397,7 +540,12 @@ export function AdminConsoleClient({
 
   async function handleTogglePlanFeature(
     plan: SubscriptionPlanDTO,
-    field: "allowWhatsapp" | "allowSms" | "allowCreditLedger" | "isActive"
+    field:
+      | "allowWhatsapp"
+      | "allowSms"
+      | "allowCreditLedger"
+      | "allowBarcodeTags"
+      | "isActive"
   ) {
     const res = await fetch(`/api/admin/plans/${plan.id}`, {
       method: "PATCH",
@@ -414,6 +562,39 @@ export function AdminConsoleClient({
     router.push("/login");
     router.refresh();
   }
+
+  const estimatedMrr = stores.reduce((sum, s) => {
+    if (!s.isActive || s.subscriptionStatus !== "ACTIVE" || !s.plan) return sum;
+    const monthly =
+      s.plan.interval === "YEARLY"
+        ? s.plan.price / 12
+        : s.plan.interval === "LIFETIME"
+        ? 0
+        : s.plan.price;
+    return sum + monthly;
+  }, 0);
+
+  const getStoreDaysLeft = (s: StoreDTO) => {
+    if (!s.planExpiresAt || !serverNowMs) return null;
+    return Math.ceil(
+      (new Date(s.planExpiresAt).getTime() - serverNowMs) / 86400000
+    );
+  };
+
+  const watchlistStores = stores.filter((s) => {
+    const dl = getStoreDaysLeft(s);
+    return (
+      !s.isActive ||
+      s.subscriptionStatus === "EXPIRED" ||
+      s.subscriptionStatus === "SUSPENDED" ||
+      s.subscriptionStatus === "TRIAL" ||
+      (dl !== null && dl <= 7)
+    );
+  });
+
+  const pendingRemindersCount = reminders.filter(
+    (r) => r.status === "PENDING"
+  ).length;
 
   const filteredStores = stores.filter((s) => {
     const resolved = resolveStoreCategoryMeta(s, categories);
@@ -433,30 +614,30 @@ export function AdminConsoleClient({
 
   return (
     <div className="min-h-screen bg-[#F4F6F9]">
-      {/* Top Software Header */}
-      <header className="sticky top-0 z-30 border-b border-slate-800 bg-slate-900 text-white shadow-sm">
+      {/* Top SaaS Command Header */}
+      <header className="sticky top-0 z-30 border-b border-slate-800 bg-gradient-to-r from-slate-950 via-slate-900 to-slate-950 text-white shadow-md">
         <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3 sm:px-6">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500 text-slate-950 font-bold shadow">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-400 to-teal-600 text-slate-950 font-bold shadow">
               <Shield className="h-5 w-5" />
             </div>
             <div>
               <div className="flex items-center gap-2">
                 <h1 className="text-base font-bold tracking-tight">
-                  VastraBill Super Admin
+                  VastraBill Control Tower
                 </h1>
-                <span className="rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
-                  PLATFORM HUB
+                <span className="rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-semibold text-emerald-300 border border-emerald-500/30">
+                  SUPER ADMIN
                 </span>
               </div>
               <p className="text-xs text-slate-400">
-                Manage client stores, subscription plans, and messaging permissions
+                Strict store permissions, verticals, subscription plans &amp; live reminders
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5">
-            <div className="hidden rounded-xl bg-slate-800 p-1 text-xs sm:flex">
+          <div className="flex items-center gap-2">
+            <div className="hidden rounded-xl bg-slate-800/90 p-1 text-xs md:flex">
               <button
                 type="button"
                 onClick={() => setActiveTab("STORES")}
@@ -466,7 +647,24 @@ export function AdminConsoleClient({
                     : "text-slate-300 hover:text-white"
                 }`}
               >
-                Client Stores ({stores.length})
+                Stores ({stores.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab("REMINDERS")}
+                className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-semibold cursor-pointer ${
+                  activeTab === "REMINDERS"
+                    ? "bg-emerald-600 text-white"
+                    : "text-slate-300 hover:text-white"
+                }`}
+              >
+                <Bell className="h-3.5 w-3.5" />
+                Reminders
+                {(watchlistStores.length > 0 || pendingRemindersCount > 0) && (
+                  <span className="rounded-full bg-amber-400 px-1.5 py-0.2 text-[10px] font-extrabold text-slate-950">
+                    {watchlistStores.length + pendingRemindersCount}
+                  </span>
+                )}
               </button>
               <button
                 type="button"
@@ -477,7 +675,7 @@ export function AdminConsoleClient({
                     : "text-slate-300 hover:text-white"
                 }`}
               >
-                Categories ({categories.length})
+                Industries ({categories.length})
               </button>
               <button
                 type="button"
@@ -488,7 +686,7 @@ export function AdminConsoleClient({
                     : "text-slate-300 hover:text-white"
                 }`}
               >
-                Subscription Plans ({plans.length})
+                Plans ({plans.length})
               </button>
             </div>
 
@@ -499,10 +697,13 @@ export function AdminConsoleClient({
                   ? openCreatePlanModal()
                   : setModalOpen(true)
               }
-              className="flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-emerald-700 cursor-pointer"
+              className="flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-bold text-slate-950 shadow-sm transition hover:bg-emerald-400 cursor-pointer"
             >
               <Plus className="h-4 w-4" />
-              {activeTab === "PLANS" ? "Create Plan" : "Create Billing Store"}
+              <span className="hidden sm:inline">
+                {activeTab === "PLANS" ? "Create Plan" : "Create Billing Store"}
+              </span>
+              <span className="sm:hidden">New</span>
             </button>
             <button
               type="button"
@@ -518,81 +719,125 @@ export function AdminConsoleClient({
 
       <main className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6">
         {/* Mobile Tab Switcher */}
-        <div className="flex rounded-xl border border-slate-200 bg-white p-1 text-xs sm:hidden">
+        <div className="grid grid-cols-4 gap-1 rounded-xl border border-slate-200 bg-white p-1 text-[11px] md:hidden">
           <button
             type="button"
             onClick={() => setActiveTab("STORES")}
-            className={`flex-1 rounded-lg py-2 font-bold ${
+            className={`rounded-lg py-2 font-bold ${
               activeTab === "STORES"
                 ? "bg-slate-900 text-white"
                 : "text-slate-600"
             }`}
           >
-            Client Stores ({stores.length})
+            Stores ({stores.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab("REMINDERS")}
+            className={`rounded-lg py-2 font-bold ${
+              activeTab === "REMINDERS"
+                ? "bg-slate-900 text-white"
+                : "text-slate-600"
+            }`}
+          >
+            Alerts ({watchlistStores.length + pendingRemindersCount})
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab("CATEGORIES")}
+            className={`rounded-lg py-2 font-bold ${
+              activeTab === "CATEGORIES"
+                ? "bg-slate-900 text-white"
+                : "text-slate-600"
+            }`}
+          >
+            Verticals ({categories.length})
           </button>
           <button
             type="button"
             onClick={() => setActiveTab("PLANS")}
-            className={`flex-1 rounded-lg py-2 font-bold ${
+            className={`rounded-lg py-2 font-bold ${
               activeTab === "PLANS"
                 ? "bg-slate-900 text-white"
                 : "text-slate-600"
             }`}
           >
-            Subscription Plans ({plans.length})
+            Plans ({plans.length})
           </button>
         </div>
 
-        {/* Platform Stats */}
-        <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
-            <div className="flex items-center justify-between text-xs font-medium text-slate-500">
-              <span>Total Client Stores</span>
+        {/* SaaS Platform KPIs */}
+        <div className="grid grid-cols-2 gap-3.5 lg:grid-cols-5">
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+            <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
+              <span>Active Workspaces</span>
               <Building2 className="h-4 w-4 text-indigo-600" />
             </div>
-            <div className="mt-2 text-2xl font-bold text-slate-900 tabular-nums">
-              {stats.totalStores}
+            <div className="mt-2 text-2xl font-extrabold text-slate-900 tabular-nums">
+              {stats.activeStores}
+              <span className="text-sm font-semibold text-slate-400">
+                /{stats.totalStores}
+              </span>
             </div>
             <div className="mt-0.5 text-[11px] text-emerald-600 font-medium">
-              {stats.activeStores} active workspaces
+              Live Web &amp; App Tenants
             </div>
           </div>
 
-          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
-            <div className="flex items-center justify-between text-xs font-medium text-slate-500">
-              <span>Clothing Retail (Priority)</span>
-              <Shirt className="h-4 w-4 text-emerald-600" />
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+            <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
+              <span>Est. Monthly MRR</span>
+              <TrendingUp className="h-4 w-4 text-emerald-600" />
             </div>
-            <div className="mt-2 text-2xl font-bold text-slate-900 tabular-nums">
-              {stats.clothStores}
+            <div className="mt-2 text-2xl font-extrabold text-slate-900 tabular-nums">
+              {formatINR(estimatedMrr)}
             </div>
             <div className="mt-0.5 text-[11px] text-slate-500">
-              Apparel &amp; fashion outlets
+              Recurring subscription run-rate
             </div>
           </div>
 
-          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
-            <div className="flex items-center justify-between text-xs font-medium text-slate-500">
-              <span>Total Bills Generated</span>
-              <Receipt className="h-4 w-4 text-amber-600" />
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+            <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
+              <span>Platform GTV</span>
+              <CheckCircle2 className="h-4 w-4 text-teal-600" />
             </div>
-            <div className="mt-2 text-2xl font-bold text-slate-900 tabular-nums">
-              {stats.totalBills}
-            </div>
-            <div className="mt-0.5 text-[11px] text-slate-500">
-              Across all client counters
-            </div>
-          </div>
-
-          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
-            <div className="flex items-center justify-between text-xs font-medium text-slate-500">
-              <span>Platform Billing Volume</span>
-              <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-            </div>
-            <div className="mt-2 text-2xl font-bold text-slate-900 tabular-nums">
+            <div className="mt-2 text-2xl font-extrabold text-slate-900 tabular-nums">
               {formatINR(stats.totalRevenue)}
             </div>
             <div className="mt-0.5 text-[11px] text-slate-500">
+              {stats.totalBills.toLocaleString()} paid invoices
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab("REMINDERS")}
+            className="text-left rounded-2xl border border-amber-200 bg-amber-50/70 p-4 shadow-xs transition hover:border-amber-300 hover:bg-amber-50 cursor-pointer"
+          >
+            <div className="flex items-center justify-between text-xs font-semibold text-amber-800">
+              <span>Renewals &amp; Alerts</span>
+              <Bell className="h-4 w-4 text-amber-600" />
+            </div>
+            <div className="mt-2 text-2xl font-extrabold text-amber-950 tabular-nums">
+              {watchlistStores.length}
+            </div>
+            <div className="mt-0.5 text-[11px] font-medium text-amber-700">
+              {pendingRemindersCount} active broadcast notices →
+            </div>
+          </button>
+
+          <div className="col-span-2 lg:col-span-1 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+            <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
+              <span>Verticals &amp; Plans</span>
+              <Sparkles className="h-4 w-4 text-violet-600" />
+            </div>
+            <div className="mt-2 text-2xl font-extrabold text-slate-900 tabular-nums">
+              {categories.length}
+              <span className="mx-1 text-sm font-normal text-slate-400">·</span>
+              {plans.filter((p) => p.isActive).length}
+            </div>
+            <div className="mt-0.5 text-[11px] text-slate-500 truncate">
               {user.email}
             </div>
           </div>
@@ -600,230 +845,596 @@ export function AdminConsoleClient({
 
         {activeTab === "STORES" ? (
           <>
-            {/* Supported Business Categories */}
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-              {(Object.keys(STORE_CATEGORIES) as StoreCategory[]).map(
-                (catKey) => {
-                  const meta = STORE_CATEGORIES[catKey];
-                  const Icon =
-                    catKey === "CLOTH_RETAIL"
-                      ? Shirt
-                      : catKey === "GROCERY"
-                      ? ShoppingBasket
-                      : StoreIcon;
-                  return (
-                    <div
-                      key={catKey}
-                      onClick={() =>
-                        setCatFilter((prev) =>
-                          prev === catKey ? "ALL" : catKey
-                        )
-                      }
-                      className={`cursor-pointer rounded-xl border p-4 transition ${
-                        catFilter === catKey
-                          ? "border-emerald-500 bg-emerald-50/50 ring-2 ring-emerald-200"
-                          : "border-slate-200 bg-white hover:border-slate-300"
-                      }`}
-                    >
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2">
-                          <div className="rounded-lg bg-slate-900 p-2 text-white">
-                            <Icon className="h-4 w-4" />
-                          </div>
-                          <div>
-                            <div className="text-sm font-bold text-slate-900">
-                              {meta.shortLabel}
-                            </div>
-                            <div className="text-[11px] text-slate-500">
-                              {meta.isPrimary
-                                ? "Primary Focus Module"
-                                : "Supported Category"}
-                            </div>
-                          </div>
-                        </div>
-                        {meta.isPrimary && (
-                          <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
-                            PRIORITY
-                          </span>
-                        )}
-                      </div>
-                      <p className="mt-2 text-xs text-slate-600 leading-relaxed">
-                        {meta.description}
-                      </p>
-                    </div>
-                  );
-                }
-              )}
+            {/* Industry Vertical Filter Strip */}
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => setCatFilter("ALL")}
+                className={`rounded-xl border px-3 py-1.5 text-xs font-bold transition cursor-pointer ${
+                  catFilter === "ALL"
+                    ? "border-slate-900 bg-slate-900 text-white"
+                    : "border-slate-200 bg-white text-slate-700 hover:border-slate-300"
+                }`}
+              >
+                All Industries ({stores.length})
+              </button>
+              {categories.map((cat) => {
+                const count = stores.filter(
+                  (s) =>
+                    s.businessCategoryCode === cat.code ||
+                    s.category === cat.code
+                ).length;
+                return (
+                  <button
+                    key={cat.code}
+                    type="button"
+                    onClick={() =>
+                      setCatFilter((prev) =>
+                        prev === cat.code ? "ALL" : cat.code
+                      )
+                    }
+                    className={`rounded-xl border px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                      catFilter === cat.code
+                        ? "border-emerald-600 bg-emerald-600 text-white"
+                        : "border-slate-200 bg-white text-slate-700 hover:border-slate-300"
+                    }`}
+                  >
+                    {cat.shortLabel} {count > 0 ? `(${count})` : ""}
+                  </button>
+                );
+              })}
             </div>
 
-            {/* Search & Filter */}
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3.5 shadow-xs">
-              <div className="relative flex-1 min-w-[240px]">
-                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            {/* Filter & Search Bar */}
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3">
+              <div className="relative flex-1 min-w-[220px]">
+                <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                 <input
                   type="text"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Search stores by name, owner, phone, or city..."
-                  className="w-full rounded-lg border border-slate-200 bg-slate-50 py-2 pl-9 pr-3 text-sm text-slate-900 outline-none focus:border-emerald-600 focus:bg-white"
+                  placeholder="Search client stores by name, owner, phone or city..."
+                  className="w-full rounded-lg border border-slate-200 py-2 pl-9 pr-3 text-xs outline-none focus:border-emerald-600"
                 />
               </div>
+              <div className="flex items-center gap-2 text-xs text-slate-500">
+                <span>
+                  Showing <strong>{filteredStores.length}</strong> stores
+                </span>
+              </div>
+            </div>
 
-              <div className="flex items-center gap-1.5 text-xs">
-                {(["ALL", "CLOTH_RETAIL", "GROCERY", "GENERAL"] as const).map(
-                  (cat) => (
-                    <button
-                      key={cat}
-                      type="button"
-                      onClick={() => setCatFilter(cat)}
-                      className={`rounded-lg px-3 py-1.5 font-semibold transition cursor-pointer ${
-                        catFilter === cat
-                          ? "bg-slate-900 text-white"
-                          : "bg-slate-100 text-slate-600 hover:bg-slate-200"
-                      }`}
+            {/* Stores Grid */}
+            {filteredStores.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center space-y-3">
+                <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-100 text-slate-500">
+                  <StoreIcon className="h-6 w-6" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">
+                    No Client Stores Found
+                  </h3>
+                  <p className="mt-1 text-xs text-slate-500">
+                    Create your first client business workspace with strict industry &amp; module permissions.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setModalOpen(true)}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-700 cursor-pointer"
+                >
+                  <Plus className="h-4 w-4" /> Create Billing Store
+                </button>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+                {filteredStores.map((store) => {
+                  const catMeta = resolveStoreCategoryMeta(store, categories);
+                  const daysLeft = getStoreDaysLeft(store);
+                  const expStr = store.planExpiresAt
+                    ? formatDate(store.planExpiresAt)
+                    : "No expiry";
+                  const maxProd = store.plan?.maxProducts ?? 0;
+                  const usedProd = store._count?.products ?? 0;
+                  const maxBills = store.plan?.maxBillsPerMonth ?? 0;
+                  const monthBills = store._count?.monthlyInvoices ?? 0;
+                  const customOverrideCount = store.featureOverrides
+                    ? Object.keys(store.featureOverrides).length
+                    : 0;
+                  const enabledCount = MODULE_PERMISSION_FIELDS.filter(
+                    (f) => f.group === "MODULES" && catMeta.features[f.key]
+                  ).length;
+                  const cleanWaPhone = store.phone.replace(/\D/g, "");
+                  const waHref =
+                    cleanWaPhone.length >= 10
+                      ? `https://wa.me/${
+                          cleanWaPhone.length === 10
+                            ? `91${cleanWaPhone}`
+                            : cleanWaPhone
+                        }?text=${encodeURIComponent(
+                          `Hello ${store.ownerName}, reminder for your VastraBill POS store "${store.name}" (${store.plan?.name ?? "Plan"} - ${store.subscriptionStatus}, valid till ${expStr}). Please renew to avoid interruption.`
+                        )}`
+                      : null;
+
+                  return (
+                    <div
+                      key={store.id}
+                      className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-xs transition hover:border-slate-300 hover:shadow-md"
                     >
-                      {cat === "ALL"
-                        ? "All Categories"
-                        : STORE_CATEGORIES[cat].shortLabel}
-                    </button>
-                  )
+                      <div>
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span
+                              className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${catMeta.badgeColor}`}
+                            >
+                              {catMeta.shortLabel}
+                            </span>
+                            {customOverrideCount > 0 && (
+                              <span className="rounded-full bg-violet-100 px-2 py-0.5 text-[10px] font-bold text-violet-700">
+                                Custom Perms ({customOverrideCount})
+                              </span>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleToggleActive(store)}
+                            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold cursor-pointer ${
+                              store.isActive
+                                ? "bg-emerald-50 text-emerald-700"
+                                : "bg-rose-50 text-rose-700"
+                            }`}
+                          >
+                            {store.isActive ? (
+                              <>
+                                <PlayCircle className="h-3 w-3" /> Active
+                              </>
+                            ) : (
+                              <>
+                                <PauseCircle className="h-3 w-3" /> Paused
+                              </>
+                            )}
+                          </button>
+                        </div>
+
+                        <h3 className="mt-3 text-lg font-bold text-slate-900">
+                          {store.name}
+                        </h3>
+                        <p className="text-xs text-slate-500">
+                          Owner:{" "}
+                          <strong className="text-slate-700">
+                            {store.ownerName}
+                          </strong>{" "}
+                          · {store.phone}
+                        </p>
+
+                        {/* Subscription & Permissions Bar */}
+                        <div className="mt-2.5 flex items-center justify-between rounded-xl border border-indigo-100 bg-indigo-50/70 px-3 py-2 text-[11px]">
+                          <div className="flex items-center gap-1.5">
+                            <Crown className="h-3.5 w-3.5 text-indigo-600" />
+                            <span className="font-bold text-indigo-900">
+                              {store.plan?.name || "No Plan"}
+                            </span>
+                            <span
+                              className={`rounded px-1.5 py-0.2 text-[9.5px] font-bold ${
+                                store.subscriptionStatus === "ACTIVE"
+                                  ? "bg-emerald-100 text-emerald-800"
+                                  : store.subscriptionStatus === "TRIAL"
+                                  ? "bg-amber-100 text-amber-800"
+                                  : "bg-rose-100 text-rose-800"
+                              }`}
+                            >
+                              {store.subscriptionStatus}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => openSubscriptionModal(store)}
+                            className="inline-flex items-center gap-1 font-bold text-indigo-700 hover:underline cursor-pointer"
+                          >
+                            <Sliders className="h-3 w-3" /> Perms &amp; Plan
+                          </button>
+                        </div>
+
+                        <div className="mt-1.5 flex items-center justify-between px-1 text-[10.5px]">
+                          <span
+                            className={`font-semibold ${
+                              daysLeft !== null && daysLeft <= 0
+                                ? "text-rose-600"
+                                : daysLeft !== null && daysLeft <= 7
+                                ? "text-amber-600"
+                                : "text-slate-500"
+                            }`}
+                          >
+                            {daysLeft !== null
+                              ? daysLeft <= 0
+                                ? `Expired (${expStr})`
+                                : `${daysLeft}d left (${expStr})`
+                              : `Expires: ${expStr}`}
+                          </span>
+                          <span className="font-medium text-slate-600">
+                            {enabledCount}/12 Modules On
+                          </span>
+                        </div>
+
+                        {/* Usage Meters */}
+                        <div className="mt-3 grid grid-cols-3 gap-2 rounded-xl bg-slate-50 p-2.5 text-center">
+                          <div>
+                            <div className="text-sm font-bold text-slate-900 tabular-nums">
+                              {usedProd}
+                              {maxProd > 0 && (
+                                <span className="text-[10px] font-normal text-slate-400">
+                                  /{maxProd}
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[10px] text-slate-500">
+                              Items Quota
+                            </div>
+                          </div>
+                          <div>
+                            <div className="text-sm font-bold text-slate-900 tabular-nums">
+                              {monthBills}
+                              {maxBills > 0 && (
+                                <span className="text-[10px] font-normal text-slate-400">
+                                  /{maxBills}
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[10px] text-slate-500">
+                              Month Bills
+                            </div>
+                          </div>
+                          <div>
+                            <div className="text-sm font-bold text-slate-900">
+                              {store._count?.users ?? 0}
+                            </div>
+                            <div className="text-[10px] text-slate-500">
+                              Staff
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="mt-4 flex items-center justify-between gap-2 border-t border-slate-100 pt-3">
+                        <div className="truncate text-[11px] text-slate-500">
+                          {store.email || "—"}
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {waHref && (
+                            <a
+                              href={waHref}
+                              target="_blank"
+                              rel="noreferrer"
+                              title="Send WhatsApp Renewal Reminder"
+                              className="rounded-xl border border-emerald-200 bg-emerald-50 p-2 text-emerald-700 hover:bg-emerald-100"
+                            >
+                              <MessageSquare className="h-3.5 w-3.5" />
+                            </a>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setRemForm((r) => ({
+                                ...r,
+                                storeId: store.id,
+                                type: "RENEWAL",
+                              }));
+                              setActiveTab("REMINDERS");
+                            }}
+                            title="Send In-App Notice"
+                            className="rounded-xl border border-slate-200 bg-white p-2 text-slate-600 hover:bg-slate-50 cursor-pointer"
+                          >
+                            <Bell className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={openingId === store.id}
+                            onClick={() => handleOpenPos(store.id)}
+                            className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-emerald-600 disabled:opacity-60 cursor-pointer"
+                          >
+                            {openingId === store.id ? "Opening..." : "Open POS"}
+                            <ArrowRight className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </>
+        ) : activeTab === "REMINDERS" ? (
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-5">
+            {/* Renewal & Expiry Watchlist */}
+            <div className="lg:col-span-2 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h2 className="text-sm font-bold text-slate-900">
+                    Subscription Watchlist ({watchlistStores.length})
+                  </h2>
+                  <p className="text-[11px] text-slate-500">
+                    Expired, suspended, trial, or expiring within 7 days
+                  </p>
+                </div>
+                <Clock className="h-4 w-4 text-amber-600" />
+              </div>
+
+              {watchlistStores.length === 0 ? (
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-4 text-xs text-emerald-800">
+                  All active client stores are healthy and up to date.
+                </div>
+              ) : (
+                <div className="space-y-2.5 max-h-[520px] overflow-y-auto pr-1">
+                  {watchlistStores.map((st) => {
+                    const dl = getStoreDaysLeft(st);
+                    const cleanWa = st.phone.replace(/\D/g, "");
+                    const waLink =
+                      cleanWa.length >= 10
+                        ? `https://wa.me/${
+                            cleanWa.length === 10 ? `91${cleanWa}` : cleanWa
+                          }?text=${encodeURIComponent(
+                            `Hello ${st.ownerName}, your VastraBill POS subscription for "${st.name}" requires renewal (${st.subscriptionStatus}). Reply to extend validity by 30 days.`
+                          )}`
+                        : null;
+                    return (
+                      <div
+                        key={st.id}
+                        className="rounded-xl border border-slate-200 p-3 text-xs space-y-2"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <div className="font-bold text-slate-900">
+                              {st.name}
+                            </div>
+                            <div className="text-[11px] text-slate-500">
+                              {st.ownerName} · {st.phone}
+                            </div>
+                          </div>
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                              st.subscriptionStatus === "EXPIRED" ||
+                              (dl !== null && dl <= 0)
+                                ? "bg-rose-100 text-rose-700"
+                                : "bg-amber-100 text-amber-800"
+                            }`}
+                          >
+                            {dl !== null && dl <= 0
+                              ? "EXPIRED"
+                              : dl !== null
+                              ? `${dl}d left`
+                              : st.subscriptionStatus}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => handleQuickRenew(st.id, 30)}
+                            className="rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-emerald-700 cursor-pointer"
+                          >
+                            +30d Renew
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setRemForm({
+                                storeId: st.id,
+                                type: "RENEWAL",
+                                title: `Plan Renewal Due - ${st.name}`,
+                                message: `Your ${
+                                  st.plan?.name ?? "POS"
+                                } plan validity is ${
+                                  dl !== null && dl <= 0
+                                    ? "expired"
+                                    : "expiring soon"
+                                }. Please renew to keep billing uninterrupted.`,
+                                dueAt: "",
+                              })
+                            }
+                            className="rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                          >
+                            Prefill Notice
+                          </button>
+                          {waLink && (
+                            <a
+                              href={waLink}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-100"
+                            >
+                              WhatsApp <ExternalLink className="h-3 w-3" />
+                            </a>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Push Platform Notice + Log */}
+            <div className="lg:col-span-3 space-y-5">
+              <form
+                onSubmit={handleSendReminder}
+                className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-3 text-xs"
+              >
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h2 className="text-sm font-bold text-slate-900">
+                      Send Reminder or Broadcast Notice
+                    </h2>
+                    <p className="text-[11px] text-slate-500">
+                      Delivered live to the store&apos;s Web POS banner &amp; Mobile App Reminders center
+                    </p>
+                  </div>
+                  <Send className="h-4 w-4 text-emerald-600" />
+                </div>
+
+                {remMsg && (
+                  <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 font-medium text-emerald-800">
+                    {remMsg}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <div>
+                    <label className="mb-1 block font-semibold text-slate-700">
+                      Target Store
+                    </label>
+                    <select
+                      value={remForm.storeId}
+                      onChange={(e) =>
+                        setRemForm((r) => ({ ...r, storeId: e.target.value }))
+                      }
+                      className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 outline-none"
+                    >
+                      <option value="ALL">All Client Stores (Broadcast)</option>
+                      {stores.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name} ({s.ownerName})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="mb-1 block font-semibold text-slate-700">
+                      Reminder Type
+                    </label>
+                    <select
+                      value={remForm.type}
+                      onChange={(e) =>
+                        setRemForm((r) => ({ ...r, type: e.target.value }))
+                      }
+                      className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 outline-none"
+                    >
+                      <option value="ANNOUNCEMENT">Announcement</option>
+                      <option value="RENEWAL">Plan Renewal</option>
+                      <option value="PAYMENT_DUE">Subscription Payment Due</option>
+                      <option value="SYSTEM_ALERT">System Maintenance</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="mb-1 block font-semibold text-slate-700">
+                      Due Date (Optional)
+                    </label>
+                    <input
+                      type="date"
+                      value={remForm.dueAt}
+                      onChange={(e) =>
+                        setRemForm((r) => ({ ...r, dueAt: e.target.value }))
+                      }
+                      className="w-full rounded-lg border border-slate-300 px-2.5 py-2 outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="mb-1 block font-semibold text-slate-700">
+                    Notice Title *
+                  </label>
+                  <input
+                    required
+                    value={remForm.title}
+                    onChange={(e) =>
+                      setRemForm((r) => ({ ...r, title: e.target.value }))
+                    }
+                    placeholder="e.g. Monthly GST Return & Plan Renewal Reminder"
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block font-semibold text-slate-700">
+                    Message *
+                  </label>
+                  <textarea
+                    required
+                    rows={2}
+                    value={remForm.message}
+                    onChange={(e) =>
+                      setRemForm((r) => ({ ...r, message: e.target.value }))
+                    }
+                    placeholder="Write clear instructions for store owners & cashiers..."
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none"
+                  />
+                </div>
+
+                <div className="flex justify-end">
+                  <button
+                    type="submit"
+                    disabled={savingRem}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 font-bold text-white hover:bg-emerald-600 cursor-pointer disabled:opacity-60"
+                  >
+                    <Send className="h-3.5 w-3.5" />
+                    {savingRem ? "Sending..." : "Push Reminder"}
+                  </button>
+                </div>
+              </form>
+
+              <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-3">
+                <h3 className="text-sm font-bold text-slate-900">
+                  Reminder &amp; Broadcast History ({reminders.length})
+                </h3>
+                {reminders.length === 0 ? (
+                  <p className="text-xs text-slate-500">
+                    No notices pushed yet.
+                  </p>
+                ) : (
+                  <div className="space-y-2 max-h-[340px] overflow-y-auto pr-1">
+                    {reminders.map((rem) => (
+                      <div
+                        key={rem.id}
+                        className="flex items-start justify-between gap-3 rounded-xl border border-slate-200 p-3 text-xs"
+                      >
+                        <div className="space-y-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="rounded bg-indigo-50 px-2 py-0.5 text-[10px] font-bold text-indigo-700">
+                              {rem.storeName || "All Stores"}
+                            </span>
+                            <span className="rounded bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700">
+                              {rem.type}
+                            </span>
+                            <span
+                              className={`rounded px-2 py-0.5 text-[10px] font-bold ${
+                                rem.status === "PENDING"
+                                  ? "bg-amber-100 text-amber-800"
+                                  : "bg-emerald-100 text-emerald-700"
+                              }`}
+                            >
+                              {rem.status}
+                            </span>
+                          </div>
+                          <div className="font-bold text-slate-900">
+                            {rem.title}
+                          </div>
+                          <p className="text-slate-600">{rem.message}</p>
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          {rem.status === "PENDING" && (
+                            <button
+                              type="button"
+                              onClick={() => handleReminderAction(rem.id, "DONE")}
+                              title="Mark Done"
+                              className="rounded-lg border border-emerald-200 p-1.5 text-emerald-700 hover:bg-emerald-50 cursor-pointer"
+                            >
+                              <Check className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => handleReminderAction(rem.id, "DELETE")}
+                            title="Delete"
+                            className="rounded-lg border border-rose-200 p-1.5 text-rose-600 hover:bg-rose-50 cursor-pointer"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
                 )}
               </div>
             </div>
-
-              {/* Stores Grid */}
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-              {filteredStores.map((store) => {
-                const catMeta = resolveStoreCategoryMeta(store, categories);
-                const expStr = store.planExpiresAt
-                  ? new Date(store.planExpiresAt).toLocaleDateString("en-IN", {
-                      day: "2-digit",
-                      month: "short",
-                      year: "numeric",
-                    })
-                  : "No expiry";
-                return (
-                  <div
-                    key={store.id}
-                    className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-xs transition hover:border-slate-300 hover:shadow-md"
-                  >
-                    <div>
-                      <div className="flex items-start justify-between gap-2">
-                        <span
-                          className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${catMeta.badgeColor}`}
-                        >
-                          {catMeta.shortLabel}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => handleToggleActive(store)}
-                          className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold cursor-pointer ${
-                            store.isActive
-                              ? "bg-emerald-50 text-emerald-700"
-                              : "bg-rose-50 text-rose-700"
-                          }`}
-                        >
-                          {store.isActive ? (
-                            <>
-                              <PlayCircle className="h-3 w-3" /> Active
-                            </>
-                          ) : (
-                            <>
-                              <PauseCircle className="h-3 w-3" /> Paused
-                            </>
-                          )}
-                        </button>
-                      </div>
-
-                      <h3 className="mt-3 text-lg font-bold text-slate-900">
-                        {store.name}
-                      </h3>
-                      <p className="text-xs text-slate-500">
-                        Owner:{" "}
-                        <strong className="text-slate-700">
-                          {store.ownerName}
-                        </strong>{" "}
-                        · {store.phone}
-                      </p>
-
-                      {/* Subscription Badge */}
-                      <div className="mt-2.5 flex items-center justify-between rounded-xl border border-indigo-100 bg-indigo-50/70 px-3 py-2 text-[11px]">
-                        <div className="flex items-center gap-1.5">
-                          <Crown className="h-3.5 w-3.5 text-indigo-600" />
-                          <span className="font-bold text-indigo-900">
-                            {store.plan?.name || "No Plan"}
-                          </span>
-                          <span
-                            className={`rounded px-1.5 py-0.2 text-[9.5px] font-bold ${
-                              store.subscriptionStatus === "ACTIVE"
-                                ? "bg-emerald-100 text-emerald-800"
-                                : store.subscriptionStatus === "TRIAL"
-                                ? "bg-amber-100 text-amber-800"
-                                : "bg-rose-100 text-rose-800"
-                            }`}
-                          >
-                            {store.subscriptionStatus}
-                          </span>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => openSubscriptionModal(store)}
-                          className="font-bold text-indigo-700 hover:underline cursor-pointer"
-                        >
-                          Manage
-                        </button>
-                      </div>
-                      <div className="mt-1 flex items-center justify-between text-[10.5px] text-slate-500 px-1">
-                        <span>Expires: {expStr}</span>
-                        <span>
-                          WA: {store.plan?.allowWhatsapp ? "On" : "Off"} · SMS:{" "}
-                          {store.plan?.allowSms ? "On" : "Off"}
-                        </span>
-                      </div>
-
-                      <div className="mt-3 grid grid-cols-3 gap-2 rounded-xl bg-slate-50 p-2.5 text-center">
-                        <div>
-                          <div className="text-sm font-bold text-slate-900 tabular-nums">
-                            {store._count?.products ?? 0}
-                          </div>
-                          <div className="text-[10px] text-slate-500">Items</div>
-                        </div>
-                        <div>
-                          <div className="text-sm font-bold text-slate-900 tabular-nums">
-                            {store._count?.invoices ?? 0}
-                          </div>
-                          <div className="text-[10px] text-slate-500">Bills</div>
-                        </div>
-                        <div>
-                          <div className="text-sm font-bold text-slate-900">
-                            {store.invoicePrefix}
-                          </div>
-                          <div className="text-[10px] text-slate-500">
-                            Prefix
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="mt-4 flex items-center justify-between gap-2 border-t border-slate-100 pt-3">
-                      <div className="truncate text-[11px] text-slate-500">
-                        Login: {store.email || "—"}
-                      </div>
-                      <button
-                        type="button"
-                        disabled={openingId === store.id}
-                        onClick={() => handleOpenPos(store.id)}
-                        className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-emerald-600 disabled:opacity-60 cursor-pointer"
-                      >
-                        {openingId === store.id ? "Opening..." : "Open POS"}
-                        <ArrowRight className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </>
+          </div>
         ) : activeTab === "CATEGORIES" ? (
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
             <form
@@ -1309,6 +1920,27 @@ export function AdminConsoleClient({
 
                       <button
                         type="button"
+                        onClick={() =>
+                          handleTogglePlanFeature(plan, "allowBarcodeTags")
+                        }
+                        className="flex w-full items-center justify-between rounded-lg border border-slate-200 px-3 py-1.5 hover:bg-slate-50 cursor-pointer"
+                      >
+                        <span className="font-medium text-slate-700">
+                          Barcode Label Tags
+                        </span>
+                        <span
+                          className={`rounded px-2 py-0.5 text-[10px] font-bold ${
+                            plan.allowBarcodeTags
+                              ? "bg-emerald-100 text-emerald-700"
+                              : "bg-slate-100 text-slate-500"
+                          }`}
+                        >
+                          {plan.allowBarcodeTags ? "ENABLED" : "DISABLED"}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
                         onClick={() => handleTogglePlanFeature(plan, "isActive")}
                         className="flex w-full items-center justify-between rounded-lg border border-slate-200 px-3 py-1.5 hover:bg-slate-50 cursor-pointer"
                       >
@@ -1335,19 +1967,21 @@ export function AdminConsoleClient({
         )}
       </main>
 
-      {/* Manage Store Subscription Modal */}
-      {subStore && (
+      {/* Manage Store Subscription, Category & Custom Permissions Modal */}
+      {subStore && (() => {
+        const resolvedModalFeat = getResolvedModalFeatures();
+        return (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
-            <div className="flex items-center justify-between border-b border-slate-200 bg-slate-900 px-5 py-3.5 text-white">
+          <div className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-slate-200 bg-white shadow-2xl">
+            <div className="sticky top-0 z-10 flex items-center justify-between border-b border-slate-200 bg-slate-900 px-5 py-3.5 text-white">
               <div className="flex items-center gap-2">
                 <CalendarClock className="h-5 w-5 text-emerald-400" />
                 <div>
                   <h3 className="text-sm font-bold">
-                    Manage Subscription · {subStore.name}
+                    Manage Permissions &amp; Plan · {subStore.name}
                   </h3>
                   <p className="text-[11px] text-slate-300">
-                    Assign plan, renew validity, or suspend store access
+                    Strict enforcement across Web UI, APIs &amp; Flutter Mobile App
                   </p>
                 </div>
               </div>
@@ -1361,59 +1995,156 @@ export function AdminConsoleClient({
             </div>
 
             <div className="space-y-4 p-5 text-xs">
-              <div>
-                <label className="mb-1 block font-semibold text-slate-700">
-                  Business Category &amp; Panel Modules
-                </label>
-                <select
-                  value={subCategoryCode}
-                  onChange={(e) => setSubCategoryCode(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none"
-                >
-                  {categories.map((cat) => (
-                    <option key={cat.code} value={cat.code}>
-                      {cat.name} ({cat.shortLabel})
-                    </option>
-                  ))}
-                </select>
-                <p className="mt-1 text-[10.5px] text-slate-500">
-                  Changing category immediately adjusts Tables, KDS, Online Orders, Recipes &amp; Catalog fields in this store&apos;s Web &amp; App panel.
-                </p>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div>
+                  <label className="mb-1 block font-semibold text-slate-700">
+                    Business Category
+                  </label>
+                  <select
+                    value={subCategoryCode}
+                    onChange={(e) => setSubCategoryCode(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs font-medium outline-none"
+                  >
+                    {categories.map((cat) => (
+                      <option key={cat.code} value={cat.code}>
+                        {cat.name} ({cat.shortLabel})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="mb-1 block font-semibold text-slate-700">
+                    Subscription Plan
+                  </label>
+                  <select
+                    value={subPlanId}
+                    onChange={(e) => setSubPlanId(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs font-medium outline-none"
+                  >
+                    {plans.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name} ({formatINR(p.price)} / {p.durationDays}d)
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="mb-1 block font-semibold text-slate-700">
+                    Subscription Status
+                  </label>
+                  <select
+                    value={subStatus}
+                    onChange={(e) =>
+                      setSubStatus(e.target.value as SubscriptionStatus)
+                    }
+                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs font-medium outline-none"
+                  >
+                    <option value="ACTIVE">ACTIVE</option>
+                    <option value="TRIAL">TRIAL</option>
+                    <option value="EXPIRED">EXPIRED</option>
+                    <option value="SUSPENDED">SUSPENDED</option>
+                  </select>
+                </div>
               </div>
 
-              <div>
-                <label className="mb-1 block font-semibold text-slate-700">
-                  Subscription Plan
-                </label>
-                <select
-                  value={subPlanId}
-                  onChange={(e) => setSubPlanId(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none"
-                >
-                  {plans.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name} — {formatINR(p.price)} / {p.durationDays} days
-                    </option>
-                  ))}
-                </select>
-              </div>
+              {/* Per-Store Module Permissions Matrix */}
+              <div className="rounded-xl border border-indigo-200 bg-indigo-50/40 p-3.5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="flex items-center gap-1.5 font-bold text-slate-900">
+                      <Sliders className="h-3.5 w-3.5 text-indigo-600" />
+                      Per-Store Strict Module &amp; Catalog Permissions
+                    </div>
+                    <p className="text-[10.5px] text-slate-500">
+                      {subFeatureOverrides
+                        ? "Using custom store overrides on top of category defaults."
+                        : "Inheriting all defaults from selected business category & plan."}
+                    </p>
+                  </div>
+                  {subFeatureOverrides && (
+                    <button
+                      type="button"
+                      onClick={() => setSubFeatureOverrides(null)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-indigo-300 bg-white px-2.5 py-1 text-[11px] font-bold text-indigo-700 hover:bg-indigo-50 cursor-pointer"
+                    >
+                      <RotateCcw className="h-3 w-3" /> Reset to Category Default
+                    </button>
+                  )}
+                </div>
 
-              <div>
-                <label className="mb-1 block font-semibold text-slate-700">
-                  Subscription Status
-                </label>
-                <select
-                  value={subStatus}
-                  onChange={(e) =>
-                    setSubStatus(e.target.value as SubscriptionStatus)
-                  }
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none"
-                >
-                  <option value="ACTIVE">ACTIVE</option>
-                  <option value="TRIAL">TRIAL</option>
-                  <option value="EXPIRED">EXPIRED</option>
-                  <option value="SUSPENDED">SUSPENDED</option>
-                </select>
+                <div>
+                  <div className="mb-1.5 text-[10px] font-extrabold uppercase tracking-wider text-slate-500">
+                    POS App &amp; Web Panels (Disabled modules are blocked in UI &amp; API)
+                  </div>
+                  <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                    {MODULE_PERMISSION_FIELDS.filter(
+                      (f) => f.group === "MODULES"
+                    ).map((f) => {
+                      const on = Boolean(resolvedModalFeat[f.key]);
+                      return (
+                        <button
+                          key={f.key}
+                          type="button"
+                          onClick={() => toggleSubFeature(f.key)}
+                          className={`flex items-center justify-between rounded-lg border px-2.5 py-1.5 text-left transition cursor-pointer ${
+                            on
+                              ? "border-emerald-300 bg-white text-slate-900"
+                              : "border-slate-200 bg-slate-100/80 text-slate-500"
+                          }`}
+                        >
+                          <span className="font-medium">{f.label}</span>
+                          <span
+                            className={`rounded px-1.5 py-0.5 text-[9.5px] font-bold ${
+                              on
+                                ? "bg-emerald-100 text-emerald-700"
+                                : "bg-slate-200 text-slate-600"
+                            }`}
+                          >
+                            {on ? "ALLOWED" : "BLOCKED"}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div>
+                  <div className="mb-1.5 text-[10px] font-extrabold uppercase tracking-wider text-slate-500">
+                    Catalog &amp; Industry Fields
+                  </div>
+                  <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                    {MODULE_PERMISSION_FIELDS.filter(
+                      (f) => f.group === "CATALOG"
+                    ).map((f) => {
+                      const on = Boolean(resolvedModalFeat[f.key]);
+                      return (
+                        <button
+                          key={f.key}
+                          type="button"
+                          onClick={() => toggleSubFeature(f.key)}
+                          className={`flex items-center justify-between rounded-lg border px-2.5 py-1.5 text-left transition cursor-pointer ${
+                            on
+                              ? "border-indigo-300 bg-white text-slate-900"
+                              : "border-slate-200 bg-slate-100/80 text-slate-500"
+                          }`}
+                        >
+                          <span className="font-medium">{f.label}</span>
+                          <span
+                            className={`rounded px-1.5 py-0.5 text-[9.5px] font-bold ${
+                              on
+                                ? "bg-indigo-100 text-indigo-700"
+                                : "bg-slate-200 text-slate-600"
+                            }`}
+                          >
+                            {on ? "ON" : "OFF"}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               </div>
 
               <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2">
@@ -1454,13 +2185,14 @@ export function AdminConsoleClient({
                   onClick={() => handleSaveSubscription()}
                   className="rounded-xl bg-emerald-600 px-5 py-2 font-semibold text-white hover:bg-emerald-700 disabled:opacity-60 cursor-pointer"
                 >
-                  {savingSub ? "Saving..." : "Update Plan"}
+                  {savingSub ? "Saving..." : "Save Permissions & Plan"}
                 </button>
               </div>
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* Create / Edit Plan Modal */}
       {planModalOpen && (

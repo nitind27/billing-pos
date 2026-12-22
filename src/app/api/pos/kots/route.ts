@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getEffectiveStoreId, getSession } from "@/lib/auth";
+import { checkStoreModulePermission } from "@/lib/business-categories-server";
 import { ensureOfflineSyncTable } from "@/lib/offline-sync-server";
 import { prisma } from "@/lib/prisma";
 import { serializeKitchenOrder } from "@/lib/serializers";
@@ -12,6 +13,16 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   await ensureOfflineSyncTable();
+  const perm = await checkStoreModulePermission(
+    storeId,
+    (f) => Boolean(f.enableTablesKot || f.enableKdsKitchen || f.enableOnlineOrders)
+  );
+  if (!perm.allowed) {
+    return NextResponse.json(
+      { error: "KOT / KDS / Online Orders module is disabled by Super Admin." },
+      { status: 403 }
+    );
+  }
 
   const { searchParams } = new URL(request.url);
   const status = searchParams.get("status")?.trim();
@@ -37,6 +48,16 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   await ensureOfflineSyncTable();
+  const perm = await checkStoreModulePermission(
+    storeId,
+    (f) => Boolean(f.enableTablesKot || f.enableKdsKitchen || f.enableOnlineOrders)
+  );
+  if (!perm.allowed) {
+    return NextResponse.json(
+      { error: "KOT / KDS / Online Orders module is disabled by Super Admin." },
+      { status: 403 }
+    );
+  }
 
   try {
     const body = await request.json();
@@ -119,6 +140,16 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   await ensureOfflineSyncTable();
+  const perm = await checkStoreModulePermission(
+    storeId,
+    (f) => Boolean(f.enableTablesKot || f.enableKdsKitchen || f.enableOnlineOrders)
+  );
+  if (!perm.allowed) {
+    return NextResponse.json(
+      { error: "KOT / KDS / Online Orders module is disabled by Super Admin." },
+      { status: 403 }
+    );
+  }
 
   try {
     const body = await request.json();

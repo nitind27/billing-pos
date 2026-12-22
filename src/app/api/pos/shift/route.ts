@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getEffectiveStoreId, getSession } from "@/lib/auth";
+import { checkStoreModulePermission } from "@/lib/business-categories-server";
 import { ensureOfflineSyncTable } from "@/lib/offline-sync-server";
 import { prisma } from "@/lib/prisma";
 import { serializeShiftRegister } from "@/lib/serializers";
@@ -59,6 +60,13 @@ export async function GET() {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   await ensureOfflineSyncTable();
+  const perm = await checkStoreModulePermission(storeId, (f) => Boolean(f.enableShiftClose));
+  if (!perm.allowed) {
+    return NextResponse.json(
+      { error: "Day-End Shift Register module is disabled by Super Admin." },
+      { status: 403 }
+    );
+  }
 
   const [openShift, recentShifts] = await Promise.all([
     prisma.shiftRegister.findFirst({
@@ -95,6 +103,13 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   await ensureOfflineSyncTable();
+  const perm = await checkStoreModulePermission(storeId, (f) => Boolean(f.enableShiftClose));
+  if (!perm.allowed) {
+    return NextResponse.json(
+      { error: "Day-End Shift Register module is disabled by Super Admin." },
+      { status: 403 }
+    );
+  }
 
   try {
     const body = await request.json();

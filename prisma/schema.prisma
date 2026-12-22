@@ -123,6 +123,7 @@ model Store {
   tagline              String?
   signatureText        String?
   businessCategoryCode String?
+  featureOverridesJson String?             @db.LongText
   isActive             Boolean             @default(true)
   planId             String?
   plan               SubscriptionPlan?   @relation(fields: [planId], references: [id], onDelete: SetNull)
@@ -689,4 +690,22 @@ model ShiftRegister {
 
   @@index([storeId, status, openedAt])
   @@map("shiftregister")
+}
+
+model StoreReminder {
+  id          String    @id @default(cuid())
+  storeId     String?   // null = All Stores Platform Broadcast from Super Admin
+  title       String
+  message     String    @db.Text
+  type        String    @default("GENERAL") // RENEWAL | PAYMENT_DUE | STOCK_EXPIRY | ANNOUNCEMENT | GENERAL
+  dueAt       DateTime?
+  targetPhone String?
+  targetName  String?
+  status      String    @default("PENDING") // PENDING | SENT | DONE | DISMISSED
+  createdBy   String    @default("SUPER_ADMIN")
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([storeId, status, createdAt])
+  @@map("storereminder")
 }

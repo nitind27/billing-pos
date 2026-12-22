@@ -184,6 +184,25 @@ export async function POST(request: Request) {
     }
 
     await ensureOfflineSyncTable();
+    const [storeWithPlan, currentCount] = await Promise.all([
+      prisma.store.findUnique({
+        where: { id: storeId },
+        include: { plan: true },
+      }),
+      prisma.product.count({ where: { storeId, isActive: true } }),
+    ]);
+    if (
+      storeWithPlan?.plan &&
+      storeWithPlan.plan.maxProducts > 0 &&
+      currentCount >= storeWithPlan.plan.maxProducts
+    ) {
+      return NextResponse.json(
+        {
+          error: `Product limit reached (${currentCount}/${storeWithPlan.plan.maxProducts}) for plan "${storeWithPlan.plan.name}". Ask Super Admin to upgrade your plan.`,
+        },
+        { status: 403 }
+      );
+    }
     const barcode =
       String(body?.barcode ?? "").trim() || generateBarcodeValue("890");
     const sku =

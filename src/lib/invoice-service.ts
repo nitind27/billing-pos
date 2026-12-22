@@ -1,4 +1,5 @@
 import { DiscountType, PaymentMode, PaymentStatus } from "@prisma/client";
+import { hydrateStoreCategoryFeatures } from "@/lib/business-categories-server";
 import { ensureOfflineSyncTable } from "@/lib/offline-sync-server";
 import { prisma } from "@/lib/prisma";
 import { serializeInvoice, serializeProduct } from "@/lib/serializers";
@@ -68,7 +69,7 @@ export async function executeInvoiceCreation(params: {
   const result = await prisma.$transaction(async (tx) => {
     const store = await tx.store.findUnique({
       where: { id: storeId },
-      include: { messagingConfig: true },
+      include: { messagingConfig: true, plan: true },
     });
     if (!store) {
       throw new Error("STORE_NOT_FOUND");
@@ -78,6 +79,30 @@ export async function executeInvoiceCreation(params: {
       store.subscriptionStatus === "SUSPENDED"
     ) {
       throw new Error("SUBSCRIPTION_INACTIVE");
+    }
+
+    const effectiveFeatures = await hydrateStoreCategoryFeatures(store);
+    if (!isEstimate && paymentMode === "CREDIT" && !effectiveFeatures.enableCreditLedger) {
+      throw new Error("CREDIT_DISABLED_FOR_STORE");
+    }
+
+    if (!isEstimate && store.plan && store.plan.maxBillsPerMonth > 0) {
+      const monthStart = new Date();
+      monthStart.setDate(1);
+      monthStart.setHours(0, 0, 0, 0);
+      const monthBills = await tx.invoice.count({
+        where: {
+          storeId,
+          docType: "TAX_INVOICE",
+          status: { not: "CANCELLED" },
+          createdAt: { gte: monthStart },
+        },
+      });
+      if (monthBills >= store.plan.maxBillsPerMonth) {
+        throw new Error(
+          `PLAN_BILL_LIMIT:${monthBills}/${store.plan.maxBillsPerMonth} (${store.plan.name})`
+        );
+      }
     }
 
     const productIds = rawItems

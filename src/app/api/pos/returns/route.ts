@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getEffectiveStoreId, getSession } from "@/lib/auth";
+import { checkStoreModulePermission } from "@/lib/business-categories-server";
 import { prisma } from "@/lib/prisma";
 import { ensureOfflineSyncTable } from "@/lib/offline-sync-server";
 import { executeReturnExchange } from "@/lib/return-exchange-service";
@@ -13,6 +14,13 @@ export async function GET(request: Request) {
   }
 
   await ensureOfflineSyncTable();
+  const perm = await checkStoreModulePermission(storeId, (f) => Boolean(f.enableReturnExchange));
+  if (!perm.allowed) {
+    return NextResponse.json(
+      { error: "Return & Exchange module is disabled by Super Admin." },
+      { status: 403 }
+    );
+  }
   const { searchParams } = new URL(request.url);
   const invoiceNo = searchParams.get("invoiceNo")?.trim() ?? "";
   const barcode = searchParams.get("barcode")?.trim() ?? "";
@@ -92,6 +100,14 @@ export async function POST(request: Request) {
   const storeId = await getEffectiveStoreId(session);
   if (!session || !storeId) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  await ensureOfflineSyncTable();
+  const perm = await checkStoreModulePermission(storeId, (f) => Boolean(f.enableReturnExchange));
+  if (!perm.allowed) {
+    return NextResponse.json(
+      { error: "Return & Exchange module is disabled by Super Admin." },
+      { status: 403 }
+    );
   }
 
   try {

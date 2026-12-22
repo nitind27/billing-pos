@@ -85,6 +85,24 @@ export async function POST(request: Request) {
         { status: 403 }
       );
     }
+    if (error instanceof Error && error.message === "CREDIT_DISABLED_FOR_STORE") {
+      return NextResponse.json(
+        {
+          error:
+            "Credit / Udhaar billing is disabled for this store by Super Admin.",
+        },
+        { status: 403 }
+      );
+    }
+    if (error instanceof Error && error.message.startsWith("PLAN_BILL_LIMIT:")) {
+      const detail = error.message.slice("PLAN_BILL_LIMIT:".length);
+      return NextResponse.json(
+        {
+          error: `Monthly bill quota reached (${detail}). Contact Super Admin to upgrade plan.`,
+        },
+        { status: 403 }
+      );
+    }
     if (
       error instanceof Error &&
       error.message === "CUSTOMER_PHONE_REQUIRED_FOR_CREDIT"

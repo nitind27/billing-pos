@@ -8,9 +8,11 @@ import type {
   ReturnExchange,
   ShiftRegister,
   Store,
+  StoreReminder,
   SubscriptionPlan,
 } from "@prisma/client";
 import type {
+  BusinessCategoryFeatures,
   CouponDTO,
   DiningTableDTO,
   InvoiceDTO,
@@ -22,6 +24,7 @@ import type {
   ReturnLineItemDTO,
   ShiftRegisterDTO,
   StoreDTO,
+  StoreReminderDTO,
   SubscriptionPlanDTO,
 } from "@/types/pos";
 
@@ -77,6 +80,17 @@ export function serializeStore(
     tagline: store.tagline ?? null,
     signatureText: store.signatureText ?? null,
     businessCategoryCode: store.businessCategoryCode ?? null,
+    featureOverrides: (() => {
+      try {
+        if (!store.featureOverridesJson) return null;
+        const parsed = JSON.parse(store.featureOverridesJson);
+        return parsed && typeof parsed === "object"
+          ? (parsed as Partial<BusinessCategoryFeatures>)
+          : null;
+      } catch {
+        return null;
+      }
+    })(),
     isActive: store.isActive,
     planId: store.planId,
     subscriptionStatus: store.subscriptionStatus,
@@ -309,5 +323,25 @@ export function serializeShiftRegister(s: ShiftRegister): ShiftRegisterDTO {
     notes: s.notes,
     openedAt: s.openedAt.toISOString(),
     closedAt: s.closedAt ? s.closedAt.toISOString() : null,
+  };
+}
+
+export function serializeReminder(
+  r: StoreReminder,
+  storeName?: string | null
+): StoreReminderDTO {
+  return {
+    id: r.id,
+    storeId: r.storeId,
+    storeName: storeName ?? null,
+    title: r.title,
+    message: r.message,
+    type: r.type,
+    dueAt: r.dueAt ? r.dueAt.toISOString() : null,
+    targetPhone: r.targetPhone,
+    targetName: r.targetName,
+    status: r.status,
+    createdBy: r.createdBy,
+    createdAt: r.createdAt.toISOString(),
   };
 }

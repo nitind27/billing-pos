@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getEffectiveStoreId, getSession } from "@/lib/auth";
+import { checkStoreModulePermission } from "@/lib/business-categories-server";
 import { ensureOfflineSyncTable } from "@/lib/offline-sync-server";
 import { prisma } from "@/lib/prisma";
 
@@ -11,6 +12,13 @@ export async function GET(request: Request) {
   }
 
   await ensureOfflineSyncTable();
+  const perm = await checkStoreModulePermission(storeId, (f) => Boolean(f.enableExpenses));
+  if (!perm.allowed) {
+    return NextResponse.json(
+      { error: "Cashbook & Expenses module is disabled by Super Admin." },
+      { status: 403 }
+    );
+  }
   const { searchParams } = new URL(request.url);
   const days = Math.min(365, Math.max(1, Number(searchParams.get("days") ?? 30) || 30));
   const since = new Date(Date.now() - days * 86400000);
@@ -96,6 +104,13 @@ export async function POST(request: Request) {
   }
 
   await ensureOfflineSyncTable();
+  const perm = await checkStoreModulePermission(storeId, (f) => Boolean(f.enableExpenses));
+  if (!perm.allowed) {
+    return NextResponse.json(
+      { error: "Cashbook & Expenses module is disabled by Super Admin." },
+      { status: 403 }
+    );
+  }
   try {
     const body = await request.json();
     const title = String(body?.title ?? "").trim();
@@ -147,6 +162,13 @@ export async function DELETE(request: Request) {
   const storeId = await getEffectiveStoreId(session);
   if (!session || !storeId) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  const perm = await checkStoreModulePermission(storeId, (f) => Boolean(f.enableExpenses));
+  if (!perm.allowed) {
+    return NextResponse.json(
+      { error: "Cashbook & Expenses module is disabled by Super Admin." },
+      { status: 403 }
+    );
   }
   const { searchParams } = new URL(request.url);
   const id = searchParams.get("id")?.trim();

@@ -57,6 +57,7 @@ export interface StoreDTO {
   tagline: string | null;
   signatureText: string | null;
   businessCategoryCode: string | null;
+  featureOverrides?: Partial<BusinessCategoryFeatures> | null;
   categoryFeatures?: BusinessCategoryFeatures;
   isActive: boolean;
   planId: string | null;
@@ -68,6 +69,7 @@ export interface StoreDTO {
     products: number;
     invoices: number;
     users: number;
+    monthlyInvoices?: number;
   };
 }
 
@@ -485,4 +487,19 @@ export interface ShiftRegisterDTO {
   notes: string | null;
   openedAt: string;
   closedAt: string | null;
+}
+
+export interface StoreReminderDTO {
+  id: string;
+  storeId: string | null;
+  storeName?: string | null;
+  title: string;
+  message: string;
+  type: "RENEWAL" | "PAYMENT_DUE" | "STOCK_EXPIRY" | "ANNOUNCEMENT" | "GENERAL" | string;
+  dueAt: string | null;
+  targetPhone: string | null;
+  targetName: string | null;
+  status: "PENDING" | "SENT" | "DONE" | "DISMISSED" | string;
+  createdBy: string;
+  createdAt: string;
 }

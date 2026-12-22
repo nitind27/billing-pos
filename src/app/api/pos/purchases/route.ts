@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getEffectiveStoreId, getSession, isManagerOrOwner } from "@/lib/auth";
+import { checkStoreModulePermission } from "@/lib/business-categories-server";
 import { ensureOfflineSyncTable } from "@/lib/offline-sync-server";
 import { prisma } from "@/lib/prisma";
 
@@ -10,6 +11,13 @@ export async function GET() {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   await ensureOfflineSyncTable();
+  const perm = await checkStoreModulePermission(storeId, (f) => Boolean(f.enablePurchases));
+  if (!perm.allowed) {
+    return NextResponse.json(
+      { error: "Purchases module is disabled for this store by Super Admin." },
+      { status: 403 }
+    );
+  }
 
   const purchases = await prisma.purchase.findMany({
     where: { storeId },
@@ -57,6 +65,13 @@ export async function POST(request: Request) {
   const storeId = await getEffectiveStoreId(session);
   if (!session || !storeId) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  const perm = await checkStoreModulePermission(storeId, (f) => Boolean(f.enablePurchases));
+  if (!perm.allowed) {
+    return NextResponse.json(
+      { error: "Purchases module is disabled for this store by Super Admin." },
+      { status: 403 }
+    );
   }
   if (!isManagerOrOwner(session.role)) {
     return NextResponse.json(

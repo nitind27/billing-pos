@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getEffectiveStoreId, getSession } from "@/lib/auth";
+import { checkStoreModulePermission } from "@/lib/business-categories-server";
 import { ensureOfflineSyncTable } from "@/lib/offline-sync-server";
 import { prisma } from "@/lib/prisma";
 import { serializeCoupon } from "@/lib/serializers";
@@ -11,6 +12,13 @@ export async function GET() {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   await ensureOfflineSyncTable();
+  const perm = await checkStoreModulePermission(storeId, (f) => Boolean(f.enableCrmLoyalty));
+  if (!perm.allowed) {
+    return NextResponse.json(
+      { error: "CRM Loyalty & Coupons module is disabled by Super Admin." },
+      { status: 403 }
+    );
+  }
 
   const [customers, coupons] = await Promise.all([
     prisma.customer.findMany({
@@ -58,6 +66,13 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   await ensureOfflineSyncTable();
+  const perm = await checkStoreModulePermission(storeId, (f) => Boolean(f.enableCrmLoyalty));
+  if (!perm.allowed) {
+    return NextResponse.json(
+      { error: "CRM Loyalty & Coupons module is disabled by Super Admin." },
+      { status: 403 }
+    );
+  }
 
   try {
     const body = await request.json();

@@ -150,6 +150,7 @@ export async function ensureOfflineSyncTable(): Promise<void> {
     await ensureColumn("store", "tagline", "VARCHAR(191) NULL").catch(() => {});
     await ensureColumn("store", "signatureText", "VARCHAR(191) NULL").catch(() => {});
     await ensureColumn("store", "businessCategoryCode", "VARCHAR(191) NULL").catch(() => {});
+    await ensureColumn("store", "featureOverridesJson", "LONGTEXT NULL").catch(() => {});
     await ensureColumn("customer", "partyType", "VARCHAR(191) NOT NULL DEFAULT 'CUSTOMER'").catch(() => {});
     await ensureColumn("customer", "creditLimit", "DECIMAL(12, 2) NOT NULL DEFAULT 0.00").catch(() => {});
     await ensureColumn("customer", "isFixed", "BOOLEAN NOT NULL DEFAULT false").catch(() => {});
@@ -272,6 +273,24 @@ export async function ensureOfflineSyncTable(): Promise<void> {
         \`closedAt\` DATETIME(3) NULL,
         PRIMARY KEY (\`id\`),
         INDEX \`shiftregister_storeId_status_openedAt_idx\`(\`storeId\`, \`status\`, \`openedAt\`)
+      ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci
+    `);
+    await prisma.$executeRawUnsafe(`
+      CREATE TABLE IF NOT EXISTS \`storereminder\` (
+        \`id\` VARCHAR(191) NOT NULL,
+        \`storeId\` VARCHAR(191) NULL,
+        \`title\` VARCHAR(191) NOT NULL,
+        \`message\` TEXT NOT NULL,
+        \`type\` VARCHAR(191) NOT NULL DEFAULT 'GENERAL',
+        \`dueAt\` DATETIME(3) NULL,
+        \`targetPhone\` VARCHAR(191) NULL,
+        \`targetName\` VARCHAR(191) NULL,
+        \`status\` VARCHAR(191) NOT NULL DEFAULT 'PENDING',
+        \`createdBy\` VARCHAR(191) NOT NULL DEFAULT 'SUPER_ADMIN',
+        \`createdAt\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+        \`updatedAt\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+        PRIMARY KEY (\`id\`),
+        INDEX \`storereminder_storeId_status_createdAt_idx\`(\`storeId\`, \`status\`, \`createdAt\`)
       ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci
     `);
     syncTableEnsured = true;

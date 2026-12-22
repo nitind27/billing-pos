@@ -6,6 +6,7 @@ import {
   AlertTriangle,
   ArrowRight,
   Banknote,
+  Bell,
   BookOpen,
   Calculator,
   ChefHat,
@@ -34,6 +35,7 @@ import type {
   InvoiceDTO,
   ProductDTO,
   StoreDTO,
+  StoreReminderDTO,
 } from "@/types/pos";
 import {
   getVerticalTerminology,
@@ -48,6 +50,8 @@ interface PosCommandCenterClientProps {
   businessCategories?: BusinessCategoryDTO[];
   userRole: string;
   userName: string;
+  pendingReminders?: StoreReminderDTO[];
+  planDaysLeft?: number | null;
   summary: {
     todaySales: number;
     todayBills: number;
@@ -72,6 +76,8 @@ export function PosCommandCenterClient({
   businessCategories,
   userRole,
   userName,
+  pendingReminders = [],
+  planDaysLeft = null,
   summary: initialSummary,
   lowStockProducts: initialLowStock,
   recentInvoices: initialRecent,
@@ -258,6 +264,13 @@ export function PosCommandCenterClient({
           color: "bg-violet-600 text-white",
         },
         {
+          href: "/pos/reminders",
+          title: "Reminders & Notices",
+          desc: `${pendingReminders.length} pending follow-ups, Udhaar & Admin alerts`,
+          icon: Bell,
+          color: "bg-indigo-600 text-white",
+        },
+        {
           href: "/pos/profile",
           title: "My Profile & Bill Logo",
           desc: "Logo, tagline, signature, invoice prefix",
@@ -361,6 +374,37 @@ export function PosCommandCenterClient({
 
   return (
     <div className="h-full overflow-y-auto bg-slate-50/70 p-4 sm:p-6 space-y-6">
+      {/* Live Plan Expiry & Super Admin Reminder Strip */}
+      {(pendingReminders.length > 0 || (planDaysLeft !== null && planDaysLeft <= 7)) && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-indigo-200 bg-linear-to-r from-indigo-50 via-white to-amber-50 px-4 py-3 text-xs shadow-2xs">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-indigo-600 text-white">
+              <Bell className="h-4 w-4" />
+            </div>
+            <div className="min-w-0">
+              <div className="font-extrabold text-slate-900 truncate">
+                {planDaysLeft !== null && planDaysLeft <= 7
+                  ? planDaysLeft < 0
+                    ? `Subscription Expired (${Math.abs(planDaysLeft)}d ago) — Contact Super Admin`
+                    : `Plan Renewal Reminder: ${planDaysLeft} day(s) left (${store.plan?.name || "Plan"})`
+                  : pendingReminders[0]?.title}
+              </div>
+              <div className="text-[11px] text-slate-600 truncate">
+                {pendingReminders[0]
+                  ? `${pendingReminders[0].createdBy === "SUPER_ADMIN" ? "Super Admin Notice: " : ""}${pendingReminders[0].message}`
+                  : "Renew your subscription on time to prevent billing interruption."}
+              </div>
+            </div>
+          </div>
+          <Link
+            href="/pos/reminders"
+            className="shrink-0 rounded-xl bg-slate-900 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-indigo-600"
+          >
+            View All ({pendingReminders.length}) →
+          </Link>
+        </div>
+      )}
+
       {/* Hero Retail Command Header */}
       <div className="relative overflow-hidden rounded-3xl bg-linear-to-br from-slate-900 via-slate-900 to-emerald-950 p-5 sm:p-6 text-white shadow-lg">
         <div className="flex flex-wrap items-center justify-between gap-4">

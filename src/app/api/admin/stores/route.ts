@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { StoreCategory, UserRole } from "@prisma/client";
 import { getSession } from "@/lib/auth";
+import { hydrateStoreCategoryFeatures } from "@/lib/business-categories-server";
+import { ensureOfflineSyncTable } from "@/lib/offline-sync-server";
 import { prisma } from "@/lib/prisma";
 import { serializeStore } from "@/lib/serializers";
 import { slugify } from "@/lib/format";
@@ -11,8 +13,13 @@ export async function GET() {
   if (!session || session.role !== "SUPER_ADMIN") {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
+  await ensureOfflineSyncTable();
 
-  const [stores, invoiceAgg] = await Promise.all([
+  const monthStart = new Date();
+  monthStart.setDate(1);
+  monthStart.setHours(0, 0, 0, 0);
+
+  const [stores, invoiceAgg, monthlyGroups] = await Promise.all([
     prisma.store.findMany({
       orderBy: { createdAt: "desc" },
       include: {
@@ -31,10 +38,33 @@ export async function GET() {
       _sum: { grandTotal: true },
       _count: { id: true },
     }),
+    prisma.invoice.groupBy({
+      by: ["storeId"],
+      where: {
+        status: { not: "CANCELLED" },
+        docType: "TAX_INVOICE",
+        createdAt: { gte: monthStart },
+      },
+      _count: { id: true },
+    }),
   ]);
 
+  const monthCountMap = new Map(monthlyGroups.map((g) => [g.storeId, g._count.id]));
+  const enrichedStores = await Promise.all(
+    stores.map(async (s) => ({
+      ...serializeStore(s),
+      categoryFeatures: await hydrateStoreCategoryFeatures(s),
+      _count: {
+        products: s._count.products,
+        invoices: s._count.invoices,
+        users: s._count.users,
+        monthlyInvoices: monthCountMap.get(s.id) ?? 0,
+      },
+    }))
+  );
+
   return NextResponse.json({
-    stores: stores.map(serializeStore),
+    stores: enrichedStores,
     stats: {
       totalStores: stores.length,
       activeStores: stores.filter((s) => s.isActive).length,
@@ -133,6 +163,10 @@ export async function POST(request: Request) {
           slug,
           category,
           businessCategoryCode,
+          featureOverridesJson:
+            body?.featureOverrides && typeof body.featureOverrides === "object"
+              ? JSON.stringify(body.featureOverrides)
+              : null,
           ownerName,
           phone,
           email: ownerEmail,

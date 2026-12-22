@@ -701,6 +701,7 @@ export const STORE_CATEGORIES: Record<StoreCategory, CategoryMeta> = {
 export function resolveStoreCategoryMeta(
   store: Pick<StoreDTO, "category" | "businessCategoryCode"> & {
     categoryFeatures?: BusinessCategoryFeatures;
+    featureOverrides?: Partial<BusinessCategoryFeatures> | null;
   },
   dynamicList?: BusinessCategoryDTO[]
 ): CategoryMeta {
@@ -710,9 +711,23 @@ export function resolveStoreCategoryMeta(
     STORE_CATEGORIES[store.category] ||
     STORE_CATEGORIES.GENERAL;
 
+  const mergeOverrides = (base: ResolvedCategoryFeatures): ResolvedCategoryFeatures => {
+    if (store.categoryFeatures) {
+      return normalizeCategoryFeatures(store.categoryFeatures, base);
+    }
+    if (store.featureOverrides) {
+      return normalizeCategoryFeatures(store.featureOverrides, base);
+    }
+    return base;
+  };
+
   if (code && dynamicList && dynamicList.length > 0) {
     const dyn = dynamicList.find((c) => c.code === code);
     if (dyn) {
+      const catFeatures = normalizeCategoryFeatures(
+        dyn.features,
+        presetFallback.features
+      );
       return {
         key: store.category,
         code: dyn.code,
@@ -730,25 +745,15 @@ export function resolveStoreCategoryMeta(
         unitPresets: dyn.unitPresets.length > 0 ? dyn.unitPresets : ["pcs"],
         defaultHsn: dyn.defaultHsn || "2106",
         defaultGstRate: dyn.defaultGstRate,
-        features: normalizeCategoryFeatures(
-          dyn.features,
-          presetFallback.features
-        ),
+        features: mergeOverrides(catFeatures),
       };
     }
   }
 
-  if (store.categoryFeatures) {
-    return {
-      ...presetFallback,
-      features: normalizeCategoryFeatures(
-        store.categoryFeatures,
-        presetFallback.features
-      ),
-    };
-  }
-
-  return presetFallback;
+  return {
+    ...presetFallback,
+    features: mergeOverrides(presetFallback.features),
+  };
 }
 
 export function getVerticalTerminology(catMeta: CategoryMeta) {

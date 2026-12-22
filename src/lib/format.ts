@@ -28,6 +28,26 @@ export function formatDateTime(date: string | Date): string {
   }).format(d);
 }
 
+export function formatDate(date: string | Date): string {
+  const d = typeof date === "string" ? new Date(date) : date;
+  return new Intl.DateTimeFormat("en-IN", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  }).format(d);
+}
+
+export function currentEpochMs(): number {
+  return Date.now();
+}
+
+export function computeDaysRemaining(
+  expiresAt?: Date | string | null
+): number | null {
+  if (!expiresAt) return null;
+  return Math.ceil((new Date(expiresAt).getTime() - Date.now()) / 86400000);
+}
+
 export function slugify(text: string): string {
   return text
     .toLowerCase()

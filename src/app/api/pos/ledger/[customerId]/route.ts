@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import type { PaymentMode } from "@prisma/client";
 import { getEffectiveStoreId, getSession } from "@/lib/auth";
+import { checkStoreModulePermission } from "@/lib/business-categories-server";
 import { prisma } from "@/lib/prisma";
 
 export async function GET(
@@ -11,6 +12,13 @@ export async function GET(
   const storeId = await getEffectiveStoreId(session);
   if (!session || !storeId) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  const perm = await checkStoreModulePermission(storeId, (f) => Boolean(f.enableCreditLedger));
+  if (!perm.allowed) {
+    return NextResponse.json(
+      { error: "Credit Ledger / Udhaar module is disabled by Super Admin." },
+      { status: 403 }
+    );
   }
 
   const { customerId } = await context.params;
@@ -95,6 +103,13 @@ export async function POST(
   const storeId = await getEffectiveStoreId(session);
   if (!session || !storeId) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  const perm = await checkStoreModulePermission(storeId, (f) => Boolean(f.enableCreditLedger));
+  if (!perm.allowed) {
+    return NextResponse.json(
+      { error: "Credit Ledger / Udhaar module is disabled by Super Admin." },
+      { status: 403 }
+    );
   }
 
   try {

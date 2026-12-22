@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { StoreCategory, type SubscriptionStatus } from "@prisma/client";
 import { getSession } from "@/lib/auth";
+import { hydrateStoreCategoryFeatures } from "@/lib/business-categories-server";
 import { prisma } from "@/lib/prisma";
 import { serializeStore } from "@/lib/serializers";
 
@@ -68,6 +69,11 @@ export async function PATCH(
                 .toUpperCase(),
             }
           : {}),
+        ...(body.featureOverrides === null
+          ? { featureOverridesJson: null }
+          : body.featureOverrides && typeof body.featureOverrides === "object"
+          ? { featureOverridesJson: JSON.stringify(body.featureOverrides) }
+          : {}),
         ...(typeof body.category === "string" &&
         Object.values(StoreCategory).includes(body.category as StoreCategory)
           ? { category: body.category as StoreCategory }
@@ -94,7 +100,12 @@ export async function PATCH(
       },
     });
 
-    return NextResponse.json({ store: serializeStore(updated) });
+    return NextResponse.json({
+      store: {
+        ...serializeStore(updated),
+        categoryFeatures: await hydrateStoreCategoryFeatures(updated),
+      },
+    });
   } catch (error) {
     console.error("Update store error:", error);
     return NextResponse.json(

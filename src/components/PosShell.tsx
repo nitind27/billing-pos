@@ -6,6 +6,7 @@ import {
   AlertTriangle,
   ArrowLeftRight,
   BarChart3,
+  Bell,
   BookOpen,
   Calculator,
   ChefHat,
@@ -108,6 +109,7 @@ const getNavItems = (catMeta: CategoryMeta, role: AuthUserDTO["role"]) => {
       ? [{ href: "/pos/shift", label: "Day Close", icon: Clock }]
       : []),
     { href: "/pos/alerts", label: "Alerts", icon: AlertTriangle },
+    { href: "/pos/reminders", label: "Reminders", icon: Bell },
     { href: "/pos/reports", label: "GST & P&L", icon: FileSpreadsheet },
     { href: "/pos/dashboard", label: "Summary", icon: BarChart3 },
     ...(canManage ? [{ href: "/pos/staff", label: "Staff", icon: Users }] : []),

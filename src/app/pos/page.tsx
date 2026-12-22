@@ -1,11 +1,18 @@
 import { computeStoreAlerts } from "@/lib/alerts-service";
+import { computeDaysRemaining } from "@/lib/format";
+import { ensureOfflineSyncTable } from "@/lib/offline-sync-server";
 import { requirePosContext } from "@/lib/pos-context";
 import { prisma } from "@/lib/prisma";
-import { serializeInvoice, serializeProduct } from "@/lib/serializers";
+import {
+  serializeInvoice,
+  serializeProduct,
+  serializeReminder,
+} from "@/lib/serializers";
 import { PosCommandCenterClient } from "@/components/PosCommandCenterClient";
 
 export default async function PosHomePage() {
   const { session, store, businessCategories } = await requirePosContext();
+  await ensureOfflineSyncTable();
   const startOfDay = new Date();
   startOfDay.setHours(0, 0, 0, 0);
 
@@ -17,6 +24,7 @@ export default async function PosHomePage() {
     recentInvoices,
     customerAgg,
     alerts,
+    pendingReminders,
   ] = await Promise.all([
     prisma.invoice.findMany({
       where: {
@@ -61,6 +69,14 @@ export default async function PosHomePage() {
       _sum: { balanceDue: true },
     }),
     computeStoreAlerts(store.id),
+    prisma.storeReminder.findMany({
+      where: {
+        OR: [{ storeId: store.id }, { storeId: null }],
+        status: "PENDING",
+      },
+      orderBy: [{ createdAt: "desc" }],
+      take: 10,
+    }),
   ]);
 
   let todaySales = 0;
@@ -81,6 +97,7 @@ export default async function PosHomePage() {
   const lowStock = allActiveProducts.filter(
     (p) => Number(p.stockQty) <= Number(p.lowStockAt)
   );
+  const planDaysLeft = computeDaysRemaining(store.planExpiresAt);
 
   return (
     <PosCommandCenterClient
@@ -88,6 +105,10 @@ export default async function PosHomePage() {
       businessCategories={businessCategories}
       userRole={session.role}
       userName={session.name}
+      pendingReminders={pendingReminders.map((r) =>
+        serializeReminder(r, store.name)
+      )}
+      planDaysLeft={planDaysLeft}
       summary={{
         todaySales,
         todayBills: todayInvoices.length,

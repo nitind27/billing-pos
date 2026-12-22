@@ -118,14 +118,54 @@ export async function ensureAndListBusinessCategories(
   }));
 }
 
-export async function hydrateStoreCategoryFeatures(
-  store: { category: "CLOTH_RETAIL" | "GROCERY" | "GENERAL"; businessCategoryCode: string | null }
-): Promise<BusinessCategoryFeatures> {
+export async function hydrateStoreCategoryFeatures(store: {
+  category: "CLOTH_RETAIL" | "GROCERY" | "GENERAL";
+  businessCategoryCode: string | null;
+  featureOverridesJson?: string | null;
+  plan?: {
+    allowCreditLedger?: boolean;
+    allowBarcodeTags?: boolean;
+  } | null;
+}): Promise<BusinessCategoryFeatures> {
   const categories = await ensureAndListBusinessCategories();
   const code = store.businessCategoryCode?.trim() || store.category;
   const matched =
     categories.find((c) => c.code === code) ??
     categories.find((c) => c.code === store.category);
   const preset = DEFAULT_BUSINESS_CATEGORIES.find((c) => c.code === code);
-  return normalizeCategoryFeatures(matched?.features, preset?.features);
+  const base = normalizeCategoryFeatures(matched?.features, preset?.features);
+
+  const planConstrained = {
+    ...base,
+    ...(store.plan?.allowCreditLedger === false ? { enableCreditLedger: false } : {}),
+    ...(store.plan?.allowBarcodeTags === false ? { enableBarcodeTags: false } : {}),
+  };
+
+  if (store.featureOverridesJson) {
+    try {
+      const overrides = JSON.parse(
+        store.featureOverridesJson
+      ) as Partial<BusinessCategoryFeatures>;
+      if (overrides && typeof overrides === "object") {
+        return normalizeCategoryFeatures(overrides, planConstrained);
+      }
+    } catch {
+      // Ignore malformed overrides JSON
+    }
+  }
+
+  return planConstrained;
+}
+
+export async function checkStoreModulePermission(
+  storeId: string,
+  check: (features: BusinessCategoryFeatures) => boolean
+): Promise<{ allowed: boolean; features: BusinessCategoryFeatures | null }> {
+  const store = await prisma.store.findUnique({
+    where: { id: storeId },
+    include: { plan: true },
+  });
+  if (!store) return { allowed: false, features: null };
+  const features = await hydrateStoreCategoryFeatures(store);
+  return { allowed: Boolean(check(features)), features };
 }

@@ -439,6 +439,7 @@ export function OfflineSyncProvider({
       "/pos/recipes",
       "/pos/crm",
       "/pos/shift",
+      "/pos/reminders",
       "/pos/products",
       "/pos/invoices",
       "/pos/ledger",
