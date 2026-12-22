@@ -5,7 +5,6 @@ import { usePathname, useRouter } from "next/navigation";
 import {
   AlertTriangle,
   ArrowLeftRight,
-  BarChart3,
   Bell,
   BookOpen,
   Calculator,
@@ -56,15 +55,29 @@ interface PosShellProps {
   children: React.ReactNode;
 }
 
-const getNavItems = (catMeta: CategoryMeta, role: AuthUserDTO["role"]) => {
+interface NavItem {
+  href: string;
+  label: string;
+  icon: typeof Home;
+}
+
+interface NavSection {
+  title: string;
+  items: NavItem[];
+}
+
+const getNavSections = (
+  catMeta: CategoryMeta,
+  role: AuthUserDTO["role"]
+): NavSection[] => {
   const canManage =
     role === "SUPER_ADMIN" || role === "STORE_OWNER" || role === "MANAGER";
   const f = catMeta.features;
   const term = getVerticalTerminology(catMeta);
 
-  return [
+  const coreItems: NavItem[] = [
     { href: "/pos", label: "Home", icon: Home },
-    { href: "/pos/billing", label: "POS Bill", icon: Calculator },
+    { href: "/pos/billing", label: term.posBillNavLabel, icon: Calculator },
     ...(f.enableTablesKot
       ? [{ href: "/pos/tables", label: term.tablesNavLabel, icon: UtensilsCrossed }]
       : []),
@@ -74,33 +87,22 @@ const getNavItems = (catMeta: CategoryMeta, role: AuthUserDTO["role"]) => {
     ...(f.enableOnlineOrders
       ? [{ href: "/pos/orders", label: term.ordersNavLabel, icon: Globe }]
       : []),
-    {
-      href: "/pos/products",
-      label: catMeta.shortLabel.includes("Grocery")
-        ? "Grocery"
-        : catMeta.shortLabel.includes("Cloth")
-        ? "Garments"
-        : catMeta.shortLabel.includes("Mithai")
-        ? "Mithai"
-        : catMeta.shortLabel.includes("Medical")
-        ? "Medicines"
-        : f.isServiceIndustry
-        ? "Services & Items"
-        : "Catalog",
-      icon: Package,
-    },
+    { href: "/pos/products", label: term.catalogNavLabel, icon: Package },
     ...(f.enableRecipes && canManage
       ? [{ href: "/pos/recipes", label: term.recipesNavLabel, icon: FlaskConical }]
       : []),
-    { href: "/pos/invoices", label: "Bills", icon: ReceiptText },
+    { href: "/pos/invoices", label: term.billsNavLabel, icon: ReceiptText },
+  ];
+
+  const opsItems: NavItem[] = [
     ...(f.enablePurchases && canManage
-      ? [{ href: "/pos/purchases", label: "Purchase", icon: ShoppingCart }]
+      ? [{ href: "/pos/purchases", label: "Purchases", icon: ShoppingCart }]
       : []),
     ...(f.enableCreditLedger
-      ? [{ href: "/pos/ledger", label: "Parties", icon: BookOpen }]
+      ? [{ href: "/pos/ledger", label: "Parties / Udhaar", icon: BookOpen }]
       : []),
     ...(f.enableCrmLoyalty
-      ? [{ href: "/pos/crm", label: "CRM & Promo", icon: Gift }]
+      ? [{ href: "/pos/crm", label: "CRM & Offers", icon: Gift }]
       : []),
     ...(f.enableExpenses
       ? [{ href: "/pos/expenses", label: "Cashbook", icon: Wallet }]
@@ -108,13 +110,24 @@ const getNavItems = (catMeta: CategoryMeta, role: AuthUserDTO["role"]) => {
     ...(f.enableShiftClose
       ? [{ href: "/pos/shift", label: "Day Close", icon: Clock }]
       : []),
-    { href: "/pos/alerts", label: "Alerts", icon: AlertTriangle },
-    { href: "/pos/reminders", label: "Reminders", icon: Bell },
-    { href: "/pos/reports", label: "GST & P&L", icon: FileSpreadsheet },
-    { href: "/pos/dashboard", label: "Summary", icon: BarChart3 },
+  ];
+
+  const toolItems: NavItem[] = [
+    ...(term.showStockAlerts
+      ? [{ href: "/pos/alerts", label: "Stock Alerts", icon: AlertTriangle }]
+      : []),
+    { href: "/pos/reports", label: "GST & Reports", icon: FileSpreadsheet },
+    { href: "/pos/reminders", label: "Notices", icon: Bell },
     ...(canManage ? [{ href: "/pos/staff", label: "Staff", icon: Users }] : []),
-    { href: "/pos/profile", label: "Profile", icon: UserCircle2 },
-    { href: "/pos/settings", label: "Settings", icon: Settings },
+    ...(canManage
+      ? [{ href: "/pos/settings", label: "Settings", icon: Settings }]
+      : []),
+  ];
+
+  return [
+    { title: catMeta.shortLabel, items: coreItems },
+    ...(opsItems.length > 0 ? [{ title: "Accounts & Ops", items: opsItems }] : []),
+    { title: "Reports & Admin", items: toolItems },
   ];
 };
 
@@ -235,7 +248,8 @@ export function PosShell({
   }
 
   const catMeta = resolveStoreCategoryMeta(store, businessCategories);
-  const navItems = getNavItems(catMeta, user.role);
+  const navSections = getNavSections(catMeta, user.role);
+  const navItems = navSections.flatMap((s) => s.items);
   const primaryMobileItems = navItems.slice(0, 4);
 
   return (
@@ -318,29 +332,38 @@ export function PosShell({
 
       {/* Main Software Workspace: Left Rail + Content */}
       <div className="flex flex-1 overflow-hidden">
-        {/* Desktop Left Navigation Rail (scrollable cleanly for all Vyapar modules) */}
-        <aside className="no-print hidden w-20 shrink-0 flex-col items-center gap-1 overflow-y-auto border-r border-slate-800 bg-slate-900 py-2.5 md:flex">
-          {navItems.map((item) => {
-            const isActive =
-              item.href === "/pos"
-                ? pathname === "/pos"
-                : pathname.startsWith(item.href);
-            const Icon = item.icon;
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                className={`flex w-16 shrink-0 flex-col items-center justify-center gap-1 rounded-xl py-2 text-[10px] font-medium transition ${
-                  isActive
-                    ? "bg-emerald-600 text-white shadow-sm"
-                    : "text-slate-400 hover:bg-slate-800 hover:text-white"
-                }`}
-              >
-                <Icon className="h-4 w-4" />
-                <span className="text-center leading-tight">{item.label}</span>
-              </Link>
-            );
-          })}
+        {/* Desktop Left Navigation Sidebar tailored strictly to vertical permissions */}
+        <aside className="no-print hidden w-44 shrink-0 flex-col gap-3 overflow-y-auto border-r border-slate-800 bg-slate-900 px-2.5 py-3 md:flex">
+          {navSections.map((section) => (
+            <div key={section.title} className="space-y-1">
+              <div className="px-2.5 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                {section.title}
+              </div>
+              <div className="space-y-0.5">
+                {section.items.map((item) => {
+                  const isActive =
+                    item.href === "/pos"
+                      ? pathname === "/pos"
+                      : pathname.startsWith(item.href);
+                  const Icon = item.icon;
+                  return (
+                    <Link
+                      key={item.href}
+                      href={item.href}
+                      className={`flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-xs font-medium transition ${
+                        isActive
+                          ? "bg-emerald-600 text-white font-semibold shadow-sm"
+                          : "text-slate-300 hover:bg-slate-800 hover:text-white"
+                      }`}
+                    >
+                      <Icon className="h-4 w-4 shrink-0" />
+                      <span className="truncate">{item.label}</span>
+                    </Link>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
         </aside>
 
         {/* Active View */}

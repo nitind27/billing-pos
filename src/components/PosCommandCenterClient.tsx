@@ -162,8 +162,8 @@ export function PosCommandCenterClient({
       cards: [
         {
           href: "/pos/billing",
-          title: "Open POS Counter",
-          desc: "Barcode scan, cart checkout, UPI QR, split & print",
+          title: `Open ${term.posBillNavLabel}`,
+          desc: "Barcode / quick scan, cart checkout, UPI QR, split & print",
           icon: Calculator,
           color: "bg-emerald-600 text-white",
         },
@@ -181,28 +181,26 @@ export function PosCommandCenterClient({
         {
           href: "/pos/invoices",
           title: feat.enableReturnExchange
-            ? "Bills, Estimates & Returns"
-            : "Invoices & Bills",
+            ? `${term.billsNavLabel} & Returns`
+            : term.billsNavLabel,
           desc: feat.enableReturnExchange
             ? "Tax invoices, quotations, 1-click convert & exchange"
-            : "Tax invoices, quotations & 80mm / A4 reprint",
+            : "Tax invoices, KOT bills & 80mm / A4 reprint",
           icon: ReceiptText,
           color: "bg-slate-800 text-white",
         },
       ],
     },
     {
-      stage: "STAGE 2 · INVENTORY & SUPPLY CHAIN",
+      stage: `STAGE 2 · ${term.catalogNavLabel.toUpperCase()} & STOCK`,
       accent: "border-sky-200 bg-sky-50/40",
       badge: "bg-sky-600",
       cards: [
         {
           href: "/pos/products",
           title: feat.enableBarcodeTags
-            ? "Catalog & Barcode Tags"
-            : feat.isServiceIndustry
-            ? "Services & Item Catalog"
-            : `${catMeta.shortLabel} Catalog`,
+            ? `${term.catalogNavLabel} & Barcodes`
+            : term.catalogNavLabel,
           desc: `${summary.totalProducts} active items · Auto image & ${
             feat.enableBarcodeTags ? "CSV export" : "GST setup"
           }`,
@@ -220,13 +218,17 @@ export function PosCommandCenterClient({
               },
             ]
           : []),
-        {
-          href: "/pos/alerts",
-          title: "Smart Inventory Alerts",
-          desc: `${summary.lowStockCount} low stock · ${summary.expiredCount + summary.expiringSoonCount} expiry · ${summary.deadStockCount} unsold`,
-          icon: AlertTriangle,
-          color: "bg-amber-600 text-white",
-        },
+        ...(term.showStockAlerts
+          ? [
+              {
+                href: "/pos/alerts",
+                title: "Smart Inventory Alerts",
+                desc: `${summary.lowStockCount} low stock · ${summary.expiredCount + summary.expiringSoonCount} expiry · ${summary.deadStockCount} unsold`,
+                icon: AlertTriangle,
+                color: "bg-amber-600 text-white",
+              },
+            ]
+          : []),
       ],
     },
     {

@@ -170,8 +170,8 @@ export const DEFAULT_BUSINESS_CATEGORIES: CategoryMeta[] = [
       enableShiftClose: true,
       enablePurchases: true,
       enableReturnExchange: true,
-      enableCreditLedger: true,
-      enableExpenses: true,
+      enableCreditLedger: false,
+      enableExpenses: false,
       enableVoiceBilling: true,
       enableBarcodeTags: true,
       barcodePrefix: "200",
@@ -223,7 +223,7 @@ export const DEFAULT_BUSINESS_CATEGORIES: CategoryMeta[] = [
       enableKdsKitchen: false,
       enableOnlineOrders: false,
       enableRecipes: false,
-      enableCrmLoyalty: true,
+      enableCrmLoyalty: false,
       enableShiftClose: true,
       enablePurchases: true,
       enableReturnExchange: true,
@@ -277,12 +277,12 @@ export const DEFAULT_BUSINESS_CATEGORIES: CategoryMeta[] = [
       enableKdsKitchen: true,
       enableOnlineOrders: true,
       enableRecipes: true,
-      enableCrmLoyalty: true,
+      enableCrmLoyalty: false,
       enableShiftClose: true,
-      enablePurchases: true,
+      enablePurchases: false,
       enableReturnExchange: false,
-      enableCreditLedger: true,
-      enableExpenses: true,
+      enableCreditLedger: false,
+      enableExpenses: false,
       enableVoiceBilling: true,
       enableBarcodeTags: false,
       barcodePrefix: "200",
@@ -330,12 +330,12 @@ export const DEFAULT_BUSINESS_CATEGORIES: CategoryMeta[] = [
       enableKdsKitchen: true,
       enableOnlineOrders: true,
       enableRecipes: true,
-      enableCrmLoyalty: true,
+      enableCrmLoyalty: false,
       enableShiftClose: true,
-      enablePurchases: true,
+      enablePurchases: false,
       enableReturnExchange: false,
-      enableCreditLedger: true,
-      enableExpenses: true,
+      enableCreditLedger: false,
+      enableExpenses: false,
       enableVoiceBilling: true,
       enableBarcodeTags: false,
       barcodePrefix: "200",
@@ -385,12 +385,12 @@ export const DEFAULT_BUSINESS_CATEGORIES: CategoryMeta[] = [
       enableKdsKitchen: false,
       enableOnlineOrders: true,
       enableRecipes: true,
-      enableCrmLoyalty: true,
+      enableCrmLoyalty: false,
       enableShiftClose: true,
-      enablePurchases: true,
-      enableReturnExchange: true,
-      enableCreditLedger: true,
-      enableExpenses: true,
+      enablePurchases: false,
+      enableReturnExchange: false,
+      enableCreditLedger: false,
+      enableExpenses: false,
       enableVoiceBilling: true,
       enableBarcodeTags: true,
       barcodePrefix: "890",
@@ -438,12 +438,12 @@ export const DEFAULT_BUSINESS_CATEGORIES: CategoryMeta[] = [
       enableKdsKitchen: false,
       enableOnlineOrders: false,
       enableRecipes: false,
-      enableCrmLoyalty: true,
+      enableCrmLoyalty: false,
       enableShiftClose: true,
       enablePurchases: true,
       enableReturnExchange: true,
-      enableCreditLedger: true,
-      enableExpenses: true,
+      enableCreditLedger: false,
+      enableExpenses: false,
       enableVoiceBilling: true,
       enableBarcodeTags: true,
       barcodePrefix: "890",
@@ -538,10 +538,10 @@ export const DEFAULT_BUSINESS_CATEGORIES: CategoryMeta[] = [
       enableRecipes: true,
       enableCrmLoyalty: true,
       enableShiftClose: true,
-      enablePurchases: true,
+      enablePurchases: false,
       enableReturnExchange: false,
-      enableCreditLedger: true,
-      enableExpenses: true,
+      enableCreditLedger: false,
+      enableExpenses: false,
       enableVoiceBilling: true,
       enableBarcodeTags: false,
       barcodePrefix: "200",
@@ -580,12 +580,12 @@ export const DEFAULT_BUSINESS_CATEGORIES: CategoryMeta[] = [
       enableKdsKitchen: true,
       enableOnlineOrders: true,
       enableRecipes: true,
-      enableCrmLoyalty: true,
+      enableCrmLoyalty: false,
       enableShiftClose: true,
       enablePurchases: true,
       enableReturnExchange: true,
-      enableCreditLedger: true,
-      enableExpenses: true,
+      enableCreditLedger: false,
+      enableExpenses: false,
       enableVoiceBilling: true,
       enableBarcodeTags: true,
       barcodePrefix: "200",
@@ -762,8 +762,46 @@ export function getVerticalTerminology(catMeta: CategoryMeta) {
     code === "HOTEL_RESORT" || code === "RESTAURANT_CAFE";
   const isServiceJob =
     catMeta.features.isServiceIndustry && !isHospitality;
+  const showStockAlerts =
+    catMeta.features.hasExpiryBatch ||
+    (!catMeta.features.isServiceIndustry && !isHospitality);
 
   return {
+    posBillNavLabel:
+      code === "RESTAURANT_CAFE"
+        ? "New Order"
+        : code === "HOTEL_RESORT"
+        ? "Room / Bill"
+        : isServiceJob
+        ? "New Job Bill"
+        : "POS Bill",
+    catalogNavLabel:
+      code === "RESTAURANT_CAFE"
+        ? "Menu Items"
+        : code === "HOTEL_RESORT"
+        ? "Rooms & Menu"
+        : code === "SALON_SPA"
+        ? "Services"
+        : code === "REPAIR_SERVICE"
+        ? "Parts & Jobs"
+        : code === "MEDICAL_PHARMA"
+        ? "Medicines"
+        : code === "SWEET_SHOP"
+        ? "Mithai & Menu"
+        : code === "CLOTH_RETAIL"
+        ? "Garments"
+        : code === "GROCERY"
+        ? "Grocery"
+        : "Catalog",
+    billsNavLabel:
+      code === "RESTAURANT_CAFE"
+        ? "Order Bills"
+        : code === "HOTEL_RESORT"
+        ? "Room Folios"
+        : isServiceJob
+        ? "Job Bills"
+        : "Bills",
+    showStockAlerts,
     tablesNavLabel: isServiceJob
       ? code === "SALON_SPA"
         ? "Chairs / Stations"
@@ -779,7 +817,7 @@ export function getVerticalTerminology(catMeta: CategoryMeta) {
     tablesStageDesc: isServiceJob
       ? "Assign chairs/bays, track active service tickets & 1-click settle"
       : "Dine-in areas / rooms, running KOTs, transfer & 1-click settle",
-    kdsNavLabel: isServiceJob ? "Job Queue" : "KDS / KOT",
+    kdsNavLabel: isServiceJob ? "Job Queue" : "Kitchen (KDS)",
     kdsStageTitle: isServiceJob ? "Service Job Queue" : "Kitchen Display (KDS)",
     kdsStageDesc: isServiceJob
       ? "Technician / stylist queue: In Progress, Ready & Completed"
