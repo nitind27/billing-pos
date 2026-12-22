@@ -432,9 +432,15 @@ export function OfflineSyncProvider({
     if (typeof navigator === "undefined" || !navigator.onLine) return false;
     const routes = [
       "/pos",
+      "/pos/billing",
       "/pos/products",
       "/pos/invoices",
       "/pos/ledger",
+      "/pos/alerts",
+      "/pos/expenses",
+      "/pos/purchases",
+      "/pos/reports",
+      "/pos/profile",
       "/pos/dashboard",
       "/pos/settings",
       "/pos/staff",

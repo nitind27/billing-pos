@@ -1,38 +1,109 @@
+import { computeStoreAlerts } from "@/lib/alerts-service";
 import { requirePosContext } from "@/lib/pos-context";
 import { prisma } from "@/lib/prisma";
-import { serializeProduct } from "@/lib/serializers";
-import { PosBillingClient } from "@/components/PosBillingClient";
+import { serializeInvoice, serializeProduct } from "@/lib/serializers";
+import { PosCommandCenterClient } from "@/components/PosCommandCenterClient";
 
-const INITIAL_PAGE_SIZE = 24;
+export default async function PosHomePage() {
+  const { session, store } = await requirePosContext();
+  const startOfDay = new Date();
+  startOfDay.setHours(0, 0, 0, 0);
 
-export default async function PosBillingPage() {
-  const { store } = await requirePosContext();
-  const [products, totalCount, catGroups] = await Promise.all([
+  const [
+    todayInvoices,
+    todayExpenses,
+    totalProducts,
+    allActiveProducts,
+    recentInvoices,
+    customerAgg,
+    alerts,
+  ] = await Promise.all([
+    prisma.invoice.findMany({
+      where: {
+        storeId: store.id,
+        status: { not: "CANCELLED" },
+        docType: "TAX_INVOICE",
+        createdAt: { gte: startOfDay },
+      },
+      select: {
+        grandTotal: true,
+        taxAmount: true,
+        cashPaid: true,
+        upiPaid: true,
+        cardPaid: true,
+      },
+    }),
+    prisma.expense.findMany({
+      where: {
+        storeId: store.id,
+        paymentMode: "CASH",
+        spentAt: { gte: startOfDay },
+      },
+      select: { amount: true },
+    }),
+    prisma.product.count({ where: { storeId: store.id, isActive: true } }),
     prisma.product.findMany({
       where: { storeId: store.id, isActive: true },
-      orderBy: [{ category: "asc" }, { name: "asc" }],
-      take: INITIAL_PAGE_SIZE,
+      orderBy: { stockQty: "asc" },
+      take: 80,
     }),
-    prisma.product.count({
-      where: { storeId: store.id, isActive: true },
+    prisma.invoice.findMany({
+      where: { storeId: store.id },
+      orderBy: { createdAt: "desc" },
+      take: 6,
+      include: {
+        items: true,
+        cashier: { select: { name: true } },
+      },
     }),
-    prisma.product.groupBy({
-      by: ["category"],
-      where: { storeId: store.id, isActive: true },
-      _count: { id: true },
+    prisma.customer.aggregate({
+      where: { storeId: store.id },
+      _sum: { balanceDue: true },
     }),
+    computeStoreAlerts(store.id),
   ]);
 
+  let todaySales = 0;
+  let todayTax = 0;
+  let cashTotal = 0;
+  let upiTotal = 0;
+  let cardTotal = 0;
+
+  for (const inv of todayInvoices) {
+    todaySales += Number(inv.grandTotal);
+    todayTax += Number(inv.taxAmount);
+    cashTotal += Number(inv.cashPaid);
+    upiTotal += Number(inv.upiPaid);
+    cardTotal += Number(inv.cardPaid);
+  }
+
+  const cashExpenses = todayExpenses.reduce((s, e) => s + Number(e.amount), 0);
+  const lowStock = allActiveProducts.filter(
+    (p) => Number(p.stockQty) <= Number(p.lowStockAt)
+  );
+
   return (
-    <PosBillingClient
+    <PosCommandCenterClient
       store={store}
-      initialProducts={products.map(serializeProduct)}
-      initialTotalCount={totalCount}
-      initialHasMore={totalCount > INITIAL_PAGE_SIZE}
-      initialCategoryCounts={catGroups.map((g) => ({
-        category: g.category,
-        count: g._count.id,
-      }))}
+      userRole={session.role}
+      userName={session.name}
+      summary={{
+        todaySales,
+        todayBills: todayInvoices.length,
+        todayTax,
+        totalReceivableDue: Number(customerAgg._sum.balanceDue ?? 0),
+        cashTotal,
+        upiTotal,
+        cardTotal,
+        netCashInDrawer: cashTotal - cashExpenses,
+        totalProducts,
+        lowStockCount: lowStock.length,
+        expiredCount: alerts.counts.expired,
+        expiringSoonCount: alerts.counts.expiringSoon,
+        deadStockCount: alerts.counts.deadStock,
+      }}
+      lowStockProducts={lowStock.slice(0, 6).map(serializeProduct)}
+      recentInvoices={recentInvoices.map(serializeInvoice)}
     />
   );
 }

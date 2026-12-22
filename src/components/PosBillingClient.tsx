@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   ArrowLeftRight,
   Banknote,
@@ -37,7 +38,10 @@ import type { DiscountType, PaymentMode } from "@prisma/client";
 import type { InvoiceDTO, ProductDTO, StoreDTO } from "@/types/pos";
 import type { PaymentQrDTO } from "@/lib/scanner-bus";
 import { resolveStoreCategoryMeta } from "@/lib/categories";
-import { parseVoiceBillingTranscript } from "@/lib/voice-billing-parser";
+import {
+  parseVoiceBillingTranscript,
+  phoneticMatchText,
+} from "@/lib/voice-billing-parser";
 import { buildUpiLink, formatINR } from "@/lib/format";
 import { playScanBeep } from "@/lib/sound";
 import { MobileScannerModal } from "@/components/MobileScannerModal";
@@ -109,6 +113,7 @@ export function PosBillingClient({
   initialHasMore,
   initialCategoryCounts,
 }: PosBillingClientProps) {
+  const router = useRouter();
   const catMeta = resolveStoreCategoryMeta(store);
   const isGrocery =
     store.category === "GROCERY" || catMeta.features.hasLooseWeight;
@@ -1119,6 +1124,7 @@ export function PosBillingClient({
         offlineSync?.prependCachedInvoice(data.invoice);
         setCreatedInvoice(data.invoice);
         resetBillUi();
+        router.refresh();
       } catch {
         saveOfflineBill();
       } finally {
@@ -1148,7 +1154,114 @@ export function PosBillingClient({
       store,
       offlineSync,
       showToast,
+      router,
     ]
+  );
+
+  const applyVoiceTranscript = useCallback(
+    (transcript: string, clearInputOnSuccess = false) => {
+      const actions = parseVoiceBillingTranscript(transcript, products);
+      if (actions.length === 0) {
+        setVoiceStatus(`Heard "${transcript}" — could not parse item/GST.`);
+        return;
+      }
+      playScanBeep();
+      setCart((prev) => {
+        let next = [...prev];
+        for (const act of actions) {
+          if (act.type === "CLEAR_BILL") {
+            next = [];
+          } else if (act.type === "REMOVE_ITEM") {
+            next = next.filter(
+              (l) => !phoneticMatchText(l.product.name, act.targetName)
+            );
+          } else if (act.type === "SET_GST") {
+            const idx = act.targetName
+              ? next.findIndex((l) =>
+                  phoneticMatchText(l.product.name, act.targetName!)
+                )
+              : next.length - 1;
+            const targetIdx = idx >= 0 ? idx : next.length - 1;
+            if (targetIdx >= 0) {
+              next[targetIdx] = {
+                ...next[targetIdx],
+                product: { ...next[targetIdx].product, gstRate: act.gstRate },
+                gstOverride: act.gstRate,
+              };
+            }
+          } else if (act.type === "SET_DISCOUNT") {
+            setDiscountType(act.discountType);
+            setDiscountValue(String(act.value));
+          } else if (act.type === "SET_CUSTOMER") {
+            setCustomerName(act.name);
+            if (act.phone) setCustomerPhone(act.phone);
+          } else if (act.type === "SET_PAYMENT") {
+            setPaymentMode(act.mode);
+          } else if (act.type === "ADD_PRODUCT") {
+            const catProd = act.productId
+              ? products.find((p) => p.id === act.productId)
+              : null;
+            const prod: ProductDTO = catProd
+              ? {
+                  ...catProd,
+                  sellingPrice: act.unitPrice ?? catProd.sellingPrice,
+                  gstRate: act.gstRate ?? catProd.gstRate,
+                }
+              : {
+                  id: `voice_${Date.now()}_${Math.random()
+                    .toString(36)
+                    .slice(2, 6)}`,
+                  storeId: store.id,
+                  name: act.name,
+                  sku: "LOOSE",
+                  barcode: "LOOSE",
+                  category: "Loose / Custom",
+                  brand: null,
+                  size: null,
+                  color: null,
+                  fabric: null,
+                  unit: act.unit,
+                  packSize: null,
+                  allowDecimalQty: true,
+                  batchNo: null,
+                  expiryDate: null,
+                  hsnCode: catMeta.defaultHsn,
+                  imageUrl: null,
+                  costPrice: 0,
+                  mrp: act.unitPrice ?? 10,
+                  sellingPrice: act.unitPrice ?? 10,
+                  gstRate: act.gstRate ?? 0,
+                  stockQty: 9999,
+                  lowStockAt: 0,
+                  isActive: true,
+                };
+            const exIdx = next.findIndex((l) => l.product.id === prod.id);
+            if (exIdx >= 0) {
+              next[exIdx] = {
+                ...next[exIdx],
+                product: {
+                  ...next[exIdx].product,
+                  gstRate: act.gstRate ?? next[exIdx].product.gstRate,
+                },
+                qty: Number((next[exIdx].qty + act.qty).toFixed(3)),
+                gstOverride: act.gstRate ?? next[exIdx].gstOverride,
+              };
+            } else {
+              next.push({
+                product: prod,
+                qty: act.qty,
+                discountPct: 0,
+                gstOverride: act.gstRate ?? prod.gstRate,
+              });
+            }
+          }
+        }
+        return next;
+      });
+      setVoiceStatus(`Applied ${actions.length} command(s) from: "${transcript}"`);
+      if (clearInputOnSuccess) setVoiceInput("");
+    },
+    [products, store.id, catMeta.defaultHsn]
   );
 
   // Auto-complete bill and open print dialog when active UPI QR is marked PAID (e.g. from mobile app)
@@ -1447,98 +1560,7 @@ export function PosBillingClient({
                       rec.onresult = (ev) => {
                         const said = ev.results?.[0]?.[0]?.transcript || "";
                         setVoiceInput(said);
-                        const actions = parseVoiceBillingTranscript(said, products);
-                        if (actions.length === 0) {
-                          setVoiceStatus(`Heard "${said}" — could not parse item/GST.`);
-                          return;
-                        }
-                        setCart((prev) => {
-                          let next = [...prev];
-                          for (const act of actions) {
-                            if (act.type === "CLEAR_BILL") {
-                              next = [];
-                            } else if (act.type === "REMOVE_ITEM") {
-                              next = next.filter(
-                                (l) => !l.product.name.toLowerCase().includes(act.targetName)
-                              );
-                            } else if (act.type === "SET_GST") {
-                              const idx = act.targetName
-                                ? next.findIndex((l) =>
-                                    l.product.name.toLowerCase().includes(act.targetName!)
-                                  )
-                                : next.length - 1;
-                              const targetIdx = idx >= 0 ? idx : next.length - 1;
-                              if (targetIdx >= 0) {
-                                next[targetIdx] = {
-                                  ...next[targetIdx],
-                                  gstOverride: act.gstRate,
-                                };
-                              }
-                            } else if (act.type === "SET_DISCOUNT") {
-                              setDiscountType(act.discountType);
-                              setDiscountValue(String(act.value));
-                            } else if (act.type === "SET_CUSTOMER") {
-                              setCustomerName(act.name);
-                              if (act.phone) setCustomerPhone(act.phone);
-                            } else if (act.type === "SET_PAYMENT") {
-                              setPaymentMode(act.mode);
-                            } else if (act.type === "ADD_PRODUCT") {
-                              const catProd = act.productId
-                                ? products.find((p) => p.id === act.productId)
-                                : null;
-                              const prod: ProductDTO = catProd
-                                ? {
-                                    ...catProd,
-                                    sellingPrice:
-                                      act.unitPrice ?? catProd.sellingPrice,
-                                  }
-                                : {
-                                    id: `voice_${Date.now()}_${Math.random()
-                                      .toString(36)
-                                      .slice(2, 6)}`,
-                                    storeId: store.id,
-                                    name: act.name,
-                                    sku: "LOOSE",
-                                    barcode: "LOOSE",
-                                    category: "Loose / Custom",
-                                    brand: null,
-                                    size: null,
-                                    color: null,
-                                    fabric: null,
-                                    unit: act.unit,
-                                    packSize: null,
-                                    allowDecimalQty: true,
-                                    batchNo: null,
-                                    expiryDate: null,
-                                    hsnCode: catMeta.defaultHsn,
-                                    imageUrl: null,
-                                    costPrice: 0,
-                                    mrp: act.unitPrice ?? 10,
-                                    sellingPrice: act.unitPrice ?? 10,
-                                    gstRate: act.gstRate ?? 0,
-                                    stockQty: 9999,
-                                    lowStockAt: 0,
-                                    isActive: true,
-                                  };
-                              const exIdx = next.findIndex((l) => l.product.id === prod.id);
-                              if (exIdx >= 0) {
-                                next[exIdx] = {
-                                  ...next[exIdx],
-                                  qty: Number((next[exIdx].qty + act.qty).toFixed(3)),
-                                };
-                              } else {
-                                next.push({
-                                  product: prod,
-                                  qty: act.qty,
-                                  discountPct: 0,
-                                  gstOverride: act.gstRate ?? prod.gstRate,
-                                });
-                              }
-                            }
-                          }
-                          return next;
-                        });
-                        setVoiceStatus(`Applied ${actions.length} command(s) from: "${said}"`);
+                        applyVoiceTranscript(said, false);
                       };
                       rec.onerror = () => {
                         setVoiceListening(false);
@@ -1568,90 +1590,7 @@ export function PosBillingClient({
                     onKeyDown={(e) => {
                       if (e.key === "Enter" && voiceInput.trim()) {
                         e.preventDefault();
-                        const actions = parseVoiceBillingTranscript(voiceInput, products);
-                        if (actions.length === 0) {
-                          setVoiceStatus(`Could not parse "${voiceInput}"`);
-                          return;
-                        }
-                        setCart((prev) => {
-                          let next = [...prev];
-                          for (const act of actions) {
-                            if (act.type === "CLEAR_BILL") next = [];
-                            else if (act.type === "REMOVE_ITEM") {
-                              next = next.filter(
-                                (l) => !l.product.name.toLowerCase().includes(act.targetName)
-                              );
-                            } else if (act.type === "SET_GST") {
-                              const idx = act.targetName
-                                ? next.findIndex((l) =>
-                                    l.product.name.toLowerCase().includes(act.targetName!)
-                                  )
-                                : next.length - 1;
-                              const targetIdx = idx >= 0 ? idx : next.length - 1;
-                              if (targetIdx >= 0) {
-                                next[targetIdx] = {
-                                  ...next[targetIdx],
-                                  gstOverride: act.gstRate,
-                                };
-                              }
-                            } else if (act.type === "SET_DISCOUNT") {
-                              setDiscountType(act.discountType);
-                              setDiscountValue(String(act.value));
-                            } else if (act.type === "SET_CUSTOMER") {
-                              setCustomerName(act.name);
-                              if (act.phone) setCustomerPhone(act.phone);
-                            } else if (act.type === "SET_PAYMENT") {
-                              setPaymentMode(act.mode);
-                            } else if (act.type === "ADD_PRODUCT") {
-                              const catProd = act.productId
-                                ? products.find((p) => p.id === act.productId)
-                                : null;
-                              const prod: ProductDTO = catProd
-                                ? {
-                                    ...catProd,
-                                    sellingPrice:
-                                      act.unitPrice ?? catProd.sellingPrice,
-                                  }
-                                : {
-                                    id: `voice_${Date.now()}_${Math.random()
-                                      .toString(36)
-                                      .slice(2, 6)}`,
-                                    storeId: store.id,
-                                    name: act.name,
-                                    sku: "LOOSE",
-                                    barcode: "LOOSE",
-                                    category: "Loose / Custom",
-                                    brand: null,
-                                    size: null,
-                                    color: null,
-                                    fabric: null,
-                                    unit: act.unit,
-                                    packSize: null,
-                                    allowDecimalQty: true,
-                                    batchNo: null,
-                                    expiryDate: null,
-                                    hsnCode: catMeta.defaultHsn,
-                                    imageUrl: null,
-                                    costPrice: 0,
-                                    mrp: act.unitPrice ?? 10,
-                                    sellingPrice: act.unitPrice ?? 10,
-                                    gstRate: act.gstRate ?? 0,
-                                    stockQty: 9999,
-                                    lowStockAt: 0,
-                                    isActive: true,
-                                  };
-                              next.push({
-                                product: prod,
-                                qty: act.qty,
-                                discountPct: 0,
-                                gstOverride: act.gstRate ?? prod.gstRate,
-                              });
-                            }
-                          }
-                          return next;
-                        });
-                        setVoiceStatus(`Applied ${actions.length} action(s) ✓`);
-                        setVoiceInput("");
+                        applyVoiceTranscript(voiceInput, true);
                       }
                     }}
                     placeholder="Try typing or speaking: chaval 5 kg 10 ru per kg aur chaval me 5% gst add kare"

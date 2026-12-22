@@ -10,6 +10,7 @@ import {
   Calculator,
   Clock,
   FileSpreadsheet,
+  Home,
   LogOut,
   Menu,
   Package,
@@ -49,7 +50,8 @@ const getNavItems = (shortLabel: string, role: AuthUserDTO["role"]) => {
   const canManage =
     role === "SUPER_ADMIN" || role === "STORE_OWNER" || role === "MANAGER";
   return [
-    { href: "/pos", label: "Billing", icon: Calculator },
+    { href: "/pos", label: "Home", icon: Home },
+    { href: "/pos/billing", label: "POS Bill", icon: Calculator },
     {
       href: "/pos/products",
       label: shortLabel.includes("Grocery")

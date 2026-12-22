@@ -199,9 +199,11 @@ function normalizeText(raw: string): string {
   for (const [dv, en] of Object.entries(DEVANAGARI_DIGITS)) {
     out = out.replaceAll(dv, en);
   }
-  // Convert ₹ and commas
-  out = out.replace(/₹/g, " rs ").replace(/\s+/g, " ").trim();
-  // Replace word numbers with digits
+  out = out
+    .replace(/₹/g, " rs ")
+    .replace(/\b(percent|pratishat|प्रतिशत|taka)\b/gi, "%")
+    .replace(/\s+/g, " ")
+    .trim();
   const tokens = out.split(" ").map((tok) => {
     const clean = tok.replace(/[^a-z0-9.%@-]/g, "");
     if (clean in WORD_NUMBERS && tok !== "a" && tok !== "no") {
@@ -210,6 +212,22 @@ function normalizeText(raw: string): string {
     return tok;
   });
   return tokens.join(" ").replace(/\s+/g, " ").trim();
+}
+
+export function phoneticMatchText(a: string, b: string): boolean {
+  const norm = (s: string) =>
+    s
+      .toLowerCase()
+      .replace(/[^a-z0-9]/g, "")
+      .replace(/v/g, "w")
+      .replace(/ph/g, "f")
+      .replace(/aa/g, "a")
+      .replace(/ee/g, "i")
+      .replace(/oo/g, "u");
+  const na = norm(a);
+  const nb = norm(b);
+  if (!na || !nb) return false;
+  return na.includes(nb) || nb.includes(na);
 }
 
 function titleCase(str: string): string {
@@ -237,10 +255,10 @@ function findBestCatalogProduct(
     if (pName === q) return p;
 
     let score = 0;
-    if (pName.includes(q)) score += 60;
+    if (pName.includes(q) || phoneticMatchText(pName, q)) score += 60;
     if (q.includes(pName)) score += 50;
     for (const t of qTokens) {
-      if (pName.includes(t)) score += 25;
+      if (pName.includes(t) || phoneticMatchText(pName, t)) score += 25;
       else if (pBrand.includes(t)) score += 10;
     }
     if (score >= 25 && (!best || score > best.score)) {
@@ -308,8 +326,13 @@ function parseSingleClause(
     }
   }
 
-  // GST command: "chaval me 5% gst add kare" / "gst hatao chaval" / "apply gst 18 on rice"
-  if (/\bgst\b/i.test(norm)) {
+  // Standalone GST command (not paired with item qty/price in same clause)
+  if (
+    /\bgst\b/i.test(norm) &&
+    !/\b(per|rs|ru|rupee|rupees|rupaye|kg|kilo|gm|gram|ltr|pcs|pack|box|dozen)\b/i.test(
+      norm
+    )
+  ) {
     const removeGst = /\b(hatao|hataye|remove|zero|0)\b/i.test(norm);
     const rateMatch = norm.match(/(\d+(?:\.\d+)?)\s*%?\s*gst|gst\s*(\d+(?:\.\d+)?)\s*%?/i);
     const rate = removeGst
@@ -332,8 +355,19 @@ function parseSingleClause(
     };
   }
 
-  // Product command: extract explicit rate ("10 ru per kg", "10 rs", "@ 45", "rate 45"), qty + unit, and product name
+  // Product command: extract inline GST + explicit rate ("10 ru per kg") + qty + unit + product name
   let working = norm;
+  let inlineGst: number | undefined;
+  const inlineGstMatch = working.match(
+    /(?:(\d+(?:\.\d+)?)\s*%?\s*gst|gst\s*(\d+(?:\.\d+)?)\s*%?)/i
+  );
+  if (inlineGstMatch) {
+    inlineGst = Math.min(
+      28,
+      Math.max(0, Number(inlineGstMatch[1] ?? inlineGstMatch[2] ?? 0))
+    );
+    working = working.replace(inlineGstMatch[0], " ").replace(/\s+/g, " ").trim();
+  }
   let explicitPrice: number | undefined;
 
   // Rate pattern e.g. "10 ru per kg", "10 rupees/kg", "rate 50", "@ 45", "50 rs"
@@ -399,7 +433,7 @@ function parseSingleClause(
       qty,
       unit: matchedQty && quMatch ? unit : catalogMatch.unit,
       unitPrice: explicitPrice ?? catalogMatch.sellingPrice,
-      gstRate: catalogMatch.gstRate,
+      gstRate: inlineGst ?? catalogMatch.gstRate,
       matchedCatalog: true,
     };
   }
@@ -410,6 +444,7 @@ function parseSingleClause(
     qty,
     unit,
     unitPrice: explicitPrice,
+    gstRate: inlineGst,
     matchedCatalog: false,
   };
 }
