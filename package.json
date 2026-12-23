@@ -7,7 +7,9 @@
     "build": "prisma generate && next build",
     "postinstall": "prisma generate",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "seed:all": "tsx prisma/seed-all-services.ts",
+    "seed:grocery": "tsx prisma/seed-grocery.ts"
   },
   "dependencies": {
     "@prisma/client": "^6.19.3",

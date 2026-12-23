@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   Eye,
@@ -194,6 +195,22 @@ export default function LoginPage() {
                 Platform Hub — Create Stores &amp; Manage Categories
               </div>
             </button>
+          </div>
+
+          <div className="mt-5 flex flex-wrap items-center justify-center gap-3 text-xs text-slate-500">
+            <Link
+              href="/privacy-policy"
+              className="font-medium hover:text-emerald-700 hover:underline"
+            >
+              Privacy Policy
+            </Link>
+            <span>&middot;</span>
+            <Link
+              href="/terms-and-conditions"
+              className="font-medium hover:text-emerald-700 hover:underline"
+            >
+              Terms &amp; Conditions
+            </Link>
           </div>
         </div>
       </div>

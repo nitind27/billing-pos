@@ -13,6 +13,10 @@ export async function proxy(request: NextRequest) {
     pathname.startsWith("/api") ||
     pathname.startsWith("/_next") ||
     pathname.startsWith("/icons") ||
+    pathname === "/privacy-policy" ||
+    pathname === "/privacy" ||
+    pathname === "/terms-and-conditions" ||
+    pathname === "/terms" ||
     pathname === "/manifest.webmanifest" ||
     pathname === "/sw.js" ||
     pathname === "/favicon.ico"
