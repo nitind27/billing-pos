@@ -1,5 +1,14 @@
+import type { Metadata } from "next";
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
+
+export const metadata: Metadata = {
+  title: "Super Admin Control Tower",
+  robots: {
+    index: false,
+    follow: false,
+  },
+};
 import { getSession } from "@/lib/auth";
 import {
   ensureAndListBusinessCategories,

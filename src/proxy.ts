@@ -8,18 +8,27 @@ import {
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
-  // Public routes and static assets
+  // Public SEO routes, legal pages, sitemaps, icons, and APIs
   if (
     pathname.startsWith("/api") ||
     pathname.startsWith("/_next") ||
     pathname.startsWith("/icons") ||
+    pathname.startsWith("/billing-software") ||
+    pathname === "/robots.txt" ||
+    pathname === "/sitemap.xml" ||
+    pathname.startsWith("/opengraph-image") ||
+    pathname.startsWith("/twitter-image") ||
     pathname === "/privacy-policy" ||
     pathname === "/privacy" ||
     pathname === "/terms-and-conditions" ||
     pathname === "/terms" ||
     pathname === "/manifest.webmanifest" ||
     pathname === "/sw.js" ||
-    pathname === "/favicon.ico"
+    pathname === "/favicon.ico" ||
+    pathname === "/icon.png" ||
+    pathname === "/apple-icon.png" ||
+    pathname === "/apple-touch-icon.png" ||
+    pathname === "/brand-logo.png"
   ) {
     return NextResponse.next();
   }
@@ -36,8 +45,9 @@ export async function proxy(request: NextRequest) {
   }
 
   if (pathname === "/") {
+    // Allow crawlers & unauthenticated visitors to view the fast Pan-India SEO homepage at `/`
     if (!session) {
-      return NextResponse.redirect(new URL("/login", request.url));
+      return NextResponse.next();
     }
     const target = session.role === "SUPER_ADMIN" ? "/admin" : "/pos";
     return NextResponse.redirect(new URL(target, request.url));
@@ -73,6 +83,6 @@ export async function proxy(request: NextRequest) {
 
 export const config = {
   matcher: [
-    "/((?!_next/static|_next/image|favicon.ico|manifest.webmanifest|sw.js|icons/).*)",
+    "/((?!_next/static|_next/image|favicon.ico|robots.txt|sitemap.xml|manifest.webmanifest|sw.js|icons/|icon.png|apple-icon.png|apple-touch-icon.png|brand-logo.png).*)",
   ],
 };

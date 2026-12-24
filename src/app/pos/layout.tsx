@@ -1,6 +1,14 @@
+import type { Metadata } from "next";
 import { Suspense } from "react";
 import { requirePosContext } from "@/lib/pos-context";
 import { PosShell } from "@/components/PosShell";
+
+export const metadata: Metadata = {
+  robots: {
+    index: false,
+    follow: false,
+  },
+};
 
 async function PosLayoutInner({ children }: { children: React.ReactNode }) {
   const { session, store, businessCategories } = await requirePosContext();

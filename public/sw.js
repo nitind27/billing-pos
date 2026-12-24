@@ -1,6 +1,8 @@
-const CACHE_NAME = "billbadshah-pos-v17";
+const CACHE_NAME = "billbadshah-pos-v18";
 const STATIC_SHELL = [
+  "/",
   "/login",
+  "/billing-software",
   "/manifest.webmanifest",
   "/favicon.ico",
   "/apple-touch-icon.png",
