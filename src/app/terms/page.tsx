@@ -2,9 +2,9 @@ import type { Metadata } from "next";
 import { TermsAndConditionsContent } from "@/components/LegalPagesContent";
 
 export const metadata: Metadata = {
-  title: "Terms & Conditions — VastraBill POS & Billin POS Scanner",
+  title: "Terms & Conditions — BillBadshah POS & Mobile App",
   description:
-    "Terms and Conditions governing the use of VastraBill POS software and Billin POS Scanner mobile application.",
+    "Terms and Conditions governing the use of BillBadshah POS software (billbadshah.in) and mobile application.",
 };
 
 export default function TermsShortPage() {

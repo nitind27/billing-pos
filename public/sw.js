@@ -1,9 +1,14 @@
-const CACHE_NAME = "vastrabill-pos-v15";
+const CACHE_NAME = "billbadshah-pos-v17";
 const STATIC_SHELL = [
   "/login",
   "/manifest.webmanifest",
+  "/favicon.ico",
+  "/apple-touch-icon.png",
+  "/brand-logo.png",
   "/icons/icon-192.png",
+  "/icons/icon-192-maskable.png",
   "/icons/icon-512.png",
+  "/icons/icon-512-maskable.png",
 ];
 const POS_ROUTES = [
   "/pos",

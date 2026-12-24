@@ -51,12 +51,13 @@ export async function GET(request: Request) {
       : {}),
   };
 
-  // For LOW_STOCK we filter against each product's own lowStockAt threshold cleanly
-  const [rawProducts, totalCount, catGroups, allStockStats] = await Promise.all([
+  // Aggregate full store stock summary in SQL so large catalogs stay fast
+  const [rawProducts, totalCount, catGroups, stockAggRows] = await Promise.all([
     stockStatus === "LOW_STOCK"
       ? prisma.product.findMany({
           where: baseWhere,
           orderBy: [{ stockQty: "asc" }, { name: "asc" }],
+          take: 500,
         })
       : prisma.product.findMany({
           where: baseWhere,
@@ -71,15 +72,24 @@ export async function GET(request: Request) {
       _count: { id: true },
       _sum: { stockQty: true },
     }),
-    prisma.product.findMany({
-      where: { storeId, isActive: true },
-      select: {
-        stockQty: true,
-        lowStockAt: true,
-        costPrice: true,
-        sellingPrice: true,
-      },
-    }),
+    prisma.$queryRaw<
+      Array<{
+        totalSkus: bigint | number;
+        totalUnits: number | null;
+        lowStockCount: bigint | number | null;
+        outOfStockCount: bigint | number | null;
+        stockValue: number | null;
+      }>
+    >`
+      SELECT
+        COUNT(*) AS totalSkus,
+        COALESCE(SUM(stockQty), 0) AS totalUnits,
+        COALESCE(SUM(CASE WHEN stockQty <= lowStockAt THEN 1 ELSE 0 END), 0) AS lowStockCount,
+        COALESCE(SUM(CASE WHEN stockQty <= 0 THEN 1 ELSE 0 END), 0) AS outOfStockCount,
+        COALESCE(SUM(stockQty * (CASE WHEN costPrice > 0 THEN costPrice ELSE sellingPrice END)), 0) AS stockValue
+      FROM \`product\`
+      WHERE storeId = ${storeId} AND isActive = 1
+    `,
   ]);
 
   let products = rawProducts;
@@ -93,20 +103,12 @@ export async function GET(request: Request) {
     products = lowFiltered.slice((page - 1) * limit, page * limit);
   }
 
-  let totalUnits = 0;
-  let lowStockCount = 0;
-  let outOfStockCount = 0;
-  let stockValue = 0;
-
-  for (const s of allStockStats) {
-    const qty = Number(s.stockQty);
-    const lowAt = Number(s.lowStockAt);
-    const unitCost = Number(s.costPrice) > 0 ? Number(s.costPrice) : Number(s.sellingPrice);
-    totalUnits += qty;
-    stockValue += qty * unitCost;
-    if (qty <= 0) outOfStockCount += 1;
-    if (qty <= lowAt) lowStockCount += 1;
-  }
+  const agg = stockAggRows[0];
+  const totalSkus = Number(agg?.totalSkus ?? 0);
+  const totalUnits = Number(agg?.totalUnits ?? 0);
+  const lowStockCount = Number(agg?.lowStockCount ?? 0);
+  const outOfStockCount = Number(agg?.outOfStockCount ?? 0);
+  const stockValue = Number(agg?.stockValue ?? 0);
 
   return NextResponse.json({
     products: products.map(serializeProduct),
@@ -122,7 +124,7 @@ export async function GET(request: Request) {
       units: Number(g._sum.stockQty ?? 0),
     })),
     stockSummary: {
-      totalSkus: allStockStats.length,
+      totalSkus,
       totalUnits: Number(totalUnits.toFixed(2)),
       lowStockCount,
       outOfStockCount,

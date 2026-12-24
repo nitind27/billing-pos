@@ -16,12 +16,13 @@ import {
   Globe,
   Home,
   LogOut,
+  Mail,
   Menu,
   Package,
+  Phone,
   ReceiptText,
   RefreshCw,
   Settings,
-  ShoppingBag,
   ShoppingCart,
   Smartphone,
   UserCircle2,
@@ -32,6 +33,8 @@ import {
   WifiOff,
   X,
 } from "lucide-react";
+import { BRAND_CONFIG } from "@/lib/brand";
+import { BrandLogo } from "@/components/BrandLogo";
 import { useState, useSyncExternalStore } from "react";
 import type { AuthUserDTO, BusinessCategoryDTO, StoreDTO } from "@/types/pos";
 import {
@@ -267,9 +270,7 @@ export function PosShell({
               className="h-8 w-8 shrink-0 rounded-lg border border-slate-700 bg-white object-contain p-0.5"
             />
           ) : (
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-500 text-slate-950">
-              <ShoppingBag className="h-4 w-4" />
-            </div>
+            <BrandLogo sizeClass="h-8 w-8" />
           )}
           <div className="min-w-0">
             <div className="flex items-center gap-2">
@@ -364,6 +365,33 @@ export function PosShell({
               </div>
             </div>
           ))}
+
+          <div className="mt-auto rounded-xl border border-slate-800 bg-slate-950/70 p-2.5 text-[11px] text-slate-300">
+            <div className="font-bold text-white">Customer Support</div>
+            <a
+              href={`tel:${BRAND_CONFIG.supportPhoneTel}`}
+              className="mt-1 flex items-center gap-1.5 text-emerald-400 hover:underline"
+            >
+              <Phone className="h-3 w-3 shrink-0" />
+              <span className="truncate">{BRAND_CONFIG.supportPhone}</span>
+            </a>
+            <a
+              href={`mailto:${BRAND_CONFIG.supportEmail}`}
+              className="mt-0.5 flex items-center gap-1.5 text-slate-300 hover:text-emerald-300 hover:underline"
+            >
+              <Mail className="h-3 w-3 shrink-0" />
+              <span className="truncate">{BRAND_CONFIG.supportEmail}</span>
+            </a>
+            <a
+              href={BRAND_CONFIG.websiteUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="mt-0.5 flex items-center gap-1.5 text-slate-400 hover:text-emerald-300 hover:underline"
+            >
+              <Globe className="h-3 w-3 shrink-0" />
+              <span className="truncate">{BRAND_CONFIG.websiteLabel}</span>
+            </a>
+          </div>
         </aside>
 
         {/* Active View */}
@@ -439,6 +467,29 @@ export function PosShell({
                   </Link>
                 );
               })}
+            </div>
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] text-slate-700">
+              <span className="font-bold text-slate-900">Support:</span>
+              <a
+                href={`tel:${BRAND_CONFIG.supportPhoneTel}`}
+                className="font-semibold text-emerald-700 hover:underline"
+              >
+                {BRAND_CONFIG.supportPhone}
+              </a>
+              <a
+                href={`mailto:${BRAND_CONFIG.supportEmail}`}
+                className="font-semibold text-emerald-700 hover:underline"
+              >
+                {BRAND_CONFIG.supportEmail}
+              </a>
+              <a
+                href={BRAND_CONFIG.websiteUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-semibold text-slate-600 hover:underline"
+              >
+                {BRAND_CONFIG.websiteLabel}
+              </a>
             </div>
           </div>
         </div>

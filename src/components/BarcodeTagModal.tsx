@@ -158,7 +158,7 @@ export function BarcodeTagModal({
                 }`}
               >
                 <div className="w-full border-b border-slate-200 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-700 truncate">
-                  {store?.name || "VastraBill Retail"}
+                  {store?.name || "BillBadshah Retail"}
                 </div>
                 <div className="mt-1 line-clamp-1 text-xs font-bold text-slate-900">
                   {item.name}

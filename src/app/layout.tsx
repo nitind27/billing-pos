@@ -14,14 +14,23 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "VastraBill POS — Clothing & Retail Billing Software",
+  title: "BillBadshah POS — Smart Retail & Service Billing Software",
   description:
-    "Fast PWA billing software for Clothing Retail and multi-category stores with barcode scan, hang tags, GST bills, and UPI QR.",
+    "Fast PWA billing software for retail stores, groceries, restaurants & multi-category businesses with barcode scan, GST bills, and UPI QR at billbadshah.in.",
   manifest: "/manifest.webmanifest",
+  icons: {
+    icon: [
+      { url: "/favicon.ico", sizes: "any" },
+      { url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
+      { url: "/icons/icon-512.png", sizes: "512x512", type: "image/png" },
+    ],
+    shortcut: "/favicon.ico",
+    apple: [{ url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
+  },
   appleWebApp: {
     capable: true,
     statusBarStyle: "black-translucent",
-    title: "VastraBill POS",
+    title: "BillBadshah POS",
   },
 };
 

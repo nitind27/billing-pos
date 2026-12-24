@@ -28,7 +28,18 @@ export function InvoiceReceiptModal({
   onAutoPrintComplete,
   onClose,
 }: InvoiceReceiptModalProps) {
-  const [format, setFormat] = useState<"THERMAL" | "A4">("THERMAL");
+  const [format, setFormat] = useState<"THERMAL_58" | "THERMAL_80" | "A4">(
+    () => {
+      if (typeof window !== "undefined") {
+        const saved = window.localStorage.getItem("vb_printer_format");
+        if (saved === "THERMAL_58" || saved === "THERMAL_80" || saved === "A4") {
+          return saved;
+        }
+      }
+      return "THERMAL_80";
+    }
+  );
+  const [printingUsb, setPrintingUsb] = useState(false);
   const [sendPhone, setSendPhone] = useState("");
   const [sendingChannel, setSendingChannel] = useState<
     "WHATSAPP" | "SMS" | null
@@ -112,8 +123,69 @@ export function InvoiceReceiptModal({
     }
   }
 
+  function changeFormat(next: "THERMAL_58" | "THERMAL_80" | "A4") {
+    setFormat(next);
+    if (typeof window !== "undefined") {
+      window.localStorage.setItem("vb_printer_format", next);
+    }
+  }
+
+  async function handleUsbSerialPrint() {
+    if (!invoice) return;
+    const nav = navigator as unknown as {
+      serial?: {
+        requestPort: () => Promise<{
+          open: (opts: { baudRate: number }) => Promise<void>;
+          writable?: WritableStream<Uint8Array>;
+          close: () => Promise<void>;
+        }>;
+      };
+    };
+    if (!nav.serial) {
+      window.print();
+      return;
+    }
+    setPrintingUsb(true);
+    setSendFeedback(null);
+    try {
+      const port = await nav.serial.requestPort();
+      await port.open({ baudRate: 9600 });
+      const activeSt = invoice.store ?? store;
+      const lines = [
+        `\x1B\x40`,
+        `\x1B\x61\x01\x1B\x45\x01${(activeSt?.name || "BillBadshah Store").toUpperCase()}\x1B\x45\x00\n`,
+        activeSt?.address ? `${activeSt.address}\n` : "",
+        `Ph: ${activeSt?.phone || "-"}\n`,
+        activeSt?.gstin ? `GSTIN: ${activeSt.gstin}\n` : "",
+        `--------------------------------\n`,
+        `\x1B\x61\x00Bill: ${invoice.invoiceNo}  Mode: ${invoice.paymentMode}\n`,
+        `Cust: ${invoice.customerName}${invoice.customerPhone ? ` (${invoice.customerPhone})` : ""}\n`,
+        `--------------------------------\n`,
+        ...invoice.items.map(
+          (it) =>
+            `${it.productName.slice(0, 24)}\n  ${it.qty} ${it.unit} x ${it.unitPrice.toFixed(2)} = Rs.${it.lineTotal.toFixed(2)}\n`
+        ),
+        `--------------------------------\n`,
+        `\x1B\x45\x01GRAND TOTAL: Rs.${invoice.grandTotal.toFixed(2)}\x1B\x45\x00\n`,
+        invoice.dueAmount > 0 ? `Balance Due: Rs.${invoice.dueAmount.toFixed(2)}\n` : "",
+        `\n\x1B\x61\x01Thank You! Visit Again\n\n\n\x1D\x56\x00`,
+      ].join("");
+      const writer = port.writable?.getWriter();
+      if (writer) {
+        await writer.write(new TextEncoder().encode(lines));
+        writer.releaseLock();
+      }
+      await port.close();
+      setSendFeedback({ ok: true, text: "Sent directly to USB/Serial thermal printer!" });
+    } catch {
+      window.print();
+    } finally {
+      setPrintingUsb(false);
+    }
+  }
+
   const activeStore = invoice.store ?? store;
-  const storeName = activeStore?.name ?? "VastraBill Store";
+  const storeName = activeStore?.name ?? "BillBadshah Store";
   const upiUri = activeStore?.upiId
     ? buildUpiLink({
         upiId: activeStore.upiId,
@@ -158,23 +230,34 @@ export function InvoiceReceiptModal({
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <div className="flex rounded-lg bg-slate-800 p-0.5 text-xs">
               <button
                 type="button"
-                onClick={() => setFormat("THERMAL")}
+                onClick={() => changeFormat("THERMAL_58")}
+                className={`flex items-center gap-1 rounded-md px-2 py-1.5 font-medium transition ${
+                  format === "THERMAL_58"
+                    ? "bg-emerald-600 text-white"
+                    : "text-slate-300 hover:text-white"
+                }`}
+              >
+                58mm
+              </button>
+              <button
+                type="button"
+                onClick={() => changeFormat("THERMAL_80")}
                 className={`flex items-center gap-1 rounded-md px-2.5 py-1.5 font-medium transition ${
-                  format === "THERMAL"
+                  format === "THERMAL_80"
                     ? "bg-emerald-600 text-white"
                     : "text-slate-300 hover:text-white"
                 }`}
               >
                 <Receipt className="h-3.5 w-3.5" />
-                80mm Thermal
+                80mm
               </button>
               <button
                 type="button"
-                onClick={() => setFormat("A4")}
+                onClick={() => changeFormat("A4")}
                 className={`flex items-center gap-1 rounded-md px-2.5 py-1.5 font-medium transition ${
                   format === "A4"
                     ? "bg-emerald-600 text-white"
@@ -182,9 +265,20 @@ export function InvoiceReceiptModal({
                 }`}
               >
                 <FileText className="h-3.5 w-3.5" />
-                A4 Tax Invoice
+                A4
               </button>
             </div>
+
+            <button
+              type="button"
+              onClick={handleUsbSerialPrint}
+              disabled={printingUsb}
+              title="Direct ESC/POS USB or Bluetooth Serial Thermal Print"
+              className="hidden sm:flex items-center gap-1 rounded-lg border border-slate-600 bg-slate-800 px-2.5 py-1.5 text-xs font-semibold text-slate-100 hover:bg-slate-700 cursor-pointer"
+            >
+              <Printer className="h-3.5 w-3.5 text-emerald-400" />
+              {printingUsb ? "Printing..." : "USB Thermal"}
+            </button>
 
             <button
               type="button"
@@ -250,9 +344,15 @@ export function InvoiceReceiptModal({
         {/* Scrollable Preview Area */}
         <div className="flex-1 overflow-y-auto bg-slate-100 p-4 sm:p-6">
           <div id="printable-area">
-            {format === "THERMAL" ? (
-              /* 80mm Thermal Receipt (Petpooja Style) */
-              <div className="mx-auto w-full max-w-[330px] rounded-md border border-slate-200 bg-white p-4 font-mono text-[11px] leading-relaxed text-slate-900 shadow-sm print:max-w-[80mm] print:border-0 print:shadow-none">
+            {format !== "A4" ? (
+              /* 58mm / 80mm Thermal Receipt */
+              <div
+                className={`mx-auto w-full rounded-md border border-slate-200 bg-white font-mono leading-relaxed text-slate-900 shadow-sm print:border-0 print:shadow-none ${
+                  format === "THERMAL_58"
+                    ? "max-w-[235px] p-3 text-[10px] print:max-w-[58mm]"
+                    : "max-w-[330px] p-4 text-[11px] print:max-w-[80mm]"
+                }`}
+              >
                 <div className="text-center border-b border-dashed border-slate-400 pb-2.5">
                   {activeStore?.logoUrl && (
                     // eslint-disable-next-line @next/next/no-img-element

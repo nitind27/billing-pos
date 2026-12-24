@@ -29,6 +29,8 @@ import {
   TrendingUp,
   X,
 } from "lucide-react";
+import { BRAND_CONFIG } from "@/lib/brand";
+import { BrandLogo } from "@/components/BrandLogo";
 import type {
   PlanInterval,
   StoreCategory,
@@ -683,20 +685,40 @@ export function AdminConsoleClient({
       <header className="sticky top-0 z-30 border-b border-slate-800 bg-gradient-to-r from-slate-950 via-slate-900 to-slate-950 text-white shadow-md">
         <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3 sm:px-6">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-400 to-teal-600 text-slate-950 font-bold shadow">
-              <Shield className="h-5 w-5" />
-            </div>
+            <BrandLogo sizeClass="h-10 w-10" />
             <div>
               <div className="flex items-center gap-2">
                 <h1 className="text-base font-bold tracking-tight">
-                  VastraBill Control Tower
+                  BillBadshah Control Tower
                 </h1>
                 <span className="rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-semibold text-emerald-300 border border-emerald-500/30">
                   SUPER ADMIN
                 </span>
               </div>
               <p className="text-xs text-slate-400">
-                Strict store permissions, verticals, subscription plans &amp; live reminders
+                Strict store permissions &amp; verticals &middot;{" "}
+                <a
+                  href={BRAND_CONFIG.websiteUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-emerald-300 hover:underline"
+                >
+                  {BRAND_CONFIG.websiteLabel}
+                </a>{" "}
+                &middot;{" "}
+                <a
+                  href={`mailto:${BRAND_CONFIG.supportEmail}`}
+                  className="hover:text-emerald-300 hover:underline"
+                >
+                  {BRAND_CONFIG.supportEmail}
+                </a>{" "}
+                &middot;{" "}
+                <a
+                  href={`tel:${BRAND_CONFIG.supportPhoneTel}`}
+                  className="hover:text-emerald-300 hover:underline"
+                >
+                  {BRAND_CONFIG.supportPhone}
+                </a>
               </p>
             </div>
           </div>
@@ -1017,7 +1039,7 @@ export function AdminConsoleClient({
                             ? `91${cleanWaPhone}`
                             : cleanWaPhone
                         }?text=${encodeURIComponent(
-                          `Hello ${store.ownerName}, reminder for your VastraBill POS store "${store.name}" (${store.plan?.name ?? "Plan"} - ${store.subscriptionStatus}, valid till ${expStr}). Please renew to avoid interruption.`
+                          `Hello ${store.ownerName}, reminder for your BillBadshah POS store "${store.name}" (${store.plan?.name ?? "Plan"} - ${store.subscriptionStatus}, valid till ${expStr}). Please renew to avoid interruption.`
                         )}`
                       : null;
 
@@ -1238,7 +1260,7 @@ export function AdminConsoleClient({
                         ? `https://wa.me/${
                             cleanWa.length === 10 ? `91${cleanWa}` : cleanWa
                           }?text=${encodeURIComponent(
-                            `Hello ${st.ownerName}, your VastraBill POS subscription for "${st.name}" requires renewal (${st.subscriptionStatus}). Reply to extend validity by 30 days.`
+                            `Hello ${st.ownerName}, your BillBadshah POS subscription for "${st.name}" requires renewal (${st.subscriptionStatus}). Reply to extend validity by 30 days.`
                           )}`
                         : null;
                     return (

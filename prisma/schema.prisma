@@ -184,7 +184,8 @@ model Product {
   @@unique([storeId, barcode])
   @@unique([storeId, sku])
   @@index([storeId, category])
-  @@index([storeId, isActive])
+  @@index([storeId, isActive, category])
+  @@index([storeId, expiryDate])
   @@map("product")
 }
 
@@ -262,6 +263,7 @@ model Invoice {
   @@index([storeId, createdAt])
   @@index([storeId, status])
   @@index([storeId, paymentStatus])
+  @@index([storeId, docType, status, createdAt])
   @@map("invoice")
 }
 
@@ -288,6 +290,7 @@ model InvoiceItem {
   lineTotal   Decimal  @db.Decimal(12, 2)
 
   @@index([invoiceId])
+  @@index([productId, invoiceId])
   @@map("invoiceitem")
 }
 
@@ -707,6 +710,7 @@ model StoreReminder {
   updatedAt   DateTime  @updatedAt
 
   @@index([storeId, status, createdAt])
+  @@index([storeId, type, status, dueAt])
   @@map("storereminder")
 }
 

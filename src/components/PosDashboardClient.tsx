@@ -4,17 +4,29 @@ import { useMemo } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
+  ArchiveX,
   ArrowRight,
   Banknote,
   BookOpen,
+  CalendarClock,
   CreditCard,
   IndianRupee,
+  MessageSquare,
   Package,
   QrCode,
   Receipt,
   Wallet,
 } from "lucide-react";
-import type { InvoiceDTO, ProductDTO, StoreDTO } from "@/types/pos";
+import type {
+  DeadStockAlertItem,
+  ExpiryAlertItem,
+} from "@/lib/alerts-service";
+import type {
+  InvoiceDTO,
+  ProductDTO,
+  StoreDTO,
+  StoreReminderDTO,
+} from "@/types/pos";
 import { formatDateTime, formatINR } from "@/lib/format";
 import { useOfflineSync } from "@/components/OfflineSyncProvider";
 import { ProductThumb } from "@/components/ProductThumb";
@@ -32,9 +44,15 @@ interface PosDashboardClientProps {
     cardTotal: number;
     totalProducts: number;
     lowStockCount: number;
+    expiring25Count?: number;
+    deadStockCount?: number;
+    totalDeadStockValue?: number;
   };
   lowStockProducts: ProductDTO[];
   recentInvoices: InvoiceDTO[];
+  expiryAlerts?: ExpiryAlertItem[];
+  deadStockAlerts?: DeadStockAlertItem[];
+  dueReminders?: StoreReminderDTO[];
 }
 
 export function PosDashboardClient({
@@ -42,6 +60,9 @@ export function PosDashboardClient({
   summary: initialSummary,
   lowStockProducts: initialLowStock,
   recentInvoices: initialRecent,
+  expiryAlerts = [],
+  deadStockAlerts = [],
+  dueReminders = [],
 }: PosDashboardClientProps) {
   const offlineSync = useOfflineSync();
 
@@ -378,6 +399,173 @@ export function PosDashboardClient({
             {lowStockProducts.length === 0 && (
               <div className="py-8 text-center text-emerald-600 font-medium">
                 All items have healthy stock levels.
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Expiry (25d), Non-Selling Dead Stock & Udhar Due Reminders */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+        {/* 25-Day Expiry Alerts */}
+        <div className="rounded-2xl border border-rose-200 bg-white p-4 shadow-xs">
+          <div className="mb-3 flex items-center justify-between">
+            <h2 className="flex items-center gap-1.5 text-sm font-bold text-rose-900">
+              <CalendarClock className="h-4 w-4 text-rose-600" />
+              Expiring (&le; 25 Days)
+            </h2>
+            <Link
+              href="/pos/alerts"
+              className="text-xs font-semibold text-rose-700 hover:underline"
+            >
+              {summary.expiring25Count ?? expiryAlerts.length} Alert(s) &rarr;
+            </Link>
+          </div>
+          <div className="divide-y divide-slate-100 text-xs">
+            {expiryAlerts.slice(0, 6).map((item) => (
+              <div
+                key={item.id}
+                className="flex items-center justify-between gap-2 py-2"
+              >
+                <div className="min-w-0">
+                  <div className="truncate font-semibold text-slate-900">
+                    {item.name}
+                  </div>
+                  <div className="text-[10.5px] text-slate-500">
+                    {item.stockQty} {item.unit} &middot; Exp{" "}
+                    {item.expiryDate.slice(0, 10)}
+                  </div>
+                </div>
+                <span
+                  className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                    item.daysUntilExpiry < 0
+                      ? "bg-rose-600 text-white"
+                      : item.daysUntilExpiry <= 7
+                      ? "bg-rose-100 text-rose-800"
+                      : item.daysUntilExpiry <= 25
+                      ? "bg-orange-100 text-orange-800"
+                      : "bg-amber-50 text-amber-700"
+                  }`}
+                >
+                  {item.daysUntilExpiry < 0
+                    ? `Expired ${Math.abs(item.daysUntilExpiry)}d`
+                    : `${item.daysUntilExpiry}d left`}
+                </span>
+              </div>
+            ))}
+            {expiryAlerts.length === 0 && (
+              <div className="py-6 text-center text-emerald-600 font-medium">
+                No expired or 25-day expiring stock.
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Non-Selling / Dead Stock */}
+        <div className="rounded-2xl border border-indigo-200 bg-white p-4 shadow-xs">
+          <div className="mb-3 flex items-center justify-between">
+            <h2 className="flex items-center gap-1.5 text-sm font-bold text-indigo-950">
+              <ArchiveX className="h-4 w-4 text-indigo-600" />
+              Not Selling / Dead Stock
+            </h2>
+            <Link
+              href="/pos/alerts"
+              className="text-xs font-semibold text-indigo-700 hover:underline"
+            >
+              {formatINR(summary.totalDeadStockValue ?? 0)} stuck &rarr;
+            </Link>
+          </div>
+          <div className="divide-y divide-slate-100 text-xs">
+            {deadStockAlerts.slice(0, 6).map((item) => (
+              <div
+                key={item.id}
+                className="flex items-center justify-between gap-2 py-2"
+              >
+                <div className="min-w-0">
+                  <div className="truncate font-semibold text-slate-900">
+                    {item.name}
+                  </div>
+                  <div className="text-[10.5px] text-slate-500">
+                    {item.stockQty} {item.unit} unsold &middot; {item.category}
+                  </div>
+                </div>
+                <span className="shrink-0 rounded-full bg-indigo-50 px-2 py-0.5 text-[10.5px] font-bold text-indigo-800 tabular-nums">
+                  {formatINR(item.blockedCapital)}
+                </span>
+              </div>
+            ))}
+            {deadStockAlerts.length === 0 && (
+              <div className="py-6 text-center text-emerald-600 font-medium">
+                All stock is moving actively.
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Udhar / Credit Payment Due Reminders */}
+        <div className="rounded-2xl border border-amber-200 bg-white p-4 shadow-xs">
+          <div className="mb-3 flex items-center justify-between">
+            <h2 className="flex items-center gap-1.5 text-sm font-bold text-amber-950">
+              <BookOpen className="h-4 w-4 text-amber-600" />
+              Udhar Payment Reminders
+            </h2>
+            <Link
+              href="/pos/reminders"
+              className="text-xs font-semibold text-amber-700 hover:underline"
+            >
+              All Reminders &rarr;
+            </Link>
+          </div>
+          <div className="divide-y divide-slate-100 text-xs">
+            {dueReminders.slice(0, 6).map((rem) => {
+              const dueTime = rem.dueAt ? new Date(rem.dueAt).getTime() : null;
+              const isOverdue = dueTime !== null && dueTime < Date.now();
+              const phoneDigits = (rem.targetPhone ?? "").replace(/\D/g, "");
+              const waHref =
+                phoneDigits.length >= 10
+                  ? `https://wa.me/91${phoneDigits.slice(-10)}?text=${encodeURIComponent(
+                      `Namaste ${rem.targetName || ""}, gentle reminder from ${store.name}: ${rem.message}`
+                    )}`
+                  : null;
+              return (
+                <div
+                  key={rem.id}
+                  className="flex items-center justify-between gap-2 py-2"
+                >
+                  <div className="min-w-0">
+                    <div className="truncate font-semibold text-slate-900">
+                      {rem.title}
+                    </div>
+                    <div className="truncate text-[10.5px] text-slate-500">
+                      {rem.dueAt
+                        ? `Due: ${rem.dueAt.slice(0, 10)}${isOverdue ? " (Overdue)" : ""}`
+                        : "Pending Due"}
+                    </div>
+                  </div>
+                  {waHref ? (
+                    <a
+                      href={waHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-2 py-1 text-[10px] font-bold text-emerald-800 hover:bg-emerald-100"
+                    >
+                      <MessageSquare className="h-3 w-3" />
+                      Remind
+                    </a>
+                  ) : (
+                    <Link
+                      href="/pos/ledger"
+                      className="shrink-0 rounded-lg border border-amber-300 bg-amber-50 px-2 py-1 text-[10px] font-bold text-amber-800"
+                    >
+                      Ledger
+                    </Link>
+                  )}
+                </div>
+              );
+            })}
+            {dueReminders.length === 0 && (
+              <div className="py-6 text-center text-slate-400 font-medium">
+                No Udhar payment reminders due soon.
               </div>
             )}
           </div>

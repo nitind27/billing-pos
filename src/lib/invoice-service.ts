@@ -9,6 +9,16 @@ import {
   formatInvoiceMessageText,
 } from "@/lib/messaging";
 
+const WEIGHT_MEASURE_UNITS = new Set([
+  "kg",
+  "g",
+  "gm",
+  "ltr",
+  "ml",
+  "ft",
+  "mtr",
+]);
+
 export interface CheckoutItemInput {
   productId?: string | null;
   productName?: string;
@@ -35,6 +45,9 @@ export async function executeInvoiceCreation(params: {
   if (rawItems.length === 0) {
     throw new Error("EMPTY_ITEMS");
   }
+  if (rawItems.length > 300) {
+    throw new Error("TOO_MANY_ITEMS");
+  }
 
   const docType = body?.docType === "ESTIMATE" ? "ESTIMATE" : "TAX_INVOICE";
   const isEstimate = docType === "ESTIMATE";
@@ -55,7 +68,26 @@ export async function executeInvoiceCreation(params: {
   ].includes(String(body?.paymentMode ?? ""))
     ? (body.paymentMode as PaymentMode)
     : "CASH";
-  const notes = String(body?.notes ?? "").trim() || null;
+  const rawNotes = String(body?.notes ?? "").trim() || null;
+  const rawDueDate =
+    typeof body?.dueDate === "string" && body.dueDate.trim()
+      ? body.dueDate.trim()
+      : null;
+  const parsedDueDate =
+    rawDueDate && !Number.isNaN(new Date(`${rawDueDate}T18:00:00`).getTime())
+      ? new Date(`${rawDueDate}T18:00:00`)
+      : null;
+  const dueDateLabel = parsedDueDate
+    ? parsedDueDate.toLocaleDateString("en-IN", {
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+      })
+    : null;
+  const notes =
+    dueDateLabel && paymentMode === "CREDIT"
+      ? [rawNotes, `Udhar Due Date: ${dueDateLabel}`].filter(Boolean).join(" · ")
+      : rawNotes;
   const orderType = String(body?.orderType ?? "COUNTER").trim().toUpperCase() || "COUNTER";
   const tableId = typeof body?.tableId === "string" ? body.tableId.trim() : null;
   const tableName = String(body?.tableName ?? "").trim() || null;
@@ -134,9 +166,14 @@ export async function executeInvoiceCreation(params: {
 
       const rawQty = Number(item.qty) || 1;
       const isServiceProduct = product ? isServiceUnit(product.unit) : false;
-      const allowDec = product ? product.allowDecimalQty || isServiceProduct : true;
+      const isMeasureUnit = product
+        ? WEIGHT_MEASURE_UNITS.has(product.unit.trim().toLowerCase())
+        : false;
+      const allowDec = product
+        ? product.allowDecimalQty || isMeasureUnit || isServiceProduct
+        : true;
       const qty = allowDec
-        ? Math.max(0.05, Number(rawQty.toFixed(3)))
+        ? Math.max(0.001, Number(rawQty.toFixed(3)))
         : Math.max(1, Math.floor(rawQty));
 
       if (product && !isEstimate && !isServiceProduct) {
@@ -565,6 +602,22 @@ export async function executeInvoiceCreation(params: {
           note: { contains: invoiceNo },
         },
         data: { invoiceId: createdInvoice.id },
+      });
+    }
+
+    if (!isEstimate && dueAmount > 0 && parsedDueDate) {
+      await tx.storeReminder.create({
+        data: {
+          storeId,
+          title: `Udhar Due: ${customerName} (₹${dueAmount.toFixed(2)})`,
+          message: `Payment promise due on ${dueDateLabel} for Bill #${invoiceNo} (Total ₹${grandTotal}, Paid ₹${paidAmount}, Balance Due ₹${dueAmount.toFixed(2)}).`,
+          type: "PAYMENT_DUE",
+          dueAt: parsedDueDate,
+          targetPhone: customerPhone,
+          targetName: customerName,
+          status: "PENDING",
+          createdBy: "POS_CREDIT",
+        },
       });
     }
 

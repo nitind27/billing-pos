@@ -111,7 +111,7 @@ export function SmartAlertsClient({ initialAlerts }: SmartAlertsClientProps) {
               {alerts.counts.expired + alerts.counts.expiringSoon} Items
             </div>
             <div className="mt-0.5 text-[11px] text-rose-700 font-semibold">
-              {alerts.counts.expired} expired · {alerts.counts.expiringSoon} within 60d
+              {alerts.counts.expired} expired · {alerts.counts.expiringSoon} within 25d
             </div>
           </button>
 
@@ -261,6 +261,8 @@ export function SmartAlertsClient({ initialAlerts }: SmartAlertsClientProps) {
                               ? "bg-rose-600 text-white"
                               : item.severity === "CRITICAL_7D"
                               ? "bg-rose-100 text-rose-800"
+                              : item.severity === "SOON_25D"
+                              ? "bg-orange-100 text-orange-800"
                               : "bg-amber-100 text-amber-800"
                           }`}
                         >

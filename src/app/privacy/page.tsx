@@ -2,9 +2,9 @@ import type { Metadata } from "next";
 import { PrivacyPolicyContent } from "@/components/LegalPagesContent";
 
 export const metadata: Metadata = {
-  title: "Privacy Policy — VastraBill POS & Billin POS Scanner",
+  title: "Privacy Policy — BillBadshah POS & Mobile App",
   description:
-    "Official Privacy Policy for VastraBill POS web software and Billin POS Scanner Android mobile application.",
+    "Official Privacy Policy for BillBadshah POS web software (billbadshah.in) and Android mobile application.",
 };
 
 export default function PrivacyShortPage() {

@@ -8,10 +8,14 @@ import {
   Image as ImageIcon,
   KeyRound,
   Loader2,
+  Mail,
+  Phone,
+  Globe,
   Save,
   Upload,
   UserCircle2,
 } from "lucide-react";
+import { BRAND_CONFIG } from "@/lib/brand";
 import type { AuthUserDTO, BusinessCategoryDTO, StoreDTO } from "@/types/pos";
 
 interface ProfileAccountClientProps {
@@ -436,6 +440,45 @@ export function ProfileAccountClient({
               </button>
             )}
           </form>
+        </div>
+      </div>
+
+      {/* BillBadshah Customer Support & Official Links */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-bold text-slate-900">
+              {BRAND_CONFIG.appName} — Customer Support &amp; Helpdesk
+            </h2>
+            <p className="text-xs text-slate-500">
+              Need help with billing, GST setup, printer, or mobile scanner pairing? Contact our team.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
+            <a
+              href={`tel:${BRAND_CONFIG.supportPhoneTel}`}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-emerald-800 hover:bg-emerald-100"
+            >
+              <Phone className="h-3.5 w-3.5" />
+              {BRAND_CONFIG.supportPhone}
+            </a>
+            <a
+              href={`mailto:${BRAND_CONFIG.supportEmail}`}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-slate-800 hover:bg-slate-100"
+            >
+              <Mail className="h-3.5 w-3.5 text-emerald-600" />
+              {BRAND_CONFIG.supportEmail}
+            </a>
+            <a
+              href={BRAND_CONFIG.websiteUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-900 px-3 py-2 text-white hover:bg-slate-800"
+            >
+              <Globe className="h-3.5 w-3.5 text-emerald-400" />
+              {BRAND_CONFIG.websiteLabel}
+            </a>
+          </div>
         </div>
       </div>
     </div>

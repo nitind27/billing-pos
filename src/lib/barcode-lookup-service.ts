@@ -285,7 +285,7 @@ export async function lookupBarcodeForStore(
         const res = await fetch(ep.url, {
           signal: AbortSignal.timeout(4500),
           headers: {
-            "User-Agent": "VastraBillPOS/1.0 (https://localhost)",
+            "User-Agent": "BillBadshahPOS/1.0 (https://billbadshah.in)",
           },
         });
         if (!res.ok) return null;
@@ -333,7 +333,7 @@ export async function lookupBarcodeForStore(
             signal: AbortSignal.timeout(4500),
             headers: {
               Accept: "application/json",
-              "User-Agent": "VastraBillPOS/1.0",
+              "User-Agent": "BillBadshahPOS/1.0",
             },
           }
         );

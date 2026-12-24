@@ -1,5 +1,7 @@
 import Link from "next/link";
-import { ArrowLeft, FileText, ShieldCheck, ShoppingBag } from "lucide-react";
+import { ArrowLeft, FileText, ShieldCheck } from "lucide-react";
+import { BRAND_CONFIG } from "@/lib/brand";
+import { BrandLogo } from "@/components/BrandLogo";
 
 interface LegalDocumentLayoutProps {
   activePage: "privacy" | "terms";
@@ -21,16 +23,13 @@ export function LegalDocumentLayout({
       {/* Top Public Header */}
       <header className="sticky top-0 z-20 border-b border-slate-200 bg-slate-950 text-white">
         <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
-          <Link href="/login" className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500 text-slate-950">
-              <ShoppingBag className="h-5 w-5" />
-            </div>
-            <div>
-              <div className="text-sm font-bold tracking-tight">VastraBill POS</div>
-              <div className="text-[11px] text-emerald-300">
-                Billing Software &amp; Mobile App
-              </div>
-            </div>
+          <Link href="/login">
+            <BrandLogo
+              sizeClass="h-9 w-9"
+              showWordmark
+              wordmarkSize="text-sm"
+              subtitle="Billing Software & Mobile App"
+            />
           </Link>
 
           <nav className="flex flex-wrap items-center gap-2 text-xs font-semibold">
@@ -81,7 +80,35 @@ export function LegalDocumentLayout({
             <div className="mt-4 flex flex-wrap items-center gap-4 text-xs text-slate-400">
               <span>Last Updated: {lastUpdated}</span>
               <span>App Package: com.billinpos.scanner.billin_pos_scanner</span>
-              <span>Platform: pos.codeatinfotech.com</span>
+              <span>
+                Website:{" "}
+                <a
+                  href={BRAND_CONFIG.websiteUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-emerald-300 underline"
+                >
+                  {BRAND_CONFIG.websiteLabel}
+                </a>
+              </span>
+              <span>
+                Support:{" "}
+                <a
+                  href={`mailto:${BRAND_CONFIG.supportEmail}`}
+                  className="text-emerald-300 underline"
+                >
+                  {BRAND_CONFIG.supportEmail}
+                </a>
+              </span>
+              <span>
+                Helpline:{" "}
+                <a
+                  href={`tel:${BRAND_CONFIG.supportPhoneTel}`}
+                  className="text-emerald-300 underline"
+                >
+                  {BRAND_CONFIG.supportPhone}
+                </a>
+              </span>
             </div>
           </div>
 
@@ -92,9 +119,30 @@ export function LegalDocumentLayout({
 
         <footer className="mt-6 flex flex-wrap items-center justify-between gap-3 px-2 text-xs text-slate-500">
           <span>
-            &copy; 2026 VastraBill POS / CodeAt Infotech. All rights reserved.
+            &copy; 2026 {BRAND_CONFIG.appName} &middot;{" "}
+            <a
+              href={`mailto:${BRAND_CONFIG.supportEmail}`}
+              className="hover:text-emerald-700 hover:underline"
+            >
+              {BRAND_CONFIG.supportEmail}
+            </a>{" "}
+            &middot;{" "}
+            <a
+              href={`tel:${BRAND_CONFIG.supportPhoneTel}`}
+              className="hover:text-emerald-700 hover:underline"
+            >
+              {BRAND_CONFIG.supportPhone}
+            </a>
           </span>
-          <div className="flex items-center gap-4">
+          <div className="flex flex-wrap items-center gap-4">
+            <a
+              href={BRAND_CONFIG.websiteUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="hover:text-emerald-700 hover:underline"
+            >
+              {BRAND_CONFIG.websiteLabel}
+            </a>
             <Link href="/privacy-policy" className="hover:text-emerald-700 hover:underline">
               Privacy Policy
             </Link>

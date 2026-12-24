@@ -9,9 +9,10 @@ import {
   Lock,
   Mail,
   ShieldCheck,
-  ShoppingBag,
   Sparkles,
 } from "lucide-react";
+import { BRAND_CONFIG } from "@/lib/brand";
+import { BrandLogo } from "@/components/BrandLogo";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -46,7 +47,7 @@ export default function LoginPage() {
   }
 
   function fillAdminDemo() {
-    setEmail("admin@vastrabill.in");
+    setEmail("admin@billbadshah.in");
     setPassword("Admin@123");
     setError(null);
   }
@@ -55,17 +56,12 @@ export default function LoginPage() {
     <div className="min-h-screen bg-slate-950 flex flex-col lg:flex-row">
       {/* Left Brand Showcase */}
       <div className="relative flex flex-col justify-between bg-gradient-to-br from-slate-900 via-slate-900 to-emerald-950 px-8 py-10 text-white lg:w-5/12 lg:px-12 lg:py-14">
-        <div className="flex items-center gap-3">
-          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-500 text-slate-950 shadow-lg shadow-emerald-500/25">
-            <ShoppingBag className="h-6 w-6" />
-          </div>
-          <div>
-            <div className="text-xl font-bold tracking-tight">VastraBill POS</div>
-            <div className="text-xs text-emerald-300 font-medium">
-              Multi-Category Retail Billing Software
-            </div>
-          </div>
-        </div>
+        <BrandLogo
+          sizeClass="h-12 w-12"
+          showWordmark
+          wordmarkSize="text-2xl"
+          subtitle="Multi-Category Retail Billing Software · billbadshah.in"
+        />
 
         <div className="my-10 space-y-6">
           <div className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs font-medium text-emerald-300">
@@ -97,8 +93,34 @@ export default function LoginPage() {
           </div>
         </div>
 
-        <div className="text-xs text-slate-500">
-          JWT Secured · Prisma + MySQL · Installable Desktop &amp; Mobile PWA
+        <div className="space-y-1 text-xs text-slate-400">
+          <div>
+            Customer Support:{" "}
+            <a
+              href={`mailto:${BRAND_CONFIG.supportEmail}`}
+              className="text-emerald-300 hover:underline"
+            >
+              {BRAND_CONFIG.supportEmail}
+            </a>{" "}
+            &middot;{" "}
+            <a
+              href={`tel:${BRAND_CONFIG.supportPhoneTel}`}
+              className="text-emerald-300 hover:underline"
+            >
+              {BRAND_CONFIG.supportPhone}
+            </a>
+          </div>
+          <div className="text-slate-500">
+            <a
+              href={BRAND_CONFIG.websiteUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="hover:text-emerald-300 hover:underline"
+            >
+              {BRAND_CONFIG.websiteUrl}
+            </a>{" "}
+            &middot; JWT Secured &middot; Installable Desktop &amp; Mobile PWA
+          </div>
         </div>
       </div>
 
@@ -136,7 +158,7 @@ export default function LoginPage() {
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="admin@vastrabill.in"
+                  placeholder="admin@billbadshah.in"
                   className="w-full rounded-xl border border-slate-300 bg-white py-2.5 pl-10 pr-4 text-sm text-slate-900 outline-none transition focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100"
                 />
               </div>
@@ -197,20 +219,47 @@ export default function LoginPage() {
             </button>
           </div>
 
-          <div className="mt-5 flex flex-wrap items-center justify-center gap-3 text-xs text-slate-500">
-            <Link
-              href="/privacy-policy"
-              className="font-medium hover:text-emerald-700 hover:underline"
-            >
-              Privacy Policy
-            </Link>
-            <span>&middot;</span>
-            <Link
-              href="/terms-and-conditions"
-              className="font-medium hover:text-emerald-700 hover:underline"
-            >
-              Terms &amp; Conditions
-            </Link>
+          <div className="mt-5 space-y-2 text-center text-xs text-slate-500">
+            <div className="flex flex-wrap items-center justify-center gap-3">
+              <Link
+                href="/privacy-policy"
+                className="font-medium hover:text-emerald-700 hover:underline"
+              >
+                Privacy Policy
+              </Link>
+              <span>&middot;</span>
+              <Link
+                href="/terms-and-conditions"
+                className="font-medium hover:text-emerald-700 hover:underline"
+              >
+                Terms &amp; Conditions
+              </Link>
+              <span>&middot;</span>
+              <a
+                href={BRAND_CONFIG.websiteUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-medium hover:text-emerald-700 hover:underline"
+              >
+                {BRAND_CONFIG.websiteLabel}
+              </a>
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-2 text-[11px] text-slate-500">
+              <span>Support:</span>
+              <a
+                href={`mailto:${BRAND_CONFIG.supportEmail}`}
+                className="font-semibold text-emerald-700 hover:underline"
+              >
+                {BRAND_CONFIG.supportEmail}
+              </a>
+              <span>&middot;</span>
+              <a
+                href={`tel:${BRAND_CONFIG.supportPhoneTel}`}
+                className="font-semibold text-emerald-700 hover:underline"
+              >
+                {BRAND_CONFIG.supportPhone}
+              </a>
+            </div>
           </div>
         </div>
       </div>

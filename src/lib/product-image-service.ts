@@ -300,7 +300,7 @@ export async function searchVerifiedProductImages(opts: {
         )}&search_simple=1&action=process&json=1&page_size=6&fields=code,product_name,brands,image_front_url,image_url`,
         {
           signal: AbortSignal.timeout(3500),
-          headers: { "User-Agent": "VastraBillPOS/1.0" },
+          headers: { "User-Agent": "BillBadshahPOS/1.0" },
         }
       );
       if (res.ok) {

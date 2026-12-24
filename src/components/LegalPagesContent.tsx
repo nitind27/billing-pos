@@ -1,3 +1,4 @@
+import { BRAND_CONFIG } from "@/lib/brand";
 import { LegalDocumentLayout } from "@/components/LegalDocumentLayout";
 
 export function PrivacyPolicyContent() {
@@ -5,21 +6,21 @@ export function PrivacyPolicyContent() {
     <LegalDocumentLayout
       activePage="privacy"
       title="Privacy Policy"
-      subtitle="How VastraBill POS and Billin POS Scanner collect, use, protect, and manage store and customer information."
+      subtitle="How BillBadshah POS and the BillBadshah Mobile App collect, use, protect, and manage store and customer information."
       lastUpdated="December 23, 2026"
     >
       <section className="space-y-2">
         <h2 className="text-base font-bold text-slate-900">1. Overview &amp; Scope</h2>
         <p>
-          This Privacy Policy applies to the <strong>VastraBill POS</strong> web application (
+          This Privacy Policy applies to the <strong>BillBadshah POS</strong> web application (
           <code className="rounded bg-slate-100 px-1.5 py-0.5 text-xs">
-            https://pos.codeatinfotech.com
+            https://billbadshah.in
           </code>
-          ) and the <strong>Billin POS Scanner</strong> Android mobile application (Package ID:{" "}
+          ) and the <strong>BillBadshah</strong> Android mobile application (Package ID:{" "}
           <code className="rounded bg-slate-100 px-1.5 py-0.5 text-xs">
             com.billinpos.scanner.billin_pos_scanner
           </code>
-          ), operated by <strong>CodeAt Infotech</strong> (&ldquo;we&rdquo;, &ldquo;our&rdquo;, or
+          ), operated by <strong>BillBadshah</strong> (&ldquo;we&rdquo;, &ldquo;our&rdquo;, or
           &ldquo;us&rdquo;). By registering or using the Store Portal, Staff Scanner Mode, or Customer /
           User Portal, you agree to the practices described in this policy.
         </p>
@@ -157,10 +158,14 @@ export function PrivacyPolicyContent() {
           Users may request deletion of their Customer / User Portal account or Store account and
           associated personal profile data at any time by emailing{" "}
           <a
-            href="mailto:support@codeatinfotech.com?subject=Account%20Deletion%20Request%20-%20VastraBill%20POS"
+            href={`mailto:${BRAND_CONFIG.supportEmail}?subject=Account%20Deletion%20Request%20-%20BillBadshah%20POS`}
             className="font-bold underline"
           >
-            support@codeatinfotech.com
+            {BRAND_CONFIG.supportEmail}
+          </a>{" "}
+          or call{" "}
+          <a href={`tel:${BRAND_CONFIG.supportPhoneTel}`} className="font-bold underline">
+            {BRAND_CONFIG.supportPhone}
           </a>{" "}
           with your registered mobile number or email address. Verified deletion requests are processed
           within <strong>7 business days</strong>. Note that completed tax invoices required under
@@ -182,15 +187,38 @@ export function PrivacyPolicyContent() {
         <p>
           If you have any questions about this Privacy Policy or data handling, contact us at:
         </p>
-        <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs text-slate-700">
+        <div className="space-y-1 rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs text-slate-700">
           <div>
-            <strong>Operator:</strong> CodeAt Infotech (VastraBill POS)
+            <strong>Operator:</strong> {BRAND_CONFIG.appName}
           </div>
           <div>
-            <strong>Email:</strong> support@codeatinfotech.com
+            <strong>Customer Support Email:</strong>{" "}
+            <a
+              href={`mailto:${BRAND_CONFIG.supportEmail}`}
+              className="font-semibold text-emerald-700 hover:underline"
+            >
+              {BRAND_CONFIG.supportEmail}
+            </a>
           </div>
           <div>
-            <strong>Website:</strong> https://pos.codeatinfotech.com
+            <strong>Customer Support Phone:</strong>{" "}
+            <a
+              href={`tel:${BRAND_CONFIG.supportPhoneTel}`}
+              className="font-semibold text-emerald-700 hover:underline"
+            >
+              {BRAND_CONFIG.supportPhone}
+            </a>
+          </div>
+          <div>
+            <strong>Website:</strong>{" "}
+            <a
+              href={BRAND_CONFIG.websiteUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-semibold text-emerald-700 hover:underline"
+            >
+              {BRAND_CONFIG.websiteUrl}
+            </a>
           </div>
         </div>
       </section>
@@ -203,14 +231,14 @@ export function TermsAndConditionsContent() {
     <LegalDocumentLayout
       activePage="terms"
       title="Terms & Conditions"
-      subtitle="Rules and guidelines for using the VastraBill POS billing platform, Merchant Portal, and Customer Mobile App."
+      subtitle="Rules and guidelines for using the BillBadshah POS billing platform, Merchant Portal, and Customer Mobile App."
       lastUpdated="December 23, 2026"
     >
       <section className="space-y-2">
         <h2 className="text-base font-bold text-slate-900">1. Acceptance of Terms</h2>
         <p>
-          By accessing or using <strong>VastraBill POS</strong> (web application) or{" "}
-          <strong>Billin POS Scanner</strong> (Android application), you agree to be bound by these
+          By accessing or using <strong>BillBadshah POS</strong> (web application) or the{" "}
+          <strong>BillBadshah</strong> (Android application), you agree to be bound by these
           Terms &amp; Conditions and our Privacy Policy. If you are registering on behalf of a shop,
           restaurant, clinic, or business entity, you confirm that you have authority to bind that
           business to these terms.
@@ -240,7 +268,7 @@ export function TermsAndConditionsContent() {
           3. Billing, GST Compliance &amp; Business Accuracy
         </h2>
         <p>
-          VastraBill POS provides multi-category billing, HSN/GST calculation, inventory alerts, and
+          BillBadshah POS provides multi-category billing, HSN/GST calculation, inventory alerts, and
           invoice printing tools. However, each merchant store is solely responsible for verifying:
         </p>
         <ul className="list-disc space-y-1 pl-5">
@@ -258,7 +286,7 @@ export function TermsAndConditionsContent() {
         </h2>
         <p>
           Orders placed through the Customer Mobile App are sent directly to the selected independent
-          merchant store. CodeAt Infotech is a software technology provider and is not the seller of
+          merchant store. BillBadshah is a software technology provider and is not the seller of
           goods or services listed by individual stores. Product availability, delivery timings, service
           quality, returns, exchanges, and refunds are governed by the respective store&rsquo;s policy.
         </p>
@@ -302,7 +330,7 @@ export function TermsAndConditionsContent() {
       <section className="space-y-2">
         <h2 className="text-base font-bold text-slate-900">8. Limitation of Liability</h2>
         <p>
-          To the maximum extent permitted by law, CodeAt Infotech provides the web and mobile apps on an
+          To the maximum extent permitted by law, BillBadshah provides the web and mobile apps on an
           &ldquo;as-is&rdquo; and &ldquo;as-available&rdquo; basis and shall not be liable for indirect,
           incidental, or consequential damages, network outages, third-party UPI/SMS downtime, or data
           loss caused by device failure prior to offline synchronization.
@@ -320,12 +348,35 @@ export function TermsAndConditionsContent() {
 
       <section className="space-y-2">
         <h2 className="text-base font-bold text-slate-900">10. Support &amp; Contact</h2>
-        <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs text-slate-700">
+        <div className="space-y-1 rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs text-slate-700">
           <div>
-            <strong>Support Email:</strong> support@codeatinfotech.com
+            <strong>Customer Support Email:</strong>{" "}
+            <a
+              href={`mailto:${BRAND_CONFIG.supportEmail}`}
+              className="font-semibold text-emerald-700 hover:underline"
+            >
+              {BRAND_CONFIG.supportEmail}
+            </a>
           </div>
           <div>
-            <strong>Website:</strong> https://pos.codeatinfotech.com
+            <strong>Customer Support Phone:</strong>{" "}
+            <a
+              href={`tel:${BRAND_CONFIG.supportPhoneTel}`}
+              className="font-semibold text-emerald-700 hover:underline"
+            >
+              {BRAND_CONFIG.supportPhone}
+            </a>
+          </div>
+          <div>
+            <strong>Website:</strong>{" "}
+            <a
+              href={BRAND_CONFIG.websiteUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-semibold text-emerald-700 hover:underline"
+            >
+              {BRAND_CONFIG.websiteUrl}
+            </a>
           </div>
         </div>
       </section>

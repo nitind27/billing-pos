@@ -24,6 +24,7 @@ import {
   Plus,
   QrCode,
   RefreshCw,
+  Scale,
   Search,
   ShoppingCart,
   Smartphone,
@@ -72,6 +73,15 @@ interface CartLine {
   qty: number;
   discountPct: number;
   gstOverride?: number | null;
+  customPrice?: number | null;
+}
+
+const WEIGHT_MEASURE_UNITS = new Set(["kg", "g", "gm", "ltr", "ml", "ft", "mtr"]);
+
+function defaultDateOffsetIso(days: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  return d.toISOString().slice(0, 10);
 }
 
 interface HeldBill {
@@ -178,6 +188,23 @@ export function PosBillingClient({
   const [creditUpfrontMethod, setCreditUpfrontMethod] = useState<
     "CASH" | "UPI" | "CARD"
   >("CASH");
+  const [creditDueDate, setCreditDueDate] = useState(() =>
+    defaultDateOffsetIso(7)
+  );
+  const [searchFocused, setSearchFocused] = useState(false);
+  const [weightEditor, setWeightEditor] = useState<{
+    product: ProductDTO;
+    mode: "RUPEES" | "GRAMS" | "QTY";
+    rupees: string;
+    grams: string;
+    qty: string;
+    rate: string;
+    isUpdate?: boolean;
+  } | null>(null);
+  const hidBufferRef = useRef<{ code: string; lastTs: number }>({
+    code: "",
+    lastTs: 0,
+  });
 
   const [showShortcutsBar, setShowShortcutsBar] = useState(true);
   const [scannerOpen, setScannerOpen] = useState(false);
@@ -367,8 +394,57 @@ export function PosBillingClient({
     return Array.from(set);
   }, [products, isCloth]);
 
+  const searchSuggestions = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return [];
+    const pool = [...displayedProducts];
+    const seen = new Set(pool.map((p) => p.id));
+    for (const sp of offlineSync?.snapshot?.products ?? []) {
+      if (!seen.has(sp.id)) {
+        seen.add(sp.id);
+        pool.push(sp);
+      }
+    }
+    return pool
+      .filter(
+        (p) =>
+          p.name.toLowerCase().includes(q) ||
+          p.barcode.toLowerCase().includes(q) ||
+          p.sku.toLowerCase().includes(q) ||
+          (p.brand ?? "").toLowerCase().includes(q) ||
+          (p.shortcode ?? "").toLowerCase().includes(q.replace(/^#/, ""))
+      )
+      .slice(0, 8);
+  }, [search, displayedProducts, offlineSync?.snapshot?.products]);
+
+  const openWeightEditor = useCallback(
+    (product: ProductDTO, existingLine?: CartLine) => {
+      const rate = existingLine?.customPrice ?? product.sellingPrice;
+      const initQty = existingLine?.qty ?? (product.allowDecimalQty ? 0.5 : 1);
+      const isKgOrLtr = ["kg", "ltr"].includes(product.unit.trim().toLowerCase());
+      const initGrams = isKgOrLtr ? Math.round(initQty * 1000) : initQty;
+      const initRupees = Math.round(initQty * rate);
+      setWeightEditor({
+        product,
+        mode: isKgOrLtr ? "RUPEES" : "QTY",
+        rupees: String(initRupees > 0 ? initRupees : 20),
+        grams: String(initGrams > 0 ? initGrams : 250),
+        qty: String(initQty),
+        rate: String(rate),
+        isUpdate: Boolean(existingLine),
+      });
+      setSearchFocused(false);
+    },
+    []
+  );
+
   const addToCart = useCallback(
-    (product: ProductDTO, quantityToAdd?: number): boolean => {
+    (
+      product: ProductDTO,
+      quantityToAdd?: number,
+      customPriceOverride?: number | null,
+      replaceQty = false
+    ): boolean => {
       const isSvc = isServiceUnit(product.unit);
       const available = isSvc ? 999999 : Number(product.stockQty) || 0;
       if (!isSvc && available <= 0) {
@@ -381,13 +457,18 @@ export function PosBillingClient({
       }
 
       const existing = cart.find((c) => c.product.id === product.id);
+      const isWeightProd =
+        product.allowDecimalQty ||
+        WEIGHT_MEASURE_UNITS.has(product.unit.trim().toLowerCase());
       const step =
         typeof quantityToAdd === "number" && quantityToAdd > 0
-          ? quantityToAdd
-          : product.allowDecimalQty
+          ? Number(quantityToAdd.toFixed(3))
+          : isWeightProd
           ? 0.5
           : 1;
-      const requestedTotal = existing
+      const requestedTotal = replaceQty
+        ? step
+        : existing
         ? Number((existing.qty + step).toFixed(3))
         : step;
 
@@ -400,21 +481,41 @@ export function PosBillingClient({
         return false;
       }
 
+      const effectivePrice =
+        typeof customPriceOverride === "number" && customPriceOverride > 0
+          ? Number(customPriceOverride.toFixed(2))
+          : undefined;
+
       setError(null);
       setCart((prev) => {
         const idx = prev.findIndex((c) => c.product.id === product.id);
         if (idx >= 0) {
           const updated = [...prev];
-          const nextQty = Number((updated[idx].qty + step).toFixed(3));
+          const nextQty = replaceQty
+            ? step
+            : Number((updated[idx].qty + step).toFixed(3));
           if (nextQty > available) return prev;
           updated[idx] = {
             ...updated[idx],
             product,
             qty: nextQty,
+            ...(effectivePrice !== undefined
+              ? { customPrice: effectivePrice }
+              : {}),
           };
           return updated;
         }
-        return [...prev, { product, qty: requestedTotal, discountPct: 0 }];
+        return [
+          ...prev,
+          {
+            product,
+            qty: requestedTotal,
+            discountPct: 0,
+            ...(effectivePrice !== undefined
+              ? { customPrice: effectivePrice }
+              : {}),
+          },
+        ];
       });
       playScanBeep("success");
       const variantLabel = product.packSize
@@ -427,10 +528,10 @@ export function PosBillingClient({
         : product.name;
       const qtySuffix =
         typeof quantityToAdd === "number" && quantityToAdd !== 1
-          ? ` ×${quantityToAdd}`
+          ? ` ×${quantityToAdd} ${product.unit}`
           : "";
       setLastScanStatus(
-        `Added: ${fullLabel}${qtySuffix} · ${formatINR(product.sellingPrice)}`
+        `Added: ${fullLabel}${qtySuffix} · ${formatINR(effectivePrice ?? product.sellingPrice)}`
       );
       showToast(`Added ${fullLabel}${qtySuffix}`);
       return true;
@@ -610,7 +711,8 @@ export function PosBillingClient({
     let mrpSavings = 0;
 
     for (const line of cart) {
-      const gross = line.product.sellingPrice * line.qty;
+      const unitRate = line.customPrice ?? line.product.sellingPrice;
+      const gross = unitRate * line.qty;
       const netLine = gross * (1 - line.discountPct / 100);
       const gstRate =
         line.gstOverride !== undefined && line.gstOverride !== null
@@ -620,7 +722,7 @@ export function PosBillingClient({
           : 0;
 
       mrpSavings +=
-        Math.max(0, line.product.mrp - line.product.sellingPrice) * line.qty +
+        Math.max(0, line.product.mrp - unitRate) * line.qty +
         (gross - netLine);
 
       let lineTax = 0;
@@ -1073,6 +1175,7 @@ export function PosBillingClient({
         setSplitUpi("");
         setSplitCard("");
         setCreditPaidNow("");
+        setCreditDueDate(defaultDateOffsetIso(7));
         if (options?.clearPaidQrOnly || activePaymentQr?.status === "PAID") {
           setActivePaymentQr(null);
           setQrRemainingSec(0);
@@ -1129,9 +1232,14 @@ export function PosBillingClient({
             cardPaid: Number(splitCard) || 0,
             items: cart.map((l) => ({
               productId: l.product.id,
+              unitPrice: l.customPrice ?? l.product.sellingPrice,
               qty: l.qty,
               discountPct: l.discountPct,
             })),
+            dueDate:
+              effectiveMode === "CREDIT" && creditDueDate
+                ? creditDueDate
+                : undefined,
           },
         });
 
@@ -1167,6 +1275,10 @@ export function PosBillingClient({
             paidAmount:
               effectiveMode === "CREDIT" ? Number(creditPaidNow) || 0 : undefined,
             upfrontMethod: creditUpfrontMethod,
+            dueDate:
+              effectiveMode === "CREDIT" && creditDueDate
+                ? creditDueDate
+                : undefined,
             cashPaid: Number(splitCash) || 0,
             upiPaid: Number(splitUpi) || 0,
             cardPaid: Number(splitCard) || 0,
@@ -1174,7 +1286,7 @@ export function PosBillingClient({
               productId: l.product.id,
               productName: l.product.name,
               unit: l.product.unit,
-              unitPrice: l.product.sellingPrice,
+              unitPrice: l.customPrice ?? l.product.sellingPrice,
               gstRate: l.gstOverride ?? l.product.gstRate,
               qty: l.qty,
               discountPct: l.discountPct,
@@ -1228,6 +1340,7 @@ export function PosBillingClient({
       packagingChargeInput,
       creditPaidNow,
       creditUpfrontMethod,
+      creditDueDate,
       splitCash,
       splitUpi,
       splitCard,
@@ -1411,10 +1524,41 @@ export function PosBillingClient({
         setPaymentMode("CASH");
         handleCheckout("CASH");
       } else if (e.key === "Escape") {
-        if (scannerOpen) setScannerOpen(false);
+        if (weightEditor) setWeightEditor(null);
+        else if (scannerOpen) setScannerOpen(false);
         else if (quickAddDraft) setQuickAddDraft(null);
         else if (createdInvoice) setCreatedInvoice(null);
         else if (search) setSearch("");
+      } else if (
+        !e.ctrlKey &&
+        !e.altKey &&
+        !e.metaKey &&
+        !quickAddDraft &&
+        !scannerOpen &&
+        !weightEditor &&
+        !createdInvoice
+      ) {
+        // Universal USB / Bluetooth HID Barcode Scanner capture when focus is outside inputs
+        const tag = (document.activeElement?.tagName || "").toUpperCase();
+        const inInput =
+          tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+        if (!inInput) {
+          const now = Date.now();
+          if (e.key === "Enter") {
+            const scanned = hidBufferRef.current.code.trim();
+            hidBufferRef.current = { code: "", lastTs: 0 };
+            if (scanned.length >= 4) {
+              e.preventDefault();
+              handleBarcodeLookup(scanned);
+            }
+          } else if (e.key.length === 1) {
+            const gap = now - hidBufferRef.current.lastTs;
+            hidBufferRef.current = {
+              code: gap > 120 ? e.key : hidBufferRef.current.code + e.key,
+              lastTs: now,
+            };
+          }
+        }
       }
     }
     window.addEventListener("keydown", onKeyDown);
@@ -1425,7 +1569,9 @@ export function PosBillingClient({
     handleHoldBill,
     handleResumeHeldBill,
     handleCheckout,
+    handleBarcodeLookup,
     quickAddDraft,
+    weightEditor,
     scannerOpen,
     createdInvoice,
     search,
@@ -1491,10 +1637,16 @@ export function PosBillingClient({
                   ref={searchInputRef}
                   type="text"
                   value={search}
-                  onChange={(e) => setSearch(e.target.value)}
+                  onFocus={() => setSearchFocused(true)}
+                  onBlur={() => setTimeout(() => setSearchFocused(false), 180)}
+                  onChange={(e) => {
+                    setSearch(e.target.value);
+                    setSearchFocused(true);
+                  }}
                   onKeyDown={(e) => {
                     if (e.key === "Enter" && search.trim()) {
                       e.preventDefault();
+                      setSearchFocused(false);
                       handleBarcodeLookup(search);
                     }
                   }}
@@ -1503,8 +1655,105 @@ export function PosBillingClient({
                       ? "Scan barcode or search item, brand, pack size... [F2]"
                       : "Scan hang-tag barcode or search garment, size, color, SKU... [F2]"
                   }
-                  className="w-full rounded-xl border border-slate-300 bg-slate-50 py-2.5 pl-9 pr-3 text-sm text-slate-900 outline-none transition focus:border-emerald-600 focus:bg-white focus:ring-2 focus:ring-emerald-100"
+                  className="w-full rounded-xl border border-slate-300 bg-slate-50 py-2.5 pl-9 pr-8 text-sm text-slate-900 outline-none transition focus:border-emerald-600 focus:bg-white focus:ring-2 focus:ring-emerald-100"
                 />
+                {search && (
+                  <button
+                    type="button"
+                    onClick={() => setSearch("")}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                    title="Clear search"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                )}
+
+                {searchFocused && searchSuggestions.length > 0 && (
+                  <div className="absolute left-0 right-0 top-11 z-30 max-h-80 overflow-y-auto rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl">
+                    <div className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      Quick Suggestions ({searchSuggestions.length}) · Click ₹/g for custom weight or price
+                    </div>
+                    {searchSuggestions.map((sg) => {
+                      const isSvcSg = isServiceUnit(sg.unit);
+                      const outSg = !isSvcSg && sg.stockQty <= 0;
+                      return (
+                        <div
+                          key={sg.id}
+                          className="flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 hover:bg-emerald-50/70"
+                        >
+                          <button
+                            type="button"
+                            disabled={outSg}
+                            onMouseDown={(e) => {
+                              e.preventDefault();
+                              if (addToCart(sg)) {
+                                setSearchFocused(false);
+                              }
+                            }}
+                            className="flex min-w-0 flex-1 items-center gap-2 text-left disabled:opacity-50 cursor-pointer"
+                          >
+                            <ProductThumb
+                              src={sg.imageUrl}
+                              alt={sg.name}
+                              sizeClass="h-8 w-8"
+                            />
+                            <div className="min-w-0 flex-1">
+                              <div className="truncate text-xs font-bold text-slate-900">
+                                {sg.name}
+                              </div>
+                              <div className="text-[10.5px] text-slate-500">
+                                {formatINR(sg.sellingPrice)}/{sg.unit} ·{" "}
+                                <span
+                                  className={
+                                    outSg
+                                      ? "font-bold text-rose-600"
+                                      : "font-semibold text-emerald-700"
+                                  }
+                                >
+                                  {isSvcSg
+                                    ? "Service"
+                                    : outSg
+                                    ? "Out of stock"
+                                    : `${sg.stockQty} ${sg.unit} left`}
+                                </span>
+                              </div>
+                            </div>
+                          </button>
+
+                          <div className="flex shrink-0 items-center gap-1">
+                            {!outSg && (
+                              <>
+                                <button
+                                  type="button"
+                                  onMouseDown={(e) => {
+                                    e.preventDefault();
+                                    openWeightEditor(sg);
+                                  }}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2 py-1 text-[10.5px] font-bold text-amber-900 hover:bg-amber-100 cursor-pointer"
+                                  title="Sell by ₹ Amount, Grams, or Manual Price"
+                                >
+                                  <Scale className="h-3 w-3" />
+                                  ₹ / g / Price
+                                </button>
+                                <button
+                                  type="button"
+                                  onMouseDown={(e) => {
+                                    e.preventDefault();
+                                    addToCart(sg);
+                                    setSearchFocused(false);
+                                  }}
+                                  className="rounded-lg bg-emerald-600 px-2.5 py-1 text-[10.5px] font-bold text-white hover:bg-emerald-700 cursor-pointer"
+                                >
+                                  + Add
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
 
               <button
@@ -1925,15 +2174,35 @@ export function PosBillingClient({
                           </span>
                         )}
                       </div>
-                      {inCart && (
-                        <span
-                          className={`flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[10px] font-bold text-white tabular-nums ${
-                            atMaxStock ? "bg-amber-600" : "bg-emerald-600"
-                          }`}
-                        >
-                          {atMaxStock ? `${inCart.qty} MAX` : inCart.qty}
-                        </span>
-                      )}
+                      <div className="flex items-center gap-1.5">
+                        {!isCardDisabled &&
+                          (p.allowDecimalQty ||
+                            WEIGHT_MEASURE_UNITS.has(
+                              p.unit.trim().toLowerCase()
+                            )) && (
+                            <span
+                              role="button"
+                              tabIndex={-1}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openWeightEditor(p);
+                              }}
+                              title="Sell by ₹ Amount, Grams or Custom Price"
+                              className="rounded-md border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-900 hover:bg-amber-100"
+                            >
+                              ₹ / g
+                            </span>
+                          )}
+                        {inCart && (
+                          <span
+                            className={`flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[10px] font-bold text-white tabular-nums ${
+                              atMaxStock ? "bg-amber-600" : "bg-emerald-600"
+                            }`}
+                          >
+                            {atMaxStock ? `${inCart.qty} MAX` : inCart.qty}
+                          </span>
+                        )}
+                      </div>
                     </div>
                   </button>
                 );
@@ -2258,11 +2527,18 @@ export function PosBillingClient({
               </div>
             ) : (
               cart.map((line) => {
+                const effectiveUnitPrice =
+                  line.customPrice ?? line.product.sellingPrice;
                 const netLine =
-                  line.product.sellingPrice *
+                  effectiveUnitPrice *
                   line.qty *
                   (1 - line.discountPct / 100);
-                const step = line.product.allowDecimalQty ? 0.25 : 1;
+                const isWeightUnitLine =
+                  line.product.allowDecimalQty ||
+                  WEIGHT_MEASURE_UNITS.has(
+                    line.product.unit.trim().toLowerCase()
+                  );
+                const step = isWeightUnitLine ? 0.25 : 1;
                 const isSvcLine =
                   isServiceUnit(line.product.unit) ||
                   (feat.isServiceIndustry && !line.product.isRawMaterial);
@@ -2271,6 +2547,11 @@ export function PosBillingClient({
                   : Math.max(0, Number(line.product.stockQty) || 0);
                 const exceedsStock = !isSvcLine && line.qty > availableStock;
                 const atMaxStock = !isSvcLine && line.qty >= availableStock;
+                const isKg = line.product.unit.trim().toLowerCase() === "kg";
+                const gramLabel =
+                  isKg && line.qty < 10
+                    ? ` (${Math.round(line.qty * 1000)}g)`
+                    : "";
 
                 return (
                   <div key={line.product.id} className="py-2.5 space-y-1.5">
@@ -2285,18 +2566,41 @@ export function PosBillingClient({
                         <div className="truncate text-xs font-bold text-slate-900">
                           {line.product.name}
                         </div>
-                        <div className="flex items-center gap-1.5 text-[10px] text-slate-500">
-                          <span>
-                            {[
-                              line.product.packSize,
-                              line.product.size,
-                              line.product.color,
-                            ]
-                              .filter(Boolean)
-                              .join(" · ")}{" "}
-                            · {formatINR(line.product.sellingPrice)}/
-                            {line.product.unit}
+                        <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-slate-500">
+                          <span className="inline-flex items-center gap-1">
+                            ₹
+                            <input
+                              type="number"
+                              min={0.5}
+                              step="0.5"
+                              value={effectiveUnitPrice}
+                              onChange={(e) => {
+                                const val = Math.max(
+                                  0.01,
+                                  Number(e.target.value) || 0.01
+                                );
+                                setCart((prev) =>
+                                  prev.map((c) =>
+                                    c.product.id === line.product.id
+                                      ? { ...c, customPrice: val }
+                                      : c
+                                  )
+                                );
+                              }}
+                              title="Edit unit rate manually"
+                              className="w-14 rounded border border-slate-200 bg-slate-50 px-1 py-0.2 text-[10px] font-bold text-slate-800 outline-none focus:border-emerald-600"
+                            />
+                            /{line.product.unit}
+                            {gramLabel}
                           </span>
+                          <button
+                            type="button"
+                            onClick={() => openWeightEditor(line.product, line)}
+                            className="rounded border border-amber-300 bg-amber-50 px-1.5 py-0.2 text-[9.5px] font-bold text-amber-900 hover:bg-amber-100 cursor-pointer"
+                            title="Enter ₹ Amount, Grams, or Custom Rate"
+                          >
+                            ₹/g
+                          </button>
                           {(atMaxStock || exceedsStock) && (
                             <span
                               className={`rounded px-1 font-semibold ${
@@ -2334,21 +2638,21 @@ export function PosBillingClient({
                         >
                           <Minus className="h-3 w-3" />
                         </button>
-                        {line.product.allowDecimalQty ? (
+                        {isWeightUnitLine ? (
                           <input
                             type="number"
-                            step="0.05"
-                            min="0.05"
-                            max={availableStock > 0 ? availableStock : 0.05}
+                            step="0.001"
+                            min="0.001"
+                            max={availableStock > 0 ? availableStock : 0.001}
                             value={line.qty}
                             onChange={(e) => {
                               const rawVal = Math.max(
-                                0.05,
-                                Number(e.target.value) || 0.05
+                                0.001,
+                                Number(e.target.value) || 0.001
                               );
                               const val = Math.min(
-                                availableStock > 0 ? availableStock : 0.05,
-                                rawVal
+                                availableStock > 0 ? availableStock : 0.001,
+                                Number(rawVal.toFixed(3))
                               );
                               setCart((prev) =>
                                 prev.map((c) =>
@@ -2358,7 +2662,7 @@ export function PosBillingClient({
                                 )
                               );
                             }}
-                            className="w-12 bg-transparent text-center text-xs font-bold tabular-nums text-slate-900 outline-none"
+                            className="w-14 bg-transparent text-center text-xs font-bold tabular-nums text-slate-900 outline-none"
                           />
                         ) : (
                           <span className="w-6 text-center text-xs font-bold tabular-nums text-slate-900">
@@ -2748,6 +3052,36 @@ export function PosBillingClient({
                   <span className="font-extrabold text-rose-700 tabular-nums">
                     Balance Due: {formatINR(balanceDuePreview)}
                   </span>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-1.5 border-t border-amber-200/80 pt-1.5">
+                  <span className="font-bold text-amber-900">
+                    Udhar Due Date (Auto Reminder):
+                  </span>
+                  <div className="flex items-center gap-1">
+                    {[
+                      { label: "+3d", days: 3 },
+                      { label: "+7d", days: 7 },
+                      { label: "+15d", days: 15 },
+                      { label: "+30d", days: 30 },
+                    ].map((preset) => (
+                      <button
+                        key={preset.days}
+                        type="button"
+                        onClick={() =>
+                          setCreditDueDate(defaultDateOffsetIso(preset.days))
+                        }
+                        className="rounded border border-amber-300 bg-white px-1.5 py-0.5 text-[10px] font-bold text-amber-900 hover:bg-amber-100 cursor-pointer"
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                    <input
+                      type="date"
+                      value={creditDueDate}
+                      onChange={(e) => setCreditDueDate(e.target.value)}
+                      className="rounded border border-amber-300 bg-white px-1.5 py-0.5 text-[11px] font-semibold text-slate-800 outline-none focus:border-amber-600"
+                    />
+                  </div>
                 </div>
               </div>
             )}
@@ -3425,6 +3759,250 @@ export function PosBillingClient({
           </div>
         </div>
       )}
+
+      {/* Weight / Rupees / Custom Rate Modal (e.g. ₹20 Sugar -> exact grams deducted) */}
+      {weightEditor && (() => {
+        const p = weightEditor.product;
+        const unitLower = p.unit.trim().toLowerCase();
+        const isKgOrLtr = unitLower === "kg" || unitLower === "ltr";
+        const rateNum = Math.max(0.01, Number(weightEditor.rate) || p.sellingPrice || 1);
+        const rupeesNum = Math.max(0, Number(weightEditor.rupees) || 0);
+        const gramsNum = Math.max(0, Number(weightEditor.grams) || 0);
+        const directQtyNum = Math.max(0, Number(weightEditor.qty) || 0);
+
+        const computedQty =
+          weightEditor.mode === "RUPEES"
+            ? Number((rupeesNum / rateNum).toFixed(3))
+            : weightEditor.mode === "GRAMS"
+            ? Number((isKgOrLtr ? gramsNum / 1000 : gramsNum).toFixed(3))
+            : Number(directQtyNum.toFixed(3));
+
+        const computedUnitPrice =
+          weightEditor.mode === "RUPEES" && computedQty > 0
+            ? Number((rupeesNum / computedQty).toFixed(2))
+            : rateNum;
+        const linePreviewTotal =
+          weightEditor.mode === "RUPEES"
+            ? rupeesNum
+            : Number((computedQty * rateNum).toFixed(2));
+        const gramsEq = isKgOrLtr ? Math.round(computedQty * 1000) : computedQty;
+
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 p-4 backdrop-blur-xs">
+            <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl space-y-4">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-extrabold text-slate-900">
+                    {p.name}
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    Available: <strong>{p.stockQty} {p.unit}</strong> · Std Rate: {formatINR(p.sellingPrice)}/{p.unit}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setWeightEditor(null)}
+                  className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 cursor-pointer"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="grid grid-cols-3 gap-1 rounded-xl bg-slate-100 p-1 text-xs font-bold">
+                {(
+                  [
+                    { id: "RUPEES", label: "By ₹ Amount" },
+                    { id: "GRAMS", label: isKgOrLtr ? "By Grams / ml" : "By Units" },
+                    { id: "QTY", label: `By ${p.unit} & Price` },
+                  ] as const
+                ).map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() =>
+                      setWeightEditor((w) => (w ? { ...w, mode: m.id } : w))
+                    }
+                    className={`rounded-lg py-1.5 transition cursor-pointer ${
+                      weightEditor.mode === m.id
+                        ? "bg-emerald-600 text-white shadow-xs"
+                        : "text-slate-600 hover:text-slate-900"
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+
+              {weightEditor.mode === "RUPEES" && (
+                <div className="space-y-2">
+                  <label className="block text-xs font-bold text-slate-700">
+                    Customer wants for how much Rupees (₹)?
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    step="1"
+                    autoFocus
+                    value={weightEditor.rupees}
+                    onChange={(e) =>
+                      setWeightEditor((w) =>
+                        w ? { ...w, rupees: e.target.value } : w
+                      )
+                    }
+                    className="w-full rounded-xl border border-emerald-400 bg-emerald-50/40 px-3 py-2 text-lg font-extrabold text-slate-900 outline-none focus:border-emerald-600"
+                  />
+                  <div className="flex flex-wrap gap-1.5">
+                    {[10, 20, 30, 50, 100, 200, 500].map((amt) => (
+                      <button
+                        key={amt}
+                        type="button"
+                        onClick={() =>
+                          setWeightEditor((w) =>
+                            w ? { ...w, rupees: String(amt) } : w
+                          )
+                        }
+                        className={`rounded-lg border px-2.5 py-1 text-xs font-bold cursor-pointer ${
+                          Number(weightEditor.rupees) === amt
+                            ? "border-emerald-600 bg-emerald-600 text-white"
+                            : "border-slate-200 bg-slate-50 text-slate-700 hover:bg-emerald-50"
+                        }`}
+                      >
+                        ₹{amt}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {weightEditor.mode === "GRAMS" && (
+                <div className="space-y-2">
+                  <label className="block text-xs font-bold text-slate-700">
+                    Enter Exact {unitLower === "ltr" ? "Millilitres (ml)" : "Grams (g)"}
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    step="10"
+                    autoFocus
+                    value={weightEditor.grams}
+                    onChange={(e) =>
+                      setWeightEditor((w) =>
+                        w ? { ...w, grams: e.target.value } : w
+                      )
+                    }
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-lg font-extrabold text-slate-900 outline-none focus:border-emerald-600"
+                  />
+                  {isKgOrLtr && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {[50, 100, 250, 500, 750, 1000, 2000].map((g) => (
+                        <button
+                          key={g}
+                          type="button"
+                          onClick={() =>
+                            setWeightEditor((w) =>
+                              w ? { ...w, grams: String(g) } : w
+                            )
+                          }
+                          className={`rounded-lg border px-2.5 py-1 text-xs font-bold cursor-pointer ${
+                            Number(weightEditor.grams) === g
+                              ? "border-emerald-600 bg-emerald-600 text-white"
+                              : "border-slate-200 bg-slate-50 text-slate-700 hover:bg-emerald-50"
+                          }`}
+                        >
+                          {g >= 1000 ? `${g / 1000}${p.unit}` : `${g}${unitLower === "ltr" ? "ml" : "g"}`}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {weightEditor.mode === "QTY" && (
+                <div className="space-y-2">
+                  <label className="block text-xs font-bold text-slate-700">
+                    Quantity ({p.unit})
+                  </label>
+                  <input
+                    type="number"
+                    min={0.001}
+                    step="0.05"
+                    autoFocus
+                    value={weightEditor.qty}
+                    onChange={(e) =>
+                      setWeightEditor((w) =>
+                        w ? { ...w, qty: e.target.value } : w
+                      )
+                    }
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-base font-bold text-slate-900 outline-none focus:border-emerald-600"
+                  />
+                </div>
+              )}
+
+              {/* Manual Price Override */}
+              <div>
+                <label className="mb-1 block text-xs font-bold text-slate-700">
+                  Selling Rate Override (₹ per {p.unit})
+                </label>
+                <input
+                  type="number"
+                  min={0.5}
+                  step="0.5"
+                  value={weightEditor.rate}
+                  onChange={(e) =>
+                    setWeightEditor((w) =>
+                      w ? { ...w, rate: e.target.value } : w
+                    )
+                  }
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-bold text-slate-900 outline-none focus:border-emerald-600"
+                />
+              </div>
+
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs space-y-1">
+                <div className="flex justify-between">
+                  <span className="text-emerald-800">Stock Deducted:</span>
+                  <strong className="text-emerald-950">
+                    {computedQty} {p.unit}
+                    {isKgOrLtr ? ` (${gramsEq}${unitLower === "ltr" ? "ml" : "g"})` : ""}
+                  </strong>
+                </div>
+                <div className="flex justify-between text-sm">
+                  <span className="font-bold text-emerald-900">Bill Amount:</span>
+                  <strong className="font-black text-emerald-700">
+                    {formatINR(linePreviewTotal)}
+                  </strong>
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setWeightEditor(null)}
+                  className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-700 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={computedQty <= 0}
+                  onClick={() => {
+                    if (computedQty <= 0) return;
+                    const ok = addToCart(
+                      p,
+                      computedQty,
+                      computedUnitPrice,
+                      Boolean(weightEditor.isUpdate)
+                    );
+                    if (ok) setWeightEditor(null);
+                  }}
+                  className="rounded-xl bg-emerald-600 px-5 py-2 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
+                >
+                  {weightEditor.isUpdate ? "Update Bill Item" : "Add to Bill"}
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Invoice Receipt Modal */}
       <InvoiceReceiptModal
