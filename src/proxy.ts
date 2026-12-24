@@ -18,6 +18,7 @@ export async function proxy(request: NextRequest) {
     pathname === "/sitemap.xml" ||
     pathname.startsWith("/opengraph-image") ||
     pathname.startsWith("/twitter-image") ||
+    (pathname.startsWith("/google") && pathname.endsWith(".html")) ||
     pathname === "/privacy-policy" ||
     pathname === "/privacy" ||
     pathname === "/terms-and-conditions" ||
@@ -83,6 +84,6 @@ export async function proxy(request: NextRequest) {
 
 export const config = {
   matcher: [
-    "/((?!_next/static|_next/image|favicon.ico|robots.txt|sitemap.xml|manifest.webmanifest|sw.js|icons/|icon.png|apple-icon.png|apple-touch-icon.png|brand-logo.png).*)",
+    "/((?!_next/static|_next/image|favicon.ico|robots.txt|sitemap.xml|manifest.webmanifest|sw.js|icons/|icon.png|apple-icon.png|apple-touch-icon.png|brand-logo.png|google.*\\.html).*)",
   ],
 };
