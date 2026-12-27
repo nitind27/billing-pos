@@ -33,11 +33,14 @@ function getJwtSecret(): Uint8Array {
   return new TextEncoder().encode(secret);
 }
 
-export async function signAuthToken(payload: SessionPayload): Promise<string> {
+export async function signAuthToken(
+  payload: SessionPayload,
+  expiresIn = "7d"
+): Promise<string> {
   return new SignJWT({ ...payload })
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
-    .setExpirationTime("7d")
+    .setExpirationTime(expiresIn)
     .sign(getJwtSecret());
 }
 

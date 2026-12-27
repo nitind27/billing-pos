@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -14,13 +14,28 @@ import {
 import { BRAND_CONFIG } from "@/lib/brand";
 import { BrandLogo } from "@/components/BrandLogo";
 
+const REMEMBER_EMAIL_KEY = "bb_remember_email";
+
 export default function LoginPage() {
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [rememberMe, setRememberMe] = useState(true);
   const [showPass, setShowPass] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(REMEMBER_EMAIL_KEY);
+      if (saved) {
+        setEmail(saved);
+        setRememberMe(true);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -30,12 +45,24 @@ export default function LoginPage() {
       const res = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ email, password, rememberMe }),
       });
       const data = await res.json();
       if (!res.ok) {
         setError(data.error || "Login failed.");
         return;
+      }
+      try {
+        if (rememberMe) {
+          window.localStorage.setItem(
+            REMEMBER_EMAIL_KEY,
+            email.trim().toLowerCase()
+          );
+        } else {
+          window.localStorage.removeItem(REMEMBER_EMAIL_KEY);
+        }
+      } catch {
+        // ignore storage errors
       }
       router.push(data.redirectTo || "/pos");
       router.refresh();
@@ -44,12 +71,6 @@ export default function LoginPage() {
     } finally {
       setLoading(false);
     }
-  }
-
-  function fillAdminDemo() {
-    setEmail("admin@billbadshah.in");
-    setPassword("Admin@123");
-    setError(null);
   }
 
   return (
@@ -156,9 +177,10 @@ export default function LoginPage() {
                 <input
                   type="email"
                   required
+                  autoComplete="username"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="admin@billbadshah.in"
+                  placeholder="you@yourstore.in"
                   className="w-full rounded-xl border border-slate-300 bg-white py-2.5 pl-10 pr-4 text-sm text-slate-900 outline-none transition focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100"
                 />
               </div>
@@ -173,6 +195,7 @@ export default function LoginPage() {
                 <input
                   type={showPass ? "text" : "password"}
                   required
+                  autoComplete="current-password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Enter your password"
@@ -193,6 +216,18 @@ export default function LoginPage() {
               </div>
             </div>
 
+            <div className="flex items-center justify-between gap-2">
+              <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={rememberMe}
+                  onChange={(e) => setRememberMe(e.target.checked)}
+                  className="h-4 w-4 rounded border-slate-300 accent-emerald-600 cursor-pointer"
+                />
+                <span>Remember me (stay signed in for 30 days)</span>
+              </label>
+            </div>
+
             <button
               type="submit"
               disabled={loading}
@@ -201,23 +236,6 @@ export default function LoginPage() {
               {loading ? "Signing in..." : "Sign In to Software"}
             </button>
           </form>
-
-          {/* Super Admin Quick Login */}
-          <div className="mt-6 border-t border-slate-200 pt-4">
-            <div className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-              Platform Access
-            </div>
-            <button
-              type="button"
-              onClick={fillAdminDemo}
-              className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-left text-xs transition hover:border-indigo-300 hover:bg-indigo-50 cursor-pointer"
-            >
-              <div className="font-semibold text-slate-800">Super Admin</div>
-              <div className="truncate text-[10px] text-slate-500">
-                Platform Hub — Create Stores &amp; Manage Categories
-              </div>
-            </button>
-          </div>
 
           <div className="mt-5 space-y-2 text-center text-xs text-slate-500">
             <div className="flex flex-wrap items-center justify-center gap-3">

@@ -29,6 +29,7 @@ import {
   RotateCcw,
   Search,
   Send,
+  Settings,
   Shield,
   Sliders,
   Store as StoreIcon,
@@ -39,6 +40,7 @@ import {
 import { BRAND_CONFIG } from "@/lib/brand";
 import { BrandLogo } from "@/components/BrandLogo";
 import { AdminInquiriesPanel } from "@/components/AdminInquiriesPanel";
+import { AdminAccountSettingsPanel } from "@/components/AdminAccountSettingsPanel";
 import type {
   PlanInterval,
   StoreCategory,
@@ -75,10 +77,12 @@ export type AdminTab =
   | "INQUIRIES"
   | "REMINDERS"
   | "CATEGORIES"
-  | "PLANS";
+  | "PLANS"
+  | "SETTINGS";
 
 interface AdminConsoleClientProps {
   user: AuthUserDTO;
+  initialAdminPhone?: string | null;
   initialStores: StoreDTO[];
   initialPlans: SubscriptionPlanDTO[];
   initialCategories: BusinessCategoryDTO[];
@@ -116,6 +120,7 @@ const MODULE_PERMISSION_FIELDS: Array<{
 
 export function AdminConsoleClient({
   user,
+  initialAdminPhone = null,
   initialStores,
   initialPlans,
   initialCategories,
@@ -126,6 +131,11 @@ export function AdminConsoleClient({
   initialTab = "STORES",
 }: AdminConsoleClientProps) {
   const router = useRouter();
+  const [adminUser, setAdminUser] = useState({
+    name: user.name,
+    email: user.email,
+    phone: initialAdminPhone ?? "",
+  });
   const [activeTab, setActiveTab] = useState<AdminTab>(initialTab);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [desktopSidebarHidden, setDesktopSidebarHidden] = useState(false);
@@ -909,6 +919,13 @@ export function AdminConsoleClient({
       count: plans.length,
       section: "CONFIG",
     },
+    {
+      id: "SETTINGS",
+      label: "Admin Settings",
+      shortLabel: "Settings",
+      icon: Settings,
+      section: "CONFIG",
+    },
   ];
 
   const filteredStores = stores.filter((s) => {
@@ -1149,16 +1166,24 @@ export function AdminConsoleClient({
         <aside className="hidden w-60 shrink-0 flex-col justify-between overflow-y-auto border-r border-slate-800 bg-slate-950 px-3 py-5 text-slate-200 lg:flex">
           {renderSidebarLinks()}
 
-          <div className="mt-6 rounded-2xl border border-slate-800 bg-slate-900/80 p-3 text-[11px]">
-            <div className="flex items-center gap-2 font-bold text-white">
-              <Shield className="h-3.5 w-3.5 text-emerald-400" />
-              <span className="truncate">{user.name}</span>
+          <button
+            type="button"
+            onClick={() => switchTab("SETTINGS")}
+            className="mt-6 w-full rounded-2xl border border-slate-800 bg-slate-900/80 p-3 text-left text-[11px] transition hover:border-emerald-500/40 hover:bg-slate-900 cursor-pointer"
+            title="Open Super Admin Email & Password Settings"
+          >
+            <div className="flex items-center justify-between gap-2 font-bold text-white">
+              <span className="flex items-center gap-2 min-w-0">
+                <Shield className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                <span className="truncate">{adminUser.name}</span>
+              </span>
+              <Settings className="h-3.5 w-3.5 shrink-0 text-slate-400" />
             </div>
-            <div className="mt-0.5 truncate text-slate-400">{user.email}</div>
-            <div className="mt-2 border-t border-slate-800 pt-2 text-[10px] text-slate-500">
-              Support: {BRAND_CONFIG.supportPhone}
+            <div className="mt-0.5 truncate text-slate-400">{adminUser.email}</div>
+            <div className="mt-2 border-t border-slate-800 pt-2 text-[10px] text-emerald-400 font-semibold">
+              Change Email / Password &rarr;
             </div>
-          </div>
+          </button>
         </aside>
         )}
 
@@ -1188,10 +1213,17 @@ export function AdminConsoleClient({
                 </div>
                 {renderSidebarLinks()}
               </div>
-              <div className="rounded-xl border border-slate-800 bg-slate-900 p-3 text-[11px]">
-                <div className="font-bold text-white">{user.name}</div>
-                <div className="truncate text-slate-400">{user.email}</div>
-              </div>
+              <button
+                type="button"
+                onClick={() => switchTab("SETTINGS")}
+                className="w-full rounded-xl border border-slate-800 bg-slate-900 p-3 text-left text-[11px] cursor-pointer"
+              >
+                <div className="font-bold text-white">{adminUser.name}</div>
+                <div className="truncate text-slate-400">{adminUser.email}</div>
+                <div className="mt-1 text-[10px] font-semibold text-emerald-400">
+                  Admin Settings &rarr;
+                </div>
+              </button>
             </div>
           </div>
         )}
@@ -2471,6 +2503,21 @@ export function AdminConsoleClient({
             ))}
             </div>
           </div>
+        ) : activeTab === "SETTINGS" ? (
+          /* SUPER ADMIN ACCOUNT, EMAIL & PASSWORD SETTINGS */
+          <AdminAccountSettingsPanel
+            initialName={adminUser.name}
+            initialEmail={adminUser.email}
+            initialPhone={adminUser.phone}
+            onUpdated={(next) => {
+              setAdminUser({
+                name: next.name,
+                email: next.email,
+                phone: next.phone ?? "",
+              });
+              router.refresh();
+            }}
+          />
         ) : (
           /* HARDWARE & POS INQUIRIES TAB */
           <AdminInquiriesPanel

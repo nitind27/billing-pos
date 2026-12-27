@@ -20,6 +20,8 @@ export async function POST(request: Request) {
     const body = await request.json();
     const email = String(body?.email ?? "").trim().toLowerCase();
     const password = String(body?.password ?? "");
+    const rememberMe =
+      typeof body?.rememberMe === "boolean" ? body.rememberMe : null;
 
     if (!email || !password) {
       return NextResponse.json(
@@ -55,13 +57,18 @@ export async function POST(request: Request) {
       );
     }
 
-    const token = await signAuthToken({
-      userId: user.id,
-      email: user.email,
-      name: user.name,
-      role: user.role,
-      storeId: user.storeId,
-    });
+    const tokenExpiry =
+      rememberMe === true ? "30d" : rememberMe === false ? "1d" : "7d";
+    const token = await signAuthToken(
+      {
+        userId: user.id,
+        email: user.email,
+        name: user.name,
+        role: user.role,
+        storeId: user.storeId,
+      },
+      tokenExpiry
+    );
 
     const linkedStation = user.storeId
       ? (await prisma.scannerStation.findFirst({
@@ -101,13 +108,19 @@ export async function POST(request: Request) {
     });
 
     const secureCookie = isSecureRequest(request);
+    const cookieMaxAge =
+      rememberMe === true
+        ? 60 * 60 * 24 * 30
+        : rememberMe === false
+        ? undefined
+        : 60 * 60 * 24 * 7;
 
     response.cookies.set(AUTH_COOKIE_NAME, token, {
       httpOnly: true,
       sameSite: "lax",
       secure: secureCookie,
       path: "/",
-      maxAge: 60 * 60 * 24 * 7,
+      ...(cookieMaxAge !== undefined ? { maxAge: cookieMaxAge } : {}),
     });
 
     if (user.storeId) {
@@ -116,7 +129,7 @@ export async function POST(request: Request) {
         sameSite: "lax",
         secure: secureCookie,
         path: "/",
-        maxAge: 60 * 60 * 24 * 7,
+        ...(cookieMaxAge !== undefined ? { maxAge: cookieMaxAge } : {}),
       });
     } else {
       response.cookies.delete(ACTIVE_STORE_COOKIE_NAME);

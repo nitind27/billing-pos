@@ -25,6 +25,7 @@ export async function loadAdminConsoleData() {
   monthStart.setHours(0, 0, 0, 0);
 
   const [
+    adminAccount,
     stores,
     plans,
     invoiceAgg,
@@ -33,6 +34,10 @@ export async function loadAdminConsoleData() {
     reminders,
     inquiries,
   ] = await Promise.all([
+    prisma.user.findUnique({
+      where: { id: session.userId },
+      select: { id: true, name: true, email: true, phone: true, role: true, storeId: true },
+    }),
     prisma.store.findMany({
       orderBy: { createdAt: "desc" },
       include: {
@@ -104,7 +109,16 @@ export async function loadAdminConsoleData() {
   };
 
   return {
-    user: session,
+    user: adminAccount
+      ? {
+          userId: adminAccount.id,
+          name: adminAccount.name,
+          email: adminAccount.email,
+          role: adminAccount.role,
+          storeId: adminAccount.storeId,
+        }
+      : session,
+    initialAdminPhone: adminAccount?.phone ?? null,
     initialStores: serializedStores,
     initialPlans: serializedPlans,
     initialCategories: businessCategories,
