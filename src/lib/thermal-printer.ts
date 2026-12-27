@@ -101,6 +101,7 @@ const STORAGE_BAUD = "vb_thermal_baud";
 const STORAGE_PRINTER_LABEL = "vb_thermal_label";
 const STORAGE_WIN_PRINTER_NAME = "vb_win_printer_name";
 const STORAGE_WIN_PRINTER_MODE = "vb_win_printer_mode";
+export const LOCAL_PRINT_BRIDGE_URL = "http://127.0.0.1:9123";
 
 const THERMAL_BLE_SERVICES = [
   "000018f0-0000-1000-8000-00805f9b34fb", // Common 58/80mm POS BLE
@@ -275,6 +276,103 @@ export function setSavedWindowsPrinter(
   setAutoPrintPrinterEnabled(true);
 }
 
+export function buildPrintReadableLines(
+  invoice: InvoiceDTO,
+  store: StoreDTO | null,
+  widthMode: ThermalWidthMode = "THERMAL_58"
+): Array<{ text: string; bold?: boolean; center?: boolean; large?: boolean }> {
+  const activeSt = invoice.store ?? store;
+  const cols = widthMode === "THERMAL_58" ? 30 : 44;
+  const sep = "-".repeat(cols);
+  const storeName = (activeSt?.name || "BillBadshah Store").toUpperCase();
+
+  const padLine = (left: string, right: string) => {
+    const l = left.trim();
+    const r = right.trim();
+    if (l.length + r.length + 1 <= cols) {
+      return `${l}${" ".repeat(cols - l.length - r.length)}${r}`;
+    }
+    return `${l.slice(0, Math.max(8, cols - r.length - 1))} ${r}`;
+  };
+
+  const lines: Array<{
+    text: string;
+    bold?: boolean;
+    center?: boolean;
+    large?: boolean;
+  }> = [];
+
+  lines.push({ text: storeName, bold: true, center: true, large: true });
+  if (invoice.docType === "ESTIMATE") {
+    lines.push({ text: "** ESTIMATE / QUOTATION **", bold: true, center: true });
+  }
+  if (activeSt?.address) lines.push({ text: activeSt.address, center: true });
+  if (activeSt?.phone) lines.push({ text: `Ph: ${activeSt.phone}`, center: true });
+  if (activeSt?.gstin) {
+    lines.push({ text: `GSTIN: ${activeSt.gstin}`, bold: true, center: true });
+  }
+  lines.push({ text: sep });
+  lines.push({
+    text: padLine(`Bill: ${invoice.invoiceNo}`, invoice.paymentMode),
+    bold: true,
+  });
+  lines.push({ text: formatDateTime(invoice.createdAt) });
+  lines.push({
+    text: `Cust: ${invoice.customerName}${
+      invoice.customerPhone ? ` (${invoice.customerPhone})` : ""
+    }`,
+  });
+  if (invoice.tableName) lines.push({ text: `Table: ${invoice.tableName}` });
+  lines.push({ text: sep });
+
+  for (const it of invoice.items) {
+    lines.push({ text: it.productName.slice(0, cols), bold: true });
+    lines.push({
+      text: padLine(
+        ` ${it.qty} ${it.unit || "pcs"} x ₹${it.unitPrice.toFixed(2)}`,
+        `₹${it.lineTotal.toFixed(2)}`
+      ),
+    });
+  }
+
+  lines.push({ text: sep });
+  lines.push({ text: padLine("Subtotal", `₹${invoice.subtotal.toFixed(2)}`) });
+  if (invoice.discountAmount > 0) {
+    lines.push({ text: padLine("Discount", `-₹${invoice.discountAmount.toFixed(2)}`) });
+  }
+  if (invoice.taxAmount > 0) {
+    const half = (invoice.taxAmount / 2).toFixed(2);
+    lines.push({ text: padLine("CGST + SGST", `₹${half} + ₹${half}`) });
+  }
+  lines.push({
+    text: padLine("GRAND TOTAL", `₹${invoice.grandTotal.toFixed(2)}`),
+    bold: true,
+    large: true,
+  });
+  if (invoice.dueAmount > 0 || invoice.paymentMode === "CREDIT") {
+    lines.push({ text: padLine("Paid Now", `₹${invoice.paidAmount.toFixed(2)}`) });
+    lines.push({
+      text: padLine("Balance Due", `₹${invoice.dueAmount.toFixed(2)}`),
+      bold: true,
+    });
+  }
+  lines.push({ text: sep });
+  if (activeSt?.upiId) lines.push({ text: `UPI: ${activeSt.upiId}`, center: true });
+  lines.push({
+    text: activeSt?.footerNote || "Thank You! Visit Again",
+    center: true,
+  });
+  return lines;
+}
+
+function uint8ToBase64(bytes: Uint8Array): string {
+  let bin = "";
+  for (let i = 0; i < bytes.length; i++) {
+    bin += String.fromCharCode(bytes[i]);
+  }
+  return btoa(bin);
+}
+
 export async function printViaWindowsLocalSpooler(opts: {
   printerName: string;
   mode?: "GDI" | "RAW";
@@ -283,6 +381,88 @@ export async function printViaWindowsLocalSpooler(opts: {
   store?: StoreDTO | null;
   testPrint?: boolean;
 }): Promise<{ ok: boolean; error?: string }> {
+  const is58mm = opts.format !== "THERMAL_80";
+  const widthMode: ThermalWidthMode = is58mm ? "THERMAL_58" : "THERMAL_80";
+  const sampleInvoice: InvoiceDTO = opts.invoice ?? {
+    id: "test",
+    storeId: opts.store?.id || "store",
+    invoiceNo: "TEST-001",
+    customerName: "USB Printer Test",
+    customerPhone: null,
+    customerGstin: null,
+    docType: "TAX_INVOICE",
+    orderType: "COUNTER",
+    subtotal: 100,
+    discountType: "FLAT",
+    discountValue: 0,
+    discountAmount: 0,
+    taxAmount: 0,
+    roundOff: 0,
+    grandTotal: 100,
+    paymentMode: "CASH",
+    paymentStatus: "PAID",
+    paidAmount: 100,
+    dueAmount: 0,
+    cashPaid: 100,
+    upiPaid: 0,
+    cardPaid: 0,
+    status: "PAID",
+    notes: "Test print successful! Ready for billing.",
+    createdAt: new Date().toISOString(),
+    store: opts.store ?? undefined,
+    items: [
+      {
+        id: "t1",
+        productId: "t1",
+        productName: "Sample Item (58mm Test)",
+        barcode: null,
+        size: null,
+        color: null,
+        unit: "pcs",
+        packSize: null,
+        hsnCode: null,
+        qty: 1,
+        costPrice: 80,
+        mrp: 100,
+        unitPrice: 100,
+        discountPct: 0,
+        gstRate: 0,
+        taxAmount: 0,
+        lineTotal: 100,
+      },
+    ],
+  };
+
+  // 1. Try local BillBadshah USB Bridge on client laptop (127.0.0.1:9123 — works even from live HTTPS!)
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 3500);
+    const escBytes = buildEscPosReceiptBytes(sampleInvoice, opts.store ?? null, widthMode);
+    const lines = buildPrintReadableLines(sampleInvoice, opts.store ?? null, widthMode);
+    const bRes = await fetch(`${LOCAL_PRINT_BRIDGE_URL}/print`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      signal: ctrl.signal,
+      body: JSON.stringify({
+        printerName: opts.printerName,
+        mode: opts.mode === "RAW" ? "RAW" : "GDI",
+        widthHundredths: is58mm ? 216 : 300,
+        fontSize: is58mm ? 8.2 : 9.0,
+        rawBase64: uint8ToBase64(escBytes),
+        lines,
+      }),
+    });
+    clearTimeout(timer);
+    if (bRes.ok) {
+      const bData = await bRes.json();
+      if (bData.ok) return { ok: true };
+      return { ok: false, error: bData.error || "USB Bridge print failed." };
+    }
+  } catch {
+    // Bridge not running — try Next.js localhost spooler API
+  }
+
+  // 2. Fallback to /api/pos/print/local (works when app runs locally on Windows)
   try {
     const res = await fetch("/api/pos/print/local", {
       method: "POST",
@@ -295,7 +475,10 @@ export async function printViaWindowsLocalSpooler(opts: {
     }
     return { ok: true };
   } catch {
-    return { ok: false, error: "Could not reach local print bridge." };
+    return {
+      ok: false,
+      error: "USB Printer Bridge is not running on this laptop.",
+    };
   }
 }
 
