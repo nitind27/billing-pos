@@ -5,10 +5,14 @@ import { getSession } from "@/lib/auth";
 import {
   hydrateStoreCategoryFeatures,
 } from "@/lib/business-categories-server";
-import { getStarterTablesForCategory } from "@/lib/categories";
+import {
+  getStarterTablesForCategory,
+  resolveStoreCategoryMeta,
+} from "@/lib/categories";
 import { ensureOfflineSyncTable } from "@/lib/offline-sync-server";
 import { prisma } from "@/lib/prisma";
 import { serializeStore } from "@/lib/serializers";
+import { sendStoreOnboardingNotifications } from "@/lib/store-onboarding-mailer";
 import { slugify } from "@/lib/format";
 
 export async function GET() {
@@ -251,8 +255,61 @@ export async function POST(request: Request) {
       return store;
     });
 
+    const catRow = businessCategoryCode
+      ? await prisma.businessCategory.findUnique({
+          where: { code: businessCategoryCode },
+          select: { name: true },
+        })
+      : null;
+    const categoryLabel =
+      catRow?.name ||
+      resolveStoreCategoryMeta({
+        category: created.category,
+        businessCategoryCode: created.businessCategoryCode,
+      }).name;
+
+    const reqUrl = new URL(request.url);
+    const forwardedProto = request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim();
+    const forwardedHost = request.headers.get("x-forwarded-host")?.split(",")[0]?.trim();
+    const baseUrl =
+      process.env.NEXT_PUBLIC_APP_URL?.trim() ||
+      (forwardedHost
+        ? `${forwardedProto || reqUrl.protocol.replace(":", "")}://${forwardedHost}`
+        : `${reqUrl.protocol}//${reqUrl.host}`);
+
+    const notification = await sendStoreOnboardingNotifications({
+      storeName: created.name,
+      storeSlug: created.slug,
+      ownerName: created.ownerName,
+      ownerEmail,
+      ownerPassword,
+      phone: created.phone,
+      categoryLabel,
+      invoicePrefix: created.invoicePrefix,
+      city: created.city,
+      state: created.state,
+      address: created.address,
+      gstin: created.gstin,
+      upiId: created.upiId,
+      gstEnabled: created.gstEnabled,
+      taxInclusive: created.taxInclusive,
+      planName: created.plan?.name || "Starter",
+      subscriptionStatus: created.subscriptionStatus,
+      planExpiresAt: created.planExpiresAt,
+      maxProducts: created.plan?.maxProducts,
+      maxBillsPerMonth: created.plan?.maxBillsPerMonth,
+      features: resolvedFeat,
+      baseUrl,
+    });
+
     return NextResponse.json(
-      { store: serializeStore(created) },
+      {
+        store: {
+          ...serializeStore(created),
+          categoryFeatures: resolvedFeat,
+        },
+        notification,
+      },
       { status: 201 }
     );
   } catch (error) {

@@ -200,6 +200,19 @@ export function AdminConsoleClient({
   const [openingId, setOpeningId] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [onboardingReport, setOnboardingReport] = useState<{
+    storeName: string;
+    recipientEmail: string;
+    recipientPhone: string;
+    emailSent: boolean;
+    emailError: string | null;
+    smtpConfigured: boolean;
+    smsSent: boolean;
+    smsText: string;
+    whatsappUrl: string;
+    pdfFilename: string;
+  } | null>(null);
+  const [copiedSms, setCopiedSms] = useState(false);
 
   // Manage Store Subscription, Category & Custom Permissions Modal
   const [subStore, setSubStore] = useState<StoreDTO | null>(null);
@@ -453,6 +466,21 @@ export function AdminConsoleClient({
       }
       await refreshAll();
       setModalOpen(false);
+      if (data.notification) {
+        setOnboardingReport({
+          storeName: trimmedName,
+          recipientEmail: data.notification.recipientEmail || normalizedEmail,
+          recipientPhone: data.notification.recipientPhone || trimmedPhone,
+          emailSent: Boolean(data.notification.emailSent),
+          emailError: data.notification.emailError ?? null,
+          smtpConfigured: Boolean(data.notification.smtpConfigured),
+          smsSent: Boolean(data.notification.smsSent),
+          smsText: data.notification.smsText || "",
+          whatsappUrl: data.notification.whatsappUrl || "",
+          pdfFilename: data.notification.pdfFilename || "Welcome-Kit.pdf",
+        });
+        setCopiedSms(false);
+      }
       setForm({
         name: "",
         category: "CLOTH_RETAIL",
@@ -1404,6 +1432,80 @@ export function AdminConsoleClient({
                 );
               })}
             </div>
+
+            {onboardingReport && (
+              <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 shadow-xs space-y-2.5">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <div className="flex items-center gap-2 text-sm font-bold text-emerald-950">
+                      <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                      Store Created: {onboardingReport.storeName}
+                    </div>
+                    <p className="mt-0.5 text-xs text-slate-700">
+                      {onboardingReport.emailSent ? (
+                        <>
+                          Welcome Email with <strong>{onboardingReport.pdfFilename}</strong>{" "}
+                          sent to <strong>{onboardingReport.recipientEmail}</strong> ✓
+                        </>
+                      ) : (
+                        <span className="text-amber-800 font-semibold">
+                          Store activated, but SMTP Email not sent:{" "}
+                          {onboardingReport.emailError ||
+                            "Set SMTP_USER & SMTP_PASS in .env"}
+                        </span>
+                      )}
+                      {onboardingReport.smsSent && (
+                        <span className="ml-2 font-semibold text-emerald-700">
+                          &middot; Welcome SMS sent ✓
+                        </span>
+                      )}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setOnboardingReport(null)}
+                    className="rounded-lg p-1 text-slate-400 hover:bg-white hover:text-slate-700 cursor-pointer"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(onboardingReport.smsText);
+                      setCopiedSms(true);
+                      setTimeout(() => setCopiedSms(false), 2000);
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-semibold text-slate-800 hover:bg-slate-50 cursor-pointer"
+                  >
+                    <MessageSquare className="h-3.5 w-3.5 text-indigo-600" />
+                    {copiedSms ? "Welcome SMS Copied ✓" : "Copy Welcome SMS"}
+                  </button>
+                  {onboardingReport.whatsappUrl && (
+                    <a
+                      href={onboardingReport.whatsappUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 font-semibold text-white hover:bg-emerald-700"
+                    >
+                      <Send className="h-3.5 w-3.5" />
+                      Send Details on WhatsApp
+                    </a>
+                  )}
+                  {!onboardingReport.emailSent && (
+                    <button
+                      type="button"
+                      onClick={() => switchTab("SETTINGS")}
+                      className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 font-semibold text-amber-900 hover:bg-amber-100 cursor-pointer"
+                    >
+                      Open SMTP Settings &rarr;
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
 
             {/* Filter & Search Bar */}
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3">
@@ -3277,7 +3379,7 @@ export function AdminConsoleClient({
                       className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-emerald-600"
                     />
                     <p className="mt-1 text-[10px] text-slate-500">
-                      Must be unique per store (used for POS &amp; Mobile App sign-in).
+                      Must be unique per store — Login credentials, Welcome PDF Kit &amp; setup details are emailed here automatically.
                     </p>
                   </div>
                   <div>
