@@ -64,6 +64,85 @@ export function isServiceUnit(unit?: string | null): boolean {
   return SERVICE_UNITS.has(unit.trim().toLowerCase());
 }
 
+const WEIGHT_MEASURE_UNITS = new Set([
+  "kg",
+  "g",
+  "gm",
+  "gram",
+  "grams",
+  "ltr",
+  "l",
+  "liter",
+  "litre",
+  "ml",
+  "ft",
+  "mtr",
+  "meter",
+  "quintal",
+  "ton",
+]);
+
+const DISCRETE_COUNT_UNITS = new Set([
+  "pcs",
+  "pc",
+  "piece",
+  "pieces",
+  "box",
+  "boxes",
+  "pack",
+  "packs",
+  "packet",
+  "packets",
+  "bottle",
+  "bottles",
+  "pouch",
+  "pouches",
+  "can",
+  "cans",
+  "jar",
+  "jars",
+  "tin",
+  "carton",
+  "cartons",
+  "dozen",
+  "tray",
+  "trays",
+  "pair",
+  "pairs",
+  "set",
+  "sets",
+  "roll",
+  "rolls",
+  "bar",
+  "bars",
+  "unit",
+  "units",
+  "tab",
+  "strip",
+  "sachet",
+  "cup",
+  "plate",
+  "bowl",
+  "serving",
+  "glass",
+]);
+
+export function isWeightUnit(unit?: string | null): boolean {
+  if (!unit) return false;
+  return WEIGHT_MEASURE_UNITS.has(unit.trim().toLowerCase());
+}
+
+export function isProductWeightSold(
+  unit?: string | null,
+  allowDecimalQty?: boolean | null
+): boolean {
+  if (isWeightUnit(unit)) return true;
+  if (unit && DISCRETE_COUNT_UNITS.has(unit.trim().toLowerCase())) {
+    return false;
+  }
+  return Boolean(allowDecimalQty);
+}
+
 export function normalizeCategoryFeatures(
   raw?: Partial<BusinessCategoryFeatures> | null,
   fallback?: Partial<BusinessCategoryFeatures> | null

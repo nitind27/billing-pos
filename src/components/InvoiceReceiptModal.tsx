@@ -11,6 +11,19 @@ import {
 } from "lucide-react";
 import type { InvoiceDTO, StoreDTO } from "@/types/pos";
 import { buildUpiLink, formatDateTime, formatINR } from "@/lib/format";
+import {
+  autoPrintToPairedThermalPrinter,
+  buildEscPosReceiptBytes,
+  getAuthorizedSerialPrinters,
+  getSavedPrinterLabel,
+  hasActiveBlePrinter,
+  isAutoPrintPrinterEnabled,
+  isWebBluetoothSupported,
+  isWebSerialSupported,
+  pairBleThermalPrinter,
+  pairSerialPrinter,
+  setAutoPrintPrinterEnabled,
+} from "@/lib/thermal-printer";
 import { QrCodeImage } from "@/components/QrCodeImage";
 
 interface InvoiceReceiptModalProps {
@@ -40,6 +53,14 @@ export function InvoiceReceiptModal({
     }
   );
   const [printingUsb, setPrintingUsb] = useState(false);
+  const [printerLabel, setPrinterLabel] = useState<string | null>(() =>
+    getSavedPrinterLabel()
+  );
+  const [hasPairedPort, setHasPairedPort] = useState(false);
+  const [autoThermalOn, setAutoThermalOn] = useState(() =>
+    isAutoPrintPrinterEnabled()
+  );
+  const [showPrinterGuide, setShowPrinterGuide] = useState(false);
   const [sendPhone, setSendPhone] = useState("");
   const [sendingChannel, setSendingChannel] = useState<
     "WHATSAPP" | "SMS" | null
@@ -56,16 +77,50 @@ export function InvoiceReceiptModal({
   }, [onAutoPrintComplete]);
 
   useEffect(() => {
+    let alive = true;
+    const checkPaired = async () => {
+      const ble = hasActiveBlePrinter();
+      const ports = await getAuthorizedSerialPrinters();
+      if (!alive) return;
+      const connected = ble.connected || ports.length > 0;
+      setHasPairedPort(connected);
+      if (ble.name) setPrinterLabel(ble.name);
+      else if (ports.length > 0 && !getSavedPrinterLabel()) {
+        setPrinterLabel("USB / BT Thermal Port");
+      }
+    };
+    void checkPaired();
+    return () => {
+      alive = false;
+    };
+  }, [invoice]);
+
+  useEffect(() => {
     if (!invoice || !autoPrint) return;
     const invoiceId = invoice.id;
-    const timer = window.setTimeout(() => {
+    const timer = window.setTimeout(async () => {
       if (printedInvoiceIdRef.current === invoiceId) return;
       printedInvoiceIdRef.current = invoiceId;
+
+      if (isAutoPrintPrinterEnabled()) {
+        const widthMode = format === "THERMAL_58" ? "THERMAL_58" : "THERMAL_80";
+        const bytes = buildEscPosReceiptBytes(invoice, store, widthMode);
+        const direct = await autoPrintToPairedThermalPrinter(bytes);
+        if (direct.ok) {
+          setSendFeedback({
+            ok: true,
+            text: `Auto-printed directly via ${direct.via === "BLE" ? "Bluetooth" : "USB/COM"} thermal printer ✓`,
+          });
+          onAutoPrintCompleteRef.current?.();
+          return;
+        }
+      }
+
       window.print();
       onAutoPrintCompleteRef.current?.();
     }, 350);
     return () => window.clearTimeout(timer);
-  }, [invoice, autoPrint]);
+  }, [invoice, autoPrint, format, store]);
 
   if (!invoice) return null;
 
@@ -132,53 +187,82 @@ export function InvoiceReceiptModal({
 
   async function handleUsbSerialPrint() {
     if (!invoice) return;
-    const nav = navigator as unknown as {
-      serial?: {
-        requestPort: () => Promise<{
-          open: (opts: { baudRate: number }) => Promise<void>;
-          writable?: WritableStream<Uint8Array>;
-          close: () => Promise<void>;
-        }>;
-      };
-    };
-    if (!nav.serial) {
-      window.print();
-      return;
-    }
     setPrintingUsb(true);
     setSendFeedback(null);
     try {
-      const port = await nav.serial.requestPort();
-      await port.open({ baudRate: 9600 });
-      const activeSt = invoice.store ?? store;
-      const lines = [
-        `\x1B\x40`,
-        `\x1B\x61\x01\x1B\x45\x01${(activeSt?.name || "BillBadshah Store").toUpperCase()}\x1B\x45\x00\n`,
-        activeSt?.address ? `${activeSt.address}\n` : "",
-        `Ph: ${activeSt?.phone || "-"}\n`,
-        activeSt?.gstin ? `GSTIN: ${activeSt.gstin}\n` : "",
-        `--------------------------------\n`,
-        `\x1B\x61\x00Bill: ${invoice.invoiceNo}  Mode: ${invoice.paymentMode}\n`,
-        `Cust: ${invoice.customerName}${invoice.customerPhone ? ` (${invoice.customerPhone})` : ""}\n`,
-        `--------------------------------\n`,
-        ...invoice.items.map(
-          (it) =>
-            `${it.productName.slice(0, 24)}\n  ${it.qty} ${it.unit} x ${it.unitPrice.toFixed(2)} = Rs.${it.lineTotal.toFixed(2)}\n`
-        ),
-        `--------------------------------\n`,
-        `\x1B\x45\x01GRAND TOTAL: Rs.${invoice.grandTotal.toFixed(2)}\x1B\x45\x00\n`,
-        invoice.dueAmount > 0 ? `Balance Due: Rs.${invoice.dueAmount.toFixed(2)}\n` : "",
-        `\n\x1B\x61\x01Thank You! Visit Again\n\n\n\x1D\x56\x00`,
-      ].join("");
-      const writer = port.writable?.getWriter();
-      if (writer) {
-        await writer.write(new TextEncoder().encode(lines));
-        writer.releaseLock();
+      const widthMode = format === "THERMAL_58" ? "THERMAL_58" : "THERMAL_80";
+      const bytes = buildEscPosReceiptBytes(invoice, store, widthMode);
+      // Try already-saved / paired printer first (no popup!)
+      const existing = await autoPrintToPairedThermalPrinter(bytes);
+      if (existing.ok) {
+        setHasPairedPort(true);
+        setSendFeedback({
+          ok: true,
+          text: `Printed directly to connected ${existing.via === "BLE" ? "Bluetooth" : "USB/COM"} printer!`,
+        });
+        return;
       }
-      await port.close();
-      setSendFeedback({ ok: true, text: "Sent directly to USB/Serial thermal printer!" });
+
+      // First time: pair once via Web Serial COM/USB
+      const paired = await pairSerialPrinter();
+      if (!paired.ok) {
+        setShowPrinterGuide(true);
+        setSendFeedback({
+          ok: false,
+          text: paired.error || "Could not pair printer port. Check Printer Setup below.",
+        });
+        return;
+      }
+      setPrinterLabel(paired.label);
+      setHasPairedPort(true);
+      setAutoThermalOn(true);
+      const res = await autoPrintToPairedThermalPrinter(bytes);
+      if (res.ok) {
+        setSendFeedback({
+          ok: true,
+          text: `Connected (${paired.label}) & printed! Future bills will auto-print.`,
+        });
+      }
     } catch {
-      window.print();
+      setShowPrinterGuide(true);
+      setSendFeedback({
+        ok: false,
+        text: "Printer port failed. See PeriPage / Thermal Setup guide below.",
+      });
+    } finally {
+      setPrintingUsb(false);
+    }
+  }
+
+  async function handlePairBlePrinter() {
+    setPrintingUsb(true);
+    setSendFeedback(null);
+    try {
+      const paired = await pairBleThermalPrinter();
+      if (!paired.ok) {
+        setShowPrinterGuide(true);
+        setSendFeedback({ ok: false, text: paired.error || "BLE pairing failed." });
+        return;
+      }
+      setPrinterLabel(paired.label);
+      setHasPairedPort(true);
+      setAutoThermalOn(true);
+      if (invoice) {
+        const widthMode = format === "THERMAL_58" ? "THERMAL_58" : "THERMAL_80";
+        const bytes = buildEscPosReceiptBytes(invoice, store, widthMode);
+        const printed = await autoPrintToPairedThermalPrinter(bytes);
+        setSendFeedback(
+          printed.ok
+            ? {
+                ok: true,
+                text: `Connected to ${paired.label} & printed! Auto-Print ON.`,
+              }
+            : {
+                ok: true,
+                text: `Connected to ${paired.label}. If PeriPage prints blank via BLE, use PeriPage Windows Driver + 58mm Print.`,
+              }
+        );
+      }
     } finally {
       setPrintingUsb(false);
     }
@@ -273,11 +357,40 @@ export function InvoiceReceiptModal({
               type="button"
               onClick={handleUsbSerialPrint}
               disabled={printingUsb}
-              title="Direct ESC/POS USB or Bluetooth Serial Thermal Print"
-              className="hidden sm:flex items-center gap-1 rounded-lg border border-slate-600 bg-slate-800 px-2.5 py-1.5 text-xs font-semibold text-slate-100 hover:bg-slate-700 cursor-pointer"
+              title="Direct ESC/POS USB or Bluetooth COM Auto-Connect Print"
+              className={`hidden sm:flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-semibold cursor-pointer ${
+                hasPairedPort
+                  ? "border-emerald-500/70 bg-emerald-950/60 text-emerald-200 hover:bg-emerald-900/70"
+                  : "border-slate-600 bg-slate-800 text-slate-100 hover:bg-slate-700"
+              }`}
             >
               <Printer className="h-3.5 w-3.5 text-emerald-400" />
-              {printingUsb ? "Printing..." : "USB Thermal"}
+              {printingUsb
+                ? "Printing..."
+                : hasPairedPort
+                ? "Auto USB/BT Print"
+                : "Connect USB/BT"}
+            </button>
+
+            {isWebBluetoothSupported() && (
+              <button
+                type="button"
+                onClick={handlePairBlePrinter}
+                disabled={printingUsb}
+                title="Pair Bluetooth BLE Printer (PeriPage / 58mm BT)"
+                className="hidden sm:flex items-center gap-1 rounded-lg border border-indigo-400/50 bg-indigo-950/70 px-2.5 py-1.5 text-xs font-semibold text-indigo-100 hover:bg-indigo-900 cursor-pointer"
+              >
+                BT BLE
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setShowPrinterGuide((v) => !v)}
+              className="rounded-lg border border-slate-700 bg-slate-800/80 px-2 py-1.5 text-[11px] font-semibold text-slate-200 hover:bg-slate-700 cursor-pointer"
+              title="PeriPage & Thermal Printer Auto-Connect Setup"
+            >
+              {printerLabel ? `Printer: ${printerLabel.slice(0, 14)}` : "Printer Setup"}
             </button>
 
             <button
@@ -340,6 +453,90 @@ export function InvoiceReceiptModal({
             </span>
           )}
         </div>
+
+        {/* Thermal / PeriPage Auto-Connect Status & Quick Setup Panel */}
+        {(showPrinterGuide || hasPairedPort) && (
+          <div className="no-print border-b border-slate-200 bg-emerald-50/60 px-4 py-2 text-[11px] text-slate-700">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-bold text-slate-900">
+                  Thermal Auto-Connect:
+                </span>
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                    hasPairedPort
+                      ? "bg-emerald-100 text-emerald-800"
+                      : "bg-slate-200 text-slate-700"
+                  }`}
+                >
+                  {hasPairedPort
+                    ? `Paired (${printerLabel || "Ready"})`
+                    : "Not paired via COM/BLE"}
+                </span>
+                <label className="inline-flex items-center gap-1 font-semibold text-slate-800 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={autoThermalOn}
+                    onChange={(e) => {
+                      const next = e.target.checked;
+                      setAutoThermalOn(next);
+                      setAutoPrintPrinterEnabled(next);
+                    }}
+                    className="h-3.5 w-3.5 accent-emerald-600"
+                  />
+                  Auto-Print to paired printer without popup
+                </label>
+              </div>
+              <div className="flex items-center gap-1.5">
+                {isWebSerialSupported() && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const paired = await pairSerialPrinter();
+                      if (paired.ok) {
+                        setPrinterLabel(paired.label);
+                        setHasPairedPort(true);
+                        setAutoThermalOn(true);
+                        setSendFeedback({
+                          ok: true,
+                          text: `Paired ${paired.label} — future bills auto-connect!`,
+                        });
+                      } else if (paired.error) {
+                        setSendFeedback({ ok: false, text: paired.error });
+                      }
+                    }}
+                    className="rounded-md bg-slate-900 px-2 py-1 text-[10px] font-bold text-white hover:bg-slate-800 cursor-pointer"
+                  >
+                    Re-Pair USB / COM Port
+                  </button>
+                )}
+                {isWebBluetoothSupported() && (
+                  <button
+                    type="button"
+                    onClick={handlePairBlePrinter}
+                    className="rounded-md bg-indigo-600 px-2 py-1 text-[10px] font-bold text-white hover:bg-indigo-700 cursor-pointer"
+                  >
+                    Pair BT BLE
+                  </button>
+                )}
+              </div>
+            </div>
+            {showPrinterGuide && (
+              <div className="mt-1.5 rounded-lg border border-emerald-200 bg-white p-2 text-[10.5px] leading-relaxed text-slate-600">
+                <strong className="text-slate-900">
+                  PeriPage / 58mm Thermal Printer Auto-Connect Guide:
+                </strong>{" "}
+                <strong>1) Windows PC (Best for PeriPage A6/A9/A40):</strong> Install official{" "}
+                <em>PeriPage Windows Driver</em> via USB/Bluetooth, set it as{" "}
+                <strong>Default Printer (58mm)</strong>, select <strong>58mm</strong> above, and launch Chrome with{" "}
+                <code className="rounded bg-slate-100 px-1">--kiosk-printing</code> for zero-click instant prints.{" "}
+                <strong>2) USB / Bluetooth COM Printer (ESC/POS):</strong> Click{" "}
+                <em>Connect USB/BT</em> once — Chrome remembers your COM port and auto-connects every bill automatically.{" "}
+                <strong>3) Android App:</strong> Enable <em>PeriPage / RawBT Print Service</em> in Android Settings &rarr; Printing, select 58mm roll, and tap Print.
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Scrollable Preview Area */}
         <div className="flex-1 overflow-y-auto bg-slate-100 p-4 sm:p-6">

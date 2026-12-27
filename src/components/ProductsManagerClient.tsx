@@ -31,7 +31,7 @@ import type {
   StockMovementDTO,
   StoreDTO,
 } from "@/types/pos";
-import { resolveStoreCategoryMeta } from "@/lib/categories";
+import { isWeightUnit, resolveStoreCategoryMeta } from "@/lib/categories";
 import { formatDateTime, formatINR, generateBarcodeValue } from "@/lib/format";
 import { downloadStockCsv } from "@/lib/stock-export";
 import { playScanBeep } from "@/lib/sound";
@@ -168,7 +168,9 @@ export function ProductsManagerClient({
     fabric: "",
     packSize: feat.hasLooseWeight ? catMeta.sizePresets[0] || "" : "",
     unit: catMeta.unitPresets[0] || (isGrocery ? "pack" : "pcs"),
-    allowDecimalQty: feat.hasLooseWeight,
+    allowDecimalQty: isWeightUnit(
+      catMeta.unitPresets[0] || (isGrocery ? "pack" : "pcs")
+    ),
     batchNo: "",
     expiryDate: "",
     hsnCode: catMeta.defaultHsn,
@@ -403,7 +405,9 @@ export function ProductsManagerClient({
       fabric: "",
       packSize: feat.hasLooseWeight ? catMeta.sizePresets[0] || "" : "",
       unit: catMeta.unitPresets[0] || (isGrocery ? "pack" : "pcs"),
-      allowDecimalQty: feat.hasLooseWeight,
+      allowDecimalQty: isWeightUnit(
+        catMeta.unitPresets[0] || (isGrocery ? "pack" : "pcs")
+      ),
       batchNo: "",
       expiryDate: "",
       hsnCode: catMeta.defaultHsn,
@@ -746,6 +750,7 @@ export function ProductsManagerClient({
           category: sug.category || f.category,
           packSize: sug.packSize || f.packSize,
           unit: sug.unit || f.unit,
+          allowDecimalQty: isWeightUnit(sug.unit || f.unit),
           hsnCode: sug.hsnCode || f.hsnCode,
           gstRate: String(sug.gstRate ?? f.gstRate),
           mrp: sug.mrp ? String(sug.mrp) : f.mrp,
@@ -831,7 +836,9 @@ export function ProductsManagerClient({
         fabric: "",
         packSize: sug?.packSize || (feat.hasLooseWeight ? catMeta.sizePresets[0] || "" : ""),
         unit: sug?.unit || catMeta.unitPresets[0] || (isGrocery ? "pack" : "pcs"),
-        allowDecimalQty: feat.hasLooseWeight,
+        allowDecimalQty: isWeightUnit(
+          sug?.unit || catMeta.unitPresets[0] || (isGrocery ? "pack" : "pcs")
+        ),
         batchNo: "",
         expiryDate: "",
         hsnCode: sug?.hsnCode || catMeta.defaultHsn,
@@ -2064,9 +2071,14 @@ export function ProductsManagerClient({
                   </label>
                   <select
                     value={form.unit}
-                    onChange={(e) =>
-                      setForm((f) => ({ ...f, unit: e.target.value }))
-                    }
+                    onChange={(e) => {
+                      const nextUnit = e.target.value;
+                      setForm((f) => ({
+                        ...f,
+                        unit: nextUnit,
+                        allowDecimalQty: isWeightUnit(nextUnit),
+                      }));
+                    }}
                     className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none"
                   >
                     {Array.from(

@@ -46,7 +46,9 @@ import type {
 import type { PaymentQrDTO } from "@/lib/scanner-bus";
 import {
   getVerticalTerminology,
+  isProductWeightSold,
   isServiceUnit,
+  isWeightUnit,
   resolveStoreCategoryMeta,
 } from "@/lib/categories";
 import {
@@ -75,8 +77,6 @@ interface CartLine {
   gstOverride?: number | null;
   customPrice?: number | null;
 }
-
-const WEIGHT_MEASURE_UNITS = new Set(["kg", "g", "gm", "ltr", "ml", "ft", "mtr"]);
 
 function defaultDateOffsetIso(days: number): string {
   const d = new Date();
@@ -420,13 +420,17 @@ export function PosBillingClient({
   const openWeightEditor = useCallback(
     (product: ProductDTO, existingLine?: CartLine) => {
       const rate = existingLine?.customPrice ?? product.sellingPrice;
-      const initQty = existingLine?.qty ?? (product.allowDecimalQty ? 0.5 : 1);
-      const isKgOrLtr = ["kg", "ltr"].includes(product.unit.trim().toLowerCase());
+      const isWeight = isProductWeightSold(
+        product.unit,
+        product.allowDecimalQty
+      );
+      const initQty = existingLine?.qty ?? 1;
+      const isKgOrLtr = isWeightUnit(product.unit) && ["kg", "ltr", "l", "liter", "litre"].includes(product.unit.trim().toLowerCase());
       const initGrams = isKgOrLtr ? Math.round(initQty * 1000) : initQty;
       const initRupees = Math.round(initQty * rate);
       setWeightEditor({
         product,
-        mode: isKgOrLtr ? "RUPEES" : "QTY",
+        mode: isWeight && isKgOrLtr ? "RUPEES" : "QTY",
         rupees: String(initRupees > 0 ? initRupees : 20),
         grams: String(initGrams > 0 ? initGrams : 250),
         qty: String(initQty),
@@ -457,14 +461,9 @@ export function PosBillingClient({
       }
 
       const existing = cart.find((c) => c.product.id === product.id);
-      const isWeightProd =
-        product.allowDecimalQty ||
-        WEIGHT_MEASURE_UNITS.has(product.unit.trim().toLowerCase());
       const step =
         typeof quantityToAdd === "number" && quantityToAdd > 0
           ? Number(quantityToAdd.toFixed(3))
-          : isWeightProd
-          ? 0.5
           : 1;
       const requestedTotal = replaceQty
         ? step
@@ -1772,12 +1771,16 @@ export function PosBillingClient({
                   <div className="flex items-center justify-between border-b border-slate-100 px-2.5 pb-1.5 mb-1.5 text-[10.5px] font-bold uppercase tracking-wider text-slate-400">
                     <span>Quick Suggestions ({searchSuggestions.length})</span>
                     <span className="hidden sm:inline">
-                      Click ₹/g for custom weight or price
+                      Tap item or + Add to bill
                     </span>
                   </div>
                   <div className="space-y-1.5">
                     {searchSuggestions.map((sg) => {
                       const isSvcSg = isServiceUnit(sg.unit);
+                      const isWeightSg = isProductWeightSold(
+                        sg.unit,
+                        sg.allowDecimalQty
+                      );
                       const outSg = !isSvcSg && sg.stockQty <= 0;
                       return (
                         <div
@@ -1839,23 +1842,25 @@ export function PosBillingClient({
 
                           {!outSg && (
                             <div className="flex shrink-0 items-center justify-end gap-1.5">
+                              {isWeightSg && (
+                                <button
+                                  type="button"
+                                  onMouseDown={(e) => {
+                                    e.preventDefault();
+                                    openWeightEditor(sg);
+                                  }}
+                                  className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-[11px] font-bold text-amber-900 hover:bg-amber-100 cursor-pointer"
+                                  title="Sell by ₹ Amount, Grams, or Manual Price"
+                                >
+                                  <Scale className="h-3.5 w-3.5" />
+                                  ₹ / g
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 onMouseDown={(e) => {
                                   e.preventDefault();
-                                  openWeightEditor(sg);
-                                }}
-                                className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-[11px] font-bold text-amber-900 hover:bg-amber-100 cursor-pointer"
-                                title="Sell by ₹ Amount, Grams, or Manual Price"
-                              >
-                                <Scale className="h-3.5 w-3.5" />
-                                ₹ / g / Price
-                              </button>
-                              <button
-                                type="button"
-                                onMouseDown={(e) => {
-                                  e.preventDefault();
-                                  addToCart(sg);
+                                  addToCart(sg, 1);
                                   setSearchFocused(false);
                                 }}
                                 className="whitespace-nowrap rounded-lg bg-emerald-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-700 cursor-pointer"
@@ -2193,10 +2198,7 @@ export function PosBillingClient({
                       </div>
                       <div className="flex items-center gap-1.5">
                         {!isCardDisabled &&
-                          (p.allowDecimalQty ||
-                            WEIGHT_MEASURE_UNITS.has(
-                              p.unit.trim().toLowerCase()
-                            )) && (
+                          isProductWeightSold(p.unit, p.allowDecimalQty) && (
                             <span
                               role="button"
                               tabIndex={-1}
@@ -2550,11 +2552,10 @@ export function PosBillingClient({
                   effectiveUnitPrice *
                   line.qty *
                   (1 - line.discountPct / 100);
-                const isWeightUnitLine =
-                  line.product.allowDecimalQty ||
-                  WEIGHT_MEASURE_UNITS.has(
-                    line.product.unit.trim().toLowerCase()
-                  );
+                const isWeightUnitLine = isProductWeightSold(
+                  line.product.unit,
+                  line.product.allowDecimalQty
+                );
                 const step = isWeightUnitLine ? 0.25 : 1;
                 const isSvcLine =
                   isServiceUnit(line.product.unit) ||
@@ -2610,14 +2611,16 @@ export function PosBillingClient({
                             /{line.product.unit}
                             {gramLabel}
                           </span>
-                          <button
-                            type="button"
-                            onClick={() => openWeightEditor(line.product, line)}
-                            className="rounded border border-amber-300 bg-amber-50 px-1.5 py-0.2 text-[9.5px] font-bold text-amber-900 hover:bg-amber-100 cursor-pointer"
-                            title="Enter ₹ Amount, Grams, or Custom Rate"
-                          >
-                            ₹/g
-                          </button>
+                          {isWeightUnitLine && (
+                            <button
+                              type="button"
+                              onClick={() => openWeightEditor(line.product, line)}
+                              className="rounded border border-amber-300 bg-amber-50 px-1.5 py-0.2 text-[9.5px] font-bold text-amber-900 hover:bg-amber-100 cursor-pointer"
+                              title="Enter ₹ Amount, Grams, or Custom Rate"
+                            >
+                              ₹/g
+                            </button>
+                          )}
                           {(atMaxStock || exceedsStock) && (
                             <span
                               className={`rounded px-1 font-semibold ${
