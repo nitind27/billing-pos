@@ -1722,7 +1722,7 @@ export function PosBillingClient({
                   title={
                     usbPrinterReady
                       ? "USB Thermal Printer connected (Auto-Print Ready)"
-                      : "Connect USB Thermal Printer (PeriPage / 58mm / 80mm)"
+                      : "Connect USB Thermal Printer (58mm / 80mm)"
                   }
                 >
                   <Printer className="h-4 w-4 text-emerald-600" />

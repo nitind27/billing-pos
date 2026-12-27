@@ -377,7 +377,7 @@ export function InvoiceReceiptModal({
                 type="button"
                 onClick={handlePairBlePrinter}
                 disabled={printingUsb}
-                title="Pair Bluetooth BLE Printer (PeriPage / 58mm BT)"
+                title="Pair Bluetooth BLE Thermal Printer (58mm / 80mm)"
                 className="hidden sm:flex items-center gap-1 rounded-lg border border-indigo-400/50 bg-indigo-950/70 px-2.5 py-1.5 text-xs font-semibold text-indigo-100 hover:bg-indigo-900 cursor-pointer"
               >
                 BT BLE
@@ -388,7 +388,7 @@ export function InvoiceReceiptModal({
               type="button"
               onClick={() => setShowPrinterGuide((v) => !v)}
               className="rounded-lg border border-slate-700 bg-slate-800/80 px-2 py-1.5 text-[11px] font-semibold text-slate-200 hover:bg-slate-700 cursor-pointer"
-              title="PeriPage & Thermal Printer Auto-Connect Setup"
+              title="USB / Thermal Printer Auto-Connect Setup"
             >
               {printerLabel ? `Printer: ${printerLabel.slice(0, 14)}` : "Printer Setup"}
             </button>
@@ -524,15 +524,15 @@ export function InvoiceReceiptModal({
             {showPrinterGuide && (
               <div className="mt-1.5 rounded-lg border border-emerald-200 bg-white p-2 text-[10.5px] leading-relaxed text-slate-600">
                 <strong className="text-slate-900">
-                  PeriPage / 58mm Thermal Printer Auto-Connect Guide:
+                  USB / 58mm Thermal Printer Auto-Connect Guide:
                 </strong>{" "}
-                <strong>1) Windows PC (Best for PeriPage A6/A9/A40):</strong> Install official{" "}
-                <em>PeriPage Windows Driver</em> via USB/Bluetooth, set it as{" "}
-                <strong>Default Printer (58mm)</strong>, select <strong>58mm</strong> above, and launch Chrome with{" "}
+                <strong>1) Direct USB ESC/POS (COM Port):</strong> Click{" "}
+                <em>Connect USB/BT</em> once and select your printer&apos;s USB / COM port — Chrome remembers it and auto-connects every bill automatically.{" "}
+                <strong>2) Windows USB Driver (POS-58 / 80mm):</strong> Install the printer&apos;s{" "}
+                <em>Windows USB Driver</em>, set it as{" "}
+                <strong>Default Printer (58mm / 80mm)</strong>, choose the matching paper size above, and launch Chrome with{" "}
                 <code className="rounded bg-slate-100 px-1">--kiosk-printing</code> for zero-click instant prints.{" "}
-                <strong>2) USB / Bluetooth COM Printer (ESC/POS):</strong> Click{" "}
-                <em>Connect USB/BT</em> once — Chrome remembers your COM port and auto-connects every bill automatically.{" "}
-                <strong>3) Android App:</strong> Enable <em>PeriPage / RawBT Print Service</em> in Android Settings &rarr; Printing, select 58mm roll, and tap Print.
+                <strong>3) Android App:</strong> Enable your thermal printer&apos;s Print Service (or RawBT) in Android Settings &rarr; Printing.
               </div>
             )}
           </div>
