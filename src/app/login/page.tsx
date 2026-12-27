@@ -222,6 +222,20 @@ export default function LoginPage() {
           <div className="mt-5 space-y-2 text-center text-xs text-slate-500">
             <div className="flex flex-wrap items-center justify-center gap-3">
               <Link
+                href="/"
+                className="font-medium hover:text-emerald-700 hover:underline"
+              >
+                Home
+              </Link>
+              <span>&middot;</span>
+              <Link
+                href="/user-panel"
+                className="font-semibold text-indigo-700 hover:underline"
+              >
+                Customer User Panel
+              </Link>
+              <span>&middot;</span>
+              <Link
                 href="/privacy-policy"
                 className="font-medium hover:text-emerald-700 hover:underline"
               >

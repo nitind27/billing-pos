@@ -1,6 +1,7 @@
 import Link from "next/link";
-import { ArrowRight, Globe, Mail, Phone, ShieldCheck } from "lucide-react";
+import { Globe, Mail, Phone, ShieldCheck } from "lucide-react";
 import { BrandLogo } from "@/components/BrandLogo";
+import { LandingAuthButtons } from "@/components/LandingAuthButtons";
 import { BRAND_CONFIG } from "@/lib/brand";
 import { SEO_CATEGORIES, SEO_STATES } from "@/lib/seo-india";
 
@@ -34,6 +35,18 @@ export function SeoHeader() {
             All Categories &amp; Cities
           </Link>
           <Link
+            href="/user-panel"
+            className="rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-2.5 py-1.5 text-indigo-200 transition hover:bg-indigo-500/25"
+          >
+            User Panel
+          </Link>
+          <Link
+            href="/inquiry"
+            className="rounded-lg border border-amber-500/40 bg-amber-500/15 px-2.5 py-1.5 text-amber-200 transition hover:bg-amber-500/25"
+          >
+            POS Hardware Inquiry
+          </Link>
+          <Link
             href="/billing-software/gst-billing-software-india"
             className="hidden rounded-lg px-2.5 py-1.5 text-slate-300 transition hover:bg-slate-800 sm:inline-block"
           >
@@ -58,13 +71,7 @@ export function SeoHeader() {
             <Phone className="h-3.5 w-3.5" />
             {BRAND_CONFIG.supportPhone}
           </a>
-          <Link
-            href="/login"
-            className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-emerald-500"
-          >
-            Open Software / Sign In
-            <ArrowRight className="h-3.5 w-3.5" />
-          </Link>
+          <LandingAuthButtons variant="header" />
         </nav>
       </div>
     </header>
@@ -164,6 +171,12 @@ export function SeoFooter() {
               ))}
             </ul>
             <div className="mt-4 flex flex-wrap gap-3 border-t border-slate-800 pt-3 text-[11px]">
+              <Link href="/inquiry" className="font-semibold text-amber-300 hover:underline">
+                POS Hardware Inquiry
+              </Link>
+              <Link href="/user-panel" className="font-semibold text-indigo-300 hover:underline">
+                Customer User Panel
+              </Link>
               <Link href="/billing-software" className="font-semibold text-emerald-400 hover:underline">
                 All 36 States &amp; Cities →
               </Link>

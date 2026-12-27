@@ -1,6 +1,8 @@
-const CACHE_NAME = "billbadshah-pos-v18";
+const CACHE_NAME = "billbadshah-pos-v21";
 const STATIC_SHELL = [
   "/",
+  "/user-panel",
+  "/inquiry",
   "/login",
   "/billing-software",
   "/manifest.webmanifest",
@@ -257,7 +259,7 @@ self.addEventListener("fetch", (event) => {
 
     event.respondWith(
       (async () => {
-        const cacheKeyPath = url.pathname === "/" ? "/pos" : url.pathname;
+        const cacheKeyPath = url.pathname;
         const cachedExact = await caches.match(
           self.location.origin + cacheKeyPath,
           { ignoreVary: true }
@@ -284,11 +286,13 @@ self.addEventListener("fetch", (event) => {
           finishBg();
           if (cachedExact) return cachedExact;
 
-          const posFallback = await caches.match(
-            self.location.origin + "/pos",
-            { ignoreVary: true }
-          );
-          if (posFallback) return posFallback;
+          if (url.pathname.startsWith("/pos")) {
+            const posFallback = await caches.match(
+              self.location.origin + "/pos",
+              { ignoreVary: true }
+            );
+            if (posFallback) return posFallback;
+          }
 
           const loginFallback = await caches.match(
             self.location.origin + "/login",

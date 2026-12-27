@@ -132,6 +132,13 @@ export function ProductsManagerClient({
   const [highlightedProductId, setHighlightedProductId] = useState<string | null>(
     null
   );
+  const barcodeInputRef = useRef<HTMLInputElement | null>(null);
+  const hidBufferRef = useRef<{ code: string; lastTs: number }>({
+    code: "",
+    lastTs: 0,
+  });
+  const lastLookedUpBarcodeRef = useRef<string>("");
+  const hidHandlerRef = useRef<(code: string) => void>(() => {});
 
   const scannerSync = useScannerSync();
   const offlineSync = useOfflineSync();
@@ -413,6 +420,10 @@ export function ProductsManagerClient({
       lowStockAt: feat.isServiceIndustry ? "0" : "5",
     });
     setModalOpen(true);
+    setTimeout(() => {
+      barcodeInputRef.current?.focus();
+      barcodeInputRef.current?.select();
+    }, 40);
   }
 
   function openEditModal(p: ProductDTO) {
@@ -447,6 +458,10 @@ export function ProductsManagerClient({
       lowStockAt: String(p.lowStockAt),
     });
     setModalOpen(true);
+    setTimeout(() => {
+      barcodeInputRef.current?.focus();
+      barcodeInputRef.current?.select();
+    }, 40);
   }
 
   function openCloneSizeModal(p: ProductDTO) {
@@ -484,6 +499,10 @@ export function ProductsManagerClient({
       lowStockAt: String(p.lowStockAt),
     });
     setModalOpen(true);
+    setTimeout(() => {
+      barcodeInputRef.current?.focus();
+      barcodeInputRef.current?.select();
+    }, 40);
   }
 
   async function openStockModal(p: ProductDTO) {
@@ -699,6 +718,7 @@ export function ProductsManagerClient({
   async function lookupBarcodeIntoForm(code: string) {
     const clean = code.trim();
     if (!clean) return;
+    lastLookedUpBarcodeRef.current = clean;
     setFormError(null);
     setImageNote(null);
     setLookupBanner("Looking up barcode & product photo...");
@@ -767,6 +787,153 @@ export function ProductsManagerClient({
       setLookupBanner("Lookup failed; enter details manually.");
     }
   }
+
+  async function openScannedBarcodeAction(code: string) {
+    const clean = code.trim();
+    if (!clean) return;
+    try {
+      const res = await fetch(
+        `/api/pos/barcode-lookup?code=${encodeURIComponent(clean)}`
+      );
+      const data = await res.json();
+      if (data.inStore && data.product) {
+        playScanBeep("success");
+        setHighlightedProductId(data.product.id);
+        setTimeout(() => {
+          setHighlightedProductId((cur) =>
+            cur === data.product.id ? null : cur
+          );
+        }, 2600);
+        await openStockModal(data.product);
+        return;
+      }
+      playScanBeep("warn");
+      const sug = data?.suggestion;
+      const sugImg = typeof sug?.imageUrl === "string" ? sug.imageUrl : "";
+      setEditingProduct(null);
+      setFormError(null);
+      setImageNote(
+        sugImg ? "Auto-fetched product image & saved path!" : null
+      );
+      setManualUrlDraft(sugImg);
+      setImageCandidates([]);
+      lastLookedUpBarcodeRef.current = clean;
+      setForm({
+        name: sug?.name || "",
+        category:
+          sug?.category ||
+          (categoryFilter !== "ALL"
+            ? categoryFilter
+            : catMeta.productCategories[0] || "General"),
+        brand: sug?.brand || (feat.hasSizeColor && !feat.enableTablesKot ? store.name : ""),
+        size: feat.hasSizeColor ? catMeta.sizePresets[0] || "" : "",
+        color: "",
+        fabric: "",
+        packSize: sug?.packSize || (feat.hasLooseWeight ? catMeta.sizePresets[0] || "" : ""),
+        unit: sug?.unit || catMeta.unitPresets[0] || (isGrocery ? "pack" : "pcs"),
+        allowDecimalQty: feat.hasLooseWeight,
+        batchNo: "",
+        expiryDate: "",
+        hsnCode: sug?.hsnCode || catMeta.defaultHsn,
+        imageUrl: sugImg,
+        barcode: clean,
+        sku: `SKU-${clean.slice(-6)}`,
+        shortcode: "",
+        isRawMaterial: false,
+        costPrice: "",
+        mrp: sug?.mrp ? String(sug.mrp) : "",
+        sellingPrice: sug?.mrp ? String(sug.mrp) : "",
+        gstRate: String(
+          sug?.gstRate ?? (store.gstEnabled ? catMeta.defaultGstRate : 0)
+        ),
+        stockQty: feat.isServiceIndustry ? "999" : "20",
+        lowStockAt: feat.isServiceIndustry ? "0" : "5",
+      });
+      setLookupBanner(
+        sug?.name
+          ? `Scanned "${clean}" — auto-filled "${sug.name}". Confirm price & Save!`
+          : `Scanned new barcode "${clean}". Enter product details & Save.`
+      );
+      setModalOpen(true);
+      if (!sugImg) {
+        void autoFindProductImage({
+          barcode: clean,
+          name: sug?.name || "",
+          brand: sug?.brand || "",
+        });
+      }
+    } catch {
+      openCreateModal();
+      setForm((f) => ({
+        ...f,
+        barcode: clean,
+        sku: `SKU-${clean.slice(-6)}`,
+      }));
+      setLookupBanner(`Scanned barcode "${clean}". Enter product details.`);
+    }
+  }
+
+  hidHandlerRef.current = (scanned: string) => {
+    if (modalOpen) {
+      setForm((f) => ({ ...f, barcode: scanned }));
+      barcodeInputRef.current?.focus();
+      void lookupBarcodeIntoForm(scanned);
+    } else if (!stockProduct && !scannerOpen && !tagProduct && !bulkTagProducts) {
+      void openScannedBarcodeAction(scanned);
+    }
+  };
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.altKey || e.metaKey) return;
+      const active = document.activeElement as HTMLElement | null;
+      const tag = (active?.tagName || "").toUpperCase();
+      const inputType =
+        active instanceof HTMLInputElement
+          ? (active.type || "text").toLowerCase()
+          : "";
+      const isTextTypingInput =
+        (tag === "INPUT" &&
+          !["button", "submit", "reset", "checkbox", "radio", "file"].includes(
+            inputType
+          )) ||
+        tag === "TEXTAREA" ||
+        tag === "SELECT" ||
+        Boolean(active?.isContentEditable);
+
+      if (isTextTypingInput) return;
+      if (stockProduct || scannerOpen || tagProduct || bulkTagProducts) return;
+
+      const now = Date.now();
+      if (e.key === "Enter" || e.key === "Tab") {
+        const scanned = hidBufferRef.current.code.trim();
+        const gap = now - hidBufferRef.current.lastTs;
+        hidBufferRef.current = { code: "", lastTs: 0 };
+        if (scanned.length >= 4 && gap <= 250) {
+          e.preventDefault();
+          e.stopPropagation();
+          hidHandlerRef.current(scanned);
+        }
+      } else if (e.key.length === 1) {
+        const gap = now - hidBufferRef.current.lastTs;
+        hidBufferRef.current = {
+          code: gap > 120 ? e.key : hidBufferRef.current.code + e.key,
+          lastTs: now,
+        };
+      }
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [modalOpen, stockProduct, scannerOpen, tagProduct, bulkTagProducts]);
+
+  useEffect(() => {
+    if (!modalOpen || editingProduct) return;
+    const t = setTimeout(() => {
+      barcodeInputRef.current?.focus();
+      barcodeInputRef.current?.select();
+    }, 50);
+    return () => clearTimeout(t);
+  }, [modalOpen, editingProduct]);
 
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
@@ -1115,6 +1282,15 @@ export function ProductsManagerClient({
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  const clean = search.trim();
+                  if (/^[A-Za-z0-9\-_]{6,32}$/.test(clean) && /\d/.test(clean)) {
+                    e.preventDefault();
+                    void openScannedBarcodeAction(clean);
+                  }
+                }
+              }}
               placeholder={
                 isGrocery
                   ? "Search product name, EAN barcode, brand..."
@@ -1577,14 +1753,26 @@ export function ProductsManagerClient({
                 </label>
                 <div className="flex flex-wrap gap-1.5">
                   <input
+                    ref={barcodeInputRef}
+                    autoFocus={!editingProduct}
                     value={form.barcode}
                     onChange={(e) =>
                       setForm((f) => ({ ...f, barcode: e.target.value }))
                     }
                     onKeyDown={(e) => {
-                      if (e.key === "Enter" && form.barcode.trim()) {
+                      const trimmed = form.barcode.trim();
+                      if (e.key === "Enter") {
                         e.preventDefault();
-                        lookupBarcodeIntoForm(form.barcode);
+                        if (trimmed) {
+                          void lookupBarcodeIntoForm(trimmed);
+                        }
+                      } else if (
+                        e.key === "Tab" &&
+                        !editingProduct &&
+                        trimmed.length >= 4 &&
+                        lastLookedUpBarcodeRef.current !== trimmed
+                      ) {
+                        void lookupBarcodeIntoForm(trimmed);
                       }
                     }}
                     placeholder="Scan barcode or click Generate"

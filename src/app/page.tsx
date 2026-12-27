@@ -3,14 +3,23 @@ import Link from "next/link";
 import {
   ArrowRight,
   Barcode,
+  BellRing,
   CheckCircle2,
+  ChefHat,
+  Clock,
+  Layers,
   MapPin,
   Mic,
   Phone,
+  Printer,
   QrCode,
   ShieldCheck,
   Smartphone,
   Sparkles,
+  Store,
+  UserCheck,
+  Users,
+  Wallet,
   WifiOff,
 } from "lucide-react";
 import { BRAND_CONFIG } from "@/lib/brand";
@@ -30,12 +39,15 @@ import {
   SeoHeader,
 } from "@/components/SeoDirectoryChrome";
 import { SeoCitySearchBar } from "@/components/SeoCitySearchBar";
+import { LandingInteractiveShowcase } from "@/components/LandingInteractiveShowcase";
+import { LandingAuthButtons } from "@/components/LandingAuthButtons";
+import { PosInquiryWidget } from "@/components/PosInquiryWidget";
 
 export const metadata: Metadata = {
   title:
-    "BillBadshah POS — Best GST Billing, Barcode & Service POS Software in India",
+    "BillBadshah POS — GST Billing, Barcode Scanner, User Panel & All-India POS Software",
   description:
-    "Pan-India GST billing software, mobile camera barcode scanner, restaurant KOT, kirana loose-weight POS, medical expiry alerts, UPI QR, offline billing & Khata ledger across every state and city in India.",
+    "India's #1 multi-category GST billing software, mobile barcode scanner, direct UPI QR, offline POS, restaurant KOT, loose-weight Kirana POS & Customer User Panel across all 28 States & 8 UTs.",
   keywords: GLOBAL_INDIA_SEO_KEYWORDS,
   alternates: {
     canonical: "/",
@@ -51,6 +63,12 @@ const HOME_FAQS = [
   },
   {
     question:
+      "What is inside the BillBadshah Customer / User Panel?",
+    answer:
+      "Customers sign in using their 10-digit mobile number on the Web User Panel (/user-panel) or Android App to browse active partner stores, place takeaway/delivery orders, download GST bills automatically linked to their number, check loyalty points, and settle Udhaar Khata dues via UPI.",
+  },
+  {
+    question:
       "Does BillBadshah work offline without internet and across mobile + PC?",
     answer:
       "Yes. BillBadshah runs as an installable Desktop/Mobile PWA and native Android app with local SQLite/IndexedDB storage, automatic background cron sync, wireless mobile camera barcode scanning paired to your PC counter, and thermal 80mm or A4 GST invoice printing.",
@@ -59,11 +77,11 @@ const HOME_FAQS = [
     question:
       "Can I collect UPI payments directly to my own merchant UPI ID and manage Udhaar Khata?",
     answer:
-      "Yes. You can configure your own store UPI ID to show instant dynamic UPI QR codes with the exact bill amount on the counter and mobile screen, record cash/card/split/credit Udhaar bills with due-date reminders, and track every customer's balance.",
+      "Yes. Configure your personal store UPI ID to display dynamic exact-amount UPI QR codes on counter & mobile scanner, auto-print the bill once paid, and record credit Udhaar bills with payment due-date reminders.",
   },
   {
-    question: "How do I get support or a live demo in my Indian city?",
-    answer: `You can call our support helpline at ${BRAND_CONFIG.supportPhone}, email ${BRAND_CONFIG.supportEmail}, or sign in directly at ${BRAND_CONFIG.websiteUrl}/login from anywhere in India.`,
+    question: "How do I get customer support or book a demo anywhere in India?",
+    answer: `Call our customer helpline at ${BRAND_CONFIG.supportPhone}, email ${BRAND_CONFIG.supportEmail}, or visit ${BRAND_CONFIG.websiteUrl}/login.`,
   },
 ];
 
@@ -80,118 +98,418 @@ export default function HomePage() {
 
       <SeoHeader />
 
-      {/* Hero Section */}
+      {/* 1. Flagship Marketing Hero */}
       <section className="relative overflow-hidden bg-gradient-to-br from-slate-950 via-slate-900 to-emerald-950 text-white">
-        <div className="mx-auto max-w-7xl px-4 py-14 sm:px-6 lg:py-20">
+        <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:py-18">
           <div className="grid items-center gap-10 lg:grid-cols-12">
-            <div className="space-y-6 lg:col-span-7">
+            <div className="space-y-6 lg:col-span-6">
               <div className="inline-flex items-center gap-2 rounded-full border border-emerald-400/30 bg-emerald-500/10 px-3.5 py-1 text-xs font-semibold text-emerald-300">
                 <Sparkles className="h-3.5 w-3.5" />
-                Pan-India POS · All 28 States &amp; 8 UTs · 16+ Retail &amp; Service Verticals
+                BillBadshah POS · Store Billing + Mobile App + Web User Panel
               </div>
 
               <h1 className="text-3xl font-extrabold leading-tight tracking-tight sm:text-5xl">
-                India&rsquo;s Smartest{" "}
+                Complete{" "}
                 <span className="text-emerald-400">GST Billing, Barcode</span> &amp;
-                All-Service POS Software
+                Customer User Panel for India
               </h1>
 
-              <p className="max-w-2xl text-base leading-relaxed text-slate-300">
-                Built for Indian Dukaandars, Showrooms, Restaurants &amp; Service Providers. Print
-                80mm thermal &amp; A4 GST bills, scan barcodes via phone camera, collect direct UPI
-                QR payments, track loose weights, expiry alerts &amp; Udhaar Khata—online or 100%
-                offline.
+              <p className="max-w-xl text-base leading-relaxed text-slate-300">
+                Run faster billing for Kirana, Garments, Restaurants, Medicals, Salons, Clinics &amp;
+                Service Businesses. Pair your phone camera as a wireless barcode scanner, collect
+                direct UPI QR payments, track 25-day expiry alerts &amp; let customers view bills
+                and place orders from their own User Panel.
               </p>
 
-              <SeoCitySearchBar />
+              <LandingAuthButtons variant="hero" />
 
-              <div className="flex flex-wrap items-center gap-3 pt-1">
-                <Link
-                  href="/login"
-                  className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-5 py-3 text-sm font-extrabold text-slate-950 shadow-lg transition hover:bg-emerald-400"
-                >
-                  Launch Software / Sign In
-                  <ArrowRight className="h-4 w-4" />
-                </Link>
-                <Link
-                  href="/billing-software"
-                  className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-900 px-5 py-3 text-sm font-bold text-white transition hover:bg-slate-800"
-                >
-                  Browse All Cities &amp; Verticals
-                </Link>
-                <a
-                  href={`tel:${BRAND_CONFIG.supportPhoneTel}`}
-                  className="inline-flex items-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-sm font-bold text-emerald-300 hover:bg-emerald-500/20"
-                >
-                  <Phone className="h-4 w-4" />
-                  {BRAND_CONFIG.supportPhone}
-                </a>
+              <div className="grid grid-cols-2 gap-3 pt-2 sm:grid-cols-4">
+                {[
+                  { val: "16+", lbl: "Business Modes" },
+                  { val: "36", lbl: "States & UTs" },
+                  { val: `${SEO_CITIES.length}+`, lbl: "Indian Cities" },
+                  { val: "100%", lbl: "Offline Capable" },
+                ].map((stat) => (
+                  <div
+                    key={stat.lbl}
+                    className="rounded-2xl border border-slate-800 bg-slate-900/70 px-3 py-2.5 text-center"
+                  >
+                    <div className="text-lg font-extrabold text-emerald-400">
+                      {stat.val}
+                    </div>
+                    <div className="text-[11px] font-semibold text-slate-400">
+                      {stat.lbl}
+                    </div>
+                  </div>
+                ))}
               </div>
             </div>
 
-            <div className="grid gap-3 sm:grid-cols-2 lg:col-span-5">
-              {[
-                {
-                  icon: Barcode,
-                  title: "Mobile & USB Barcode",
-                  desc: "Pair phone camera wirelessly to PC billing with zero reload + print hang-tags.",
-                },
-                {
-                  icon: QrCode,
-                  title: "Direct Merchant UPI QR",
-                  desc: "Show exact-amount UPI QR on screen & mobile; confirm & auto-print bill.",
-                },
-                {
-                  icon: WifiOff,
-                  title: "100% Offline Ready",
-                  desc: "SQLite + IndexedDB cache with scheduled cron sync when internet returns.",
-                },
-                {
-                  icon: Mic,
-                  title: "Voice & Loose Billing",
-                  desc: "Speak Hinglish items or bill ₹20/₹30 sugar/rice with exact gram deduction.",
-                },
-                {
-                  icon: Smartphone,
-                  title: "Customer User App",
-                  desc: "Customers view stores, orders, digital bills, Khata dues & loyalty points.",
-                },
-                {
-                  icon: ShieldCheck,
-                  title: "Strict Category Mode",
-                  desc: "Super Admin enables exact features needed for Kirana, Cafe, Salon, Clinic or Repair.",
-                },
-              ].map((feat) => {
-                const Icon = feat.icon;
-                return (
-                  <div
-                    key={feat.title}
-                    className="rounded-2xl border border-slate-800 bg-slate-900/80 p-4"
-                  >
-                    <Icon className="h-5 w-5 text-emerald-400" />
-                    <h2 className="mt-2 text-sm font-bold text-white">
-                      {feat.title}
-                    </h2>
-                    <p className="mt-1 text-xs leading-relaxed text-slate-400">
-                      {feat.desc}
-                    </p>
-                  </div>
-                );
-              })}
+            <div className="lg:col-span-6">
+              <LandingInteractiveShowcase />
+            </div>
+          </div>
+
+          <div className="mt-10 border-t border-slate-800/80 pt-8">
+            <div className="mb-3 text-xs font-bold uppercase tracking-wider text-emerald-300">
+              Find BillBadshah POS for Your City, State, or Business Category
+            </div>
+            <SeoCitySearchBar />
+          </div>
+        </div>
+      </section>
+
+      {/* 2. Dual Ecosystem: Merchant POS vs Customer User Panel */}
+      <section className="mx-auto max-w-7xl px-4 py-14 sm:px-6">
+        <div className="text-center">
+          <span className="text-xs font-extrabold uppercase tracking-wider text-emerald-700">
+            Two Powerful Portals · One Connected Platform
+          </span>
+          <h2 className="mt-1 text-2xl font-extrabold text-slate-900 sm:text-3xl">
+            Built for Store Owners, Staff Counters &amp; End Customers
+          </h2>
+          <p className="mx-auto mt-2 max-w-2xl text-sm text-slate-600">
+            Whether you are billing 500 customers a day or letting your regulars track their own
+            orders, digital bills, and Khata dues—both panels stay synced live.
+          </p>
+        </div>
+
+        <div className="mt-8 grid gap-6 lg:grid-cols-2">
+          <div className="flex flex-col justify-between rounded-3xl border border-slate-200 bg-white p-7 shadow-xs">
+            <div>
+              <div className="inline-flex items-center gap-2 rounded-full bg-emerald-50 px-3 py-1 text-xs font-extrabold text-emerald-700">
+                <Store className="h-4 w-4" />
+                Merchant &amp; Staff POS Software
+              </div>
+              <h3 className="mt-3 text-2xl font-extrabold text-slate-900">
+                Run Your Entire Shop, Restaurant, or Service Counter
+              </h3>
+              <ul className="mt-4 space-y-2.5 text-sm text-slate-700">
+                {[
+                  "Thermal 80mm, 58mm & branded A4 GST Tax Invoices with Store Logo",
+                  "Loose-weight & rupee-based billing (e.g. ₹20 sugar = exact grams deducted)",
+                  "Mobile Camera Wireless Scanner + Custom EAN-13 Hang-Tag Barcode Generator",
+                  "Direct Merchant UPI QR with instant confirmation & auto-bill print",
+                  "25-Day Expiry Alerts, Dead-Stock Capital Finder & Return/Exchange Desk",
+                  "Offline SQLite + IndexedDB Mode with scheduled background Cron Sync",
+                ].map((pt) => (
+                  <li key={pt} className="flex items-start gap-2.5">
+                    <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+                    <span>{pt}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <div className="mt-6 flex flex-wrap gap-3 border-t border-slate-100 pt-5">
+              <Link
+                href="/login"
+                className="inline-flex items-center gap-2 rounded-xl bg-slate-950 px-5 py-3 text-xs font-extrabold text-white hover:bg-slate-800"
+              >
+                Open Merchant POS <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
+              <Link
+                href="/billing-software"
+                className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-4 py-3 text-xs font-bold text-slate-700 hover:bg-slate-50"
+              >
+                Explore Verticals
+              </Link>
+            </div>
+          </div>
+
+          <div className="flex flex-col justify-between rounded-3xl border border-indigo-200 bg-gradient-to-br from-white to-indigo-50/40 p-7 shadow-xs">
+            <div>
+              <div className="inline-flex items-center gap-2 rounded-full bg-indigo-100 px-3 py-1 text-xs font-extrabold text-indigo-800">
+                <Users className="h-4 w-4" />
+                Customer / User Web &amp; App Panel
+              </div>
+              <h3 className="mt-3 text-2xl font-extrabold text-slate-900">
+                Self-Service Orders, Digital Bills, Loyalty &amp; Khata Wallet
+              </h3>
+              <ul className="mt-4 space-y-2.5 text-sm text-slate-700">
+                {[
+                  "One-click mobile number Sign In or New Customer Registration",
+                  "Explore nearby active BillBadshah stores across Kirana, Food, Medical & Services",
+                  "Browse live store catalogs and place Delivery, Takeaway, or Dine-In orders",
+                  "Automatic digital invoice history—every bill with your mobile number syncs here",
+                  "Store-wise Loyalty Points, Visit History & Store Broadcast Notices",
+                  "Check pending Udhaar Khata dues and pay directly via merchant UPI QR / Link",
+                ].map((pt) => (
+                  <li key={pt} className="flex items-start gap-2.5">
+                    <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-indigo-600" />
+                    <span>{pt}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <div className="mt-6 flex flex-wrap gap-3 border-t border-indigo-100 pt-5">
+              <Link
+                href="/user-panel"
+                className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-5 py-3 text-xs font-extrabold text-white hover:bg-indigo-700"
+              >
+                Launch Web User Panel <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
+              <a
+                href={`tel:${BRAND_CONFIG.supportPhoneTel}`}
+                className="inline-flex items-center gap-2 rounded-xl border border-indigo-200 bg-white px-4 py-3 text-xs font-bold text-indigo-800 hover:bg-indigo-50"
+              >
+                Need Help? {BRAND_CONFIG.supportPhone}
+              </a>
             </div>
           </div>
         </div>
       </section>
 
-      {/* All Business & Service Categories */}
-      <section className="mx-auto max-w-7xl px-4 py-12 sm:px-6">
+      {/* 3. Deep Feature Pillars */}
+      <section id="features" className="border-y border-slate-200 bg-white py-14">
+        <div className="mx-auto max-w-7xl px-4 sm:px-6">
+          <div className="max-w-2xl">
+            <span className="text-xs font-extrabold uppercase tracking-wider text-emerald-700">
+              Engineered for Real Indian Counters
+            </span>
+            <h2 className="mt-1 text-2xl font-extrabold text-slate-900 sm:text-3xl">
+              Every Feature Needed to Beat Manual Billing &amp; Slow Legacy Software
+            </h2>
+          </div>
+
+          <div className="mt-8 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            {[
+              {
+                icon: Printer,
+                title: "80mm Thermal, 58mm & A4 GST",
+                desc: "Customize shop logo, tagline, HSN/SAC tax breakup, MRP savings banner, and authorized signatory on every receipt.",
+              },
+              {
+                icon: Barcode,
+                title: "Wireless Phone Camera Scanner",
+                desc: "Scan pair code once and turn any Android phone into a real-time counter scanner—plus generate & print EAN-13 barcode stickers.",
+              },
+              {
+                icon: QrCode,
+                title: "Personal UPI ID & Auto Print",
+                desc: "Money settles 100% directly to your bank via your own UPI VPA. Tap payment received on phone and the counter prints instantly.",
+              },
+              {
+                icon: BellRing,
+                title: "25-Day Expiry & Dead Stock Alerts",
+                desc: "Catch near-expiry batches 25 days ahead and identify slow-moving capital locked on shelves before losses happen.",
+              },
+              {
+                icon: Mic,
+                title: "Voice Billing & Loose Weight",
+                desc: "Handle ₹20/₹30 customer requests in grams/kg or speak items hands-free with automatic GST calculation.",
+              },
+              {
+                icon: WifiOff,
+                title: "Offline SQLite + PWA + Cron Sync",
+                desc: "Internet down? Keep billing at full speed. Queued bills and stock updates sync automatically when connectivity resumes.",
+              },
+              {
+                icon: ChefHat,
+                title: "Restaurant Tables, KDS & Swiggy/Zomato",
+                desc: "Live kitchen display tickets (Preparing → Ready → Served), recipe raw-material deduction & day shift Z-Reports.",
+              },
+              {
+                icon: Clock,
+                title: "Udhaar Khata & Due Date Reminders",
+                desc: "Track credit sales with expected collection dates, WhatsApp reminders & instant customer payment links.",
+              },
+              {
+                icon: Layers,
+                title: "Strict Category Role Permissions",
+                desc: "Super Admin enables exact modules per business—so a Salon or Clinic never sees Kirana screens, and staff permissions stay locked.",
+              },
+            ].map((item) => {
+              const Icon = item.icon;
+              return (
+                <div
+                  key={item.title}
+                  className="rounded-2xl border border-slate-200 bg-[#F8FAFC] p-5 transition hover:border-emerald-400 hover:bg-white hover:shadow-sm"
+                >
+                  <div className="inline-flex rounded-xl bg-emerald-600/10 p-2.5 text-emerald-700">
+                    <Icon className="h-5 w-5" />
+                  </div>
+                  <h3 className="mt-3 text-base font-extrabold text-slate-900">
+                    {item.title}
+                  </h3>
+                  <p className="mt-1.5 text-xs leading-relaxed text-slate-600">
+                    {item.desc}
+                  </p>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+
+      {/* 4. 3-Step Launch & Plans */}
+      <section className="mx-auto max-w-7xl px-4 py-14 sm:px-6">
+        <div className="grid gap-8 lg:grid-cols-12">
+          <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-xs lg:col-span-5">
+            <span className="text-xs font-extrabold uppercase tracking-wider text-indigo-700">
+              Go Live in 5 Minutes
+            </span>
+            <h2 className="mt-1 text-2xl font-extrabold text-slate-900">
+              How BillBadshah Works
+            </h2>
+            <div className="mt-5 space-y-4">
+              {[
+                {
+                  step: "01",
+                  title: "Choose Business Category & Setup Store",
+                  desc: "Select Kirana, Garment, Restaurant, Medical, Salon, Clinic, or Service mode—all tax slabs & presets load automatically.",
+                },
+                {
+                  step: "02",
+                  title: "Add Stock or Services & Pair Phone Scanner",
+                  desc: "Scan barcodes, fetch product photos automatically, or import bulk inventory via sheet.",
+                },
+                {
+                  step: "03",
+                  title: "Bill Fast, Print & Connect Customers",
+                  desc: "Print 80mm/A4 GST bills, collect via UPI QR, and let customers track orders & bills on /user-panel.",
+                },
+              ].map((s) => (
+                <div
+                  key={s.step}
+                  className="flex gap-3 rounded-2xl border border-slate-100 bg-slate-50 p-4"
+                >
+                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-slate-950 text-xs font-extrabold text-emerald-400">
+                    {s.step}
+                  </div>
+                  <div>
+                    <div className="text-sm font-extrabold text-slate-900">
+                      {s.title}
+                    </div>
+                    <p className="mt-0.5 text-xs text-slate-600">{s.desc}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="rounded-3xl border border-slate-800 bg-gradient-to-br from-slate-950 via-slate-900 to-emerald-950 p-6 text-white shadow-xl lg:col-span-7">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <span className="text-xs font-extrabold uppercase tracking-wider text-emerald-300">
+                  Flexible Business Plans Across India
+                </span>
+                <h2 className="mt-1 text-2xl font-extrabold">
+                  Simple Software Plans for Every Shop Size
+                </h2>
+              </div>
+              <a
+                href={`tel:${BRAND_CONFIG.supportPhoneTel}`}
+                className="rounded-xl bg-emerald-500 px-4 py-2 text-xs font-extrabold text-slate-950 hover:bg-emerald-400"
+              >
+                Call for Custom Setup
+              </a>
+            </div>
+
+            <div className="mt-6 grid gap-4 sm:grid-cols-3">
+              {[
+                {
+                  name: "Starter Trial",
+                  tag: "Single Counter",
+                  points: [
+                    "GST & Non-GST Bills",
+                    "Mobile Camera Scanner",
+                    "Direct UPI QR & Khata",
+                    "Web + Android App",
+                  ],
+                },
+                {
+                  name: "Retail & KOT Pro",
+                  tag: "Most Popular",
+                  highlight: true,
+                  points: [
+                    "Unlimited Stock & Barcodes",
+                    "Offline SQLite + Cron Sync",
+                    "25-Day Expiry & Alerts",
+                    "Customer User Panel Included",
+                  ],
+                },
+                {
+                  name: "Multi-Branch",
+                  tag: "Showrooms & Chains",
+                  points: [
+                    "Multi-Staff Permissions",
+                    "Custom A4 Logo & Seal",
+                    "GSTR-1 & P&L Reports",
+                    "Dedicated Helpline Onboarding",
+                  ],
+                },
+              ].map((plan) => (
+                <div
+                  key={plan.name}
+                  className={`flex flex-col justify-between rounded-2xl border p-4 ${
+                    plan.highlight
+                      ? "border-emerald-400 bg-emerald-950/60"
+                      : "border-slate-800 bg-slate-900/70"
+                  }`}
+                >
+                  <div>
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-300">
+                      {plan.tag}
+                    </div>
+                    <div className="mt-1 text-base font-extrabold text-white">
+                      {plan.name}
+                    </div>
+                    <ul className="mt-3 space-y-1.5 text-xs text-slate-300">
+                      {plan.points.map((pt) => (
+                        <li key={pt} className="flex items-center gap-1.5">
+                          <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                          <span>{pt}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                  <Link
+                    href="/login"
+                    className={`mt-4 block rounded-xl py-2 text-center text-xs font-extrabold ${
+                      plan.highlight
+                        ? "bg-emerald-500 text-slate-950 hover:bg-emerald-400"
+                        : "bg-slate-800 text-white hover:bg-slate-700"
+                    }`}
+                  >
+                    Get Started
+                  </Link>
+                </div>
+              ))}
+            </div>
+
+            <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-950/60 px-4 py-3 text-xs">
+              <div className="flex items-center gap-2 text-slate-300">
+                <UserCheck className="h-4 w-4 text-emerald-400" />
+                <span>
+                  24×7 Support Desk: <strong>{BRAND_CONFIG.supportEmail}</strong> ·{" "}
+                  <strong>{BRAND_CONFIG.supportPhone}</strong>
+                </span>
+              </div>
+              <Link
+                href="/user-panel"
+                className="font-bold text-emerald-300 hover:underline"
+              >
+                Try Customer User Panel →
+              </Link>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* 5. Hardware + Software Inquiry & Quote Builder */}
+      <section className="mx-auto max-w-7xl px-4 pb-14 sm:px-6">
+        <PosInquiryWidget sourcePage="/" />
+      </section>
+
+      {/* 6. All 16+ Industry & Service Verticals (SEO Hub) */}
+      <section className="mx-auto max-w-7xl px-4 pb-12 sm:px-6">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <span className="text-xs font-extrabold uppercase tracking-wider text-emerald-700">
-              Every Industry &amp; Service Covered
+              Every Retail &amp; Service Industry
             </span>
             <h2 className="mt-1 text-2xl font-extrabold text-slate-900 sm:text-3xl">
-              Billing POS &amp; Service Software for Every Business in India
+              Specialized Billing Solutions Across 16+ Categories
             </h2>
           </div>
           <Link
@@ -238,7 +556,7 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* States & Major Cities Grid */}
+      {/* 7. States & Major Cities Grid */}
       <section className="border-y border-slate-200 bg-white">
         <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6">
           <div className="flex flex-wrap items-end justify-between gap-4">
@@ -288,33 +606,54 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* Feature Checklist + FAQs */}
+      {/* 8. Support CTA + FAQs */}
       <section className="mx-auto max-w-7xl px-4 py-12 sm:px-6">
         <div className="grid gap-8 lg:grid-cols-12">
-          <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs lg:col-span-5">
-            <h2 className="text-xl font-extrabold text-slate-900">
-              Complete Retail &amp; Service Stack
-            </h2>
-            <p className="mt-1.5 text-xs text-slate-600">
-              Everything required by modern Indian shops, eateries, clinics &amp; service teams:
-            </p>
-            <ul className="mt-4 space-y-2.5 text-xs font-medium text-slate-700">
-              {[
-                "GST & Non-GST Bills (80mm Thermal, 58mm & A4 PDF)",
-                "Wireless Mobile Camera Scanner -> Live PC Billing Cart",
-                "Batch Expiry Tracking (25-Day Alert) & Dead Stock Finder",
-                "Loose Weight / Amount Billing (₹20, ₹30, grams, kg, ltr)",
-                "Table Management, Live Kitchen KDS & Online Orders",
-                "Customer Udhaar Khata, Payment Due Dates & Alerts",
-                "Purchase Bills, Cashbook Expenses, Day Close Z-Report",
-                "Customer Android Portal (Bills, Orders, Loyalty, Khata)",
-              ].map((line) => (
-                <li key={line} className="flex items-start gap-2">
-                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
-                  <span>{line}</span>
-                </li>
-              ))}
-            </ul>
+          <div className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-6 shadow-xs lg:col-span-5">
+            <div>
+              <div className="inline-flex items-center gap-2 rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-700">
+                <ShieldCheck className="h-4 w-4" />
+                Dedicated India Onboarding
+              </div>
+              <h2 className="mt-3 text-xl font-extrabold text-slate-900">
+                Need Demo, Printer Help or Custom Store Setup?
+              </h2>
+              <p className="mt-2 text-xs leading-relaxed text-slate-600">
+                Our team helps set up your catalog, thermal 80mm / barcode printer, merchant UPI QR
+                ID, and mobile scanner pairing.
+              </p>
+              <div className="mt-5 space-y-2.5 text-xs font-bold">
+                <a
+                  href={`tel:${BRAND_CONFIG.supportPhoneTel}`}
+                  className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-emerald-800 hover:bg-emerald-100"
+                >
+                  <Phone className="h-4 w-4" />
+                  Helpline: {BRAND_CONFIG.supportPhone}
+                </a>
+                <a
+                  href={`mailto:${BRAND_CONFIG.supportEmail}`}
+                  className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-800 hover:bg-slate-100"
+                >
+                  <Smartphone className="h-4 w-4 text-indigo-600" />
+                  Support Email: {BRAND_CONFIG.supportEmail}
+                </a>
+              </div>
+            </div>
+
+            <div className="mt-6 flex flex-wrap gap-2 border-t border-slate-100 pt-4">
+              <Link
+                href="/login"
+                className="flex-1 rounded-xl bg-slate-950 py-2.5 text-center text-xs font-extrabold text-white hover:bg-slate-800"
+              >
+                Merchant Sign In
+              </Link>
+              <Link
+                href="/user-panel"
+                className="flex-1 rounded-xl bg-indigo-600 py-2.5 text-center text-xs font-extrabold text-white hover:bg-indigo-700"
+              >
+                Customer User Panel
+              </Link>
+            </div>
           </div>
 
           <div className="space-y-4 lg:col-span-7">

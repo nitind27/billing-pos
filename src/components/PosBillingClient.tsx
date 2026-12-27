@@ -1630,8 +1630,8 @@ export function PosBillingClient({
         >
           {/* Search & Scanner Toolbar */}
           <div className="shrink-0 space-y-2 border-b border-slate-200 bg-white p-3">
-            <div className="flex items-center gap-2">
-              <div className="relative flex-1">
+            <div className="relative flex flex-wrap items-center gap-2 sm:flex-nowrap">
+              <div className="relative min-w-[200px] flex-1">
                 <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                 <input
                   ref={searchInputRef}
@@ -1666,93 +1666,6 @@ export function PosBillingClient({
                   >
                     <X className="h-4 w-4" />
                   </button>
-                )}
-
-                {searchFocused && searchSuggestions.length > 0 && (
-                  <div className="absolute left-0 right-0 top-11 z-30 max-h-80 overflow-y-auto rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl">
-                    <div className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                      Quick Suggestions ({searchSuggestions.length}) · Click ₹/g for custom weight or price
-                    </div>
-                    {searchSuggestions.map((sg) => {
-                      const isSvcSg = isServiceUnit(sg.unit);
-                      const outSg = !isSvcSg && sg.stockQty <= 0;
-                      return (
-                        <div
-                          key={sg.id}
-                          className="flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 hover:bg-emerald-50/70"
-                        >
-                          <button
-                            type="button"
-                            disabled={outSg}
-                            onMouseDown={(e) => {
-                              e.preventDefault();
-                              if (addToCart(sg)) {
-                                setSearchFocused(false);
-                              }
-                            }}
-                            className="flex min-w-0 flex-1 items-center gap-2 text-left disabled:opacity-50 cursor-pointer"
-                          >
-                            <ProductThumb
-                              src={sg.imageUrl}
-                              alt={sg.name}
-                              sizeClass="h-8 w-8"
-                            />
-                            <div className="min-w-0 flex-1">
-                              <div className="truncate text-xs font-bold text-slate-900">
-                                {sg.name}
-                              </div>
-                              <div className="text-[10.5px] text-slate-500">
-                                {formatINR(sg.sellingPrice)}/{sg.unit} ·{" "}
-                                <span
-                                  className={
-                                    outSg
-                                      ? "font-bold text-rose-600"
-                                      : "font-semibold text-emerald-700"
-                                  }
-                                >
-                                  {isSvcSg
-                                    ? "Service"
-                                    : outSg
-                                    ? "Out of stock"
-                                    : `${sg.stockQty} ${sg.unit} left`}
-                                </span>
-                              </div>
-                            </div>
-                          </button>
-
-                          <div className="flex shrink-0 items-center gap-1">
-                            {!outSg && (
-                              <>
-                                <button
-                                  type="button"
-                                  onMouseDown={(e) => {
-                                    e.preventDefault();
-                                    openWeightEditor(sg);
-                                  }}
-                                  className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2 py-1 text-[10.5px] font-bold text-amber-900 hover:bg-amber-100 cursor-pointer"
-                                  title="Sell by ₹ Amount, Grams, or Manual Price"
-                                >
-                                  <Scale className="h-3 w-3" />
-                                  ₹ / g / Price
-                                </button>
-                                <button
-                                  type="button"
-                                  onMouseDown={(e) => {
-                                    e.preventDefault();
-                                    addToCart(sg);
-                                    setSearchFocused(false);
-                                  }}
-                                  className="rounded-lg bg-emerald-600 px-2.5 py-1 text-[10.5px] font-bold text-white hover:bg-emerald-700 cursor-pointer"
-                                >
-                                  + Add
-                                </button>
-                              </>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
                 )}
               </div>
 
@@ -1853,6 +1766,110 @@ export function PosBillingClient({
                   <List className="h-4 w-4" />
                 </button>
               </div>
+
+              {searchFocused && searchSuggestions.length > 0 && (
+                <div className="absolute left-0 right-0 top-full z-40 mt-1.5 max-h-[65vh] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-2 shadow-2xl">
+                  <div className="flex items-center justify-between border-b border-slate-100 px-2.5 pb-1.5 mb-1.5 text-[10.5px] font-bold uppercase tracking-wider text-slate-400">
+                    <span>Quick Suggestions ({searchSuggestions.length})</span>
+                    <span className="hidden sm:inline">
+                      Click ₹/g for custom weight or price
+                    </span>
+                  </div>
+                  <div className="space-y-1.5">
+                    {searchSuggestions.map((sg) => {
+                      const isSvcSg = isServiceUnit(sg.unit);
+                      const outSg = !isSvcSg && sg.stockQty <= 0;
+                      return (
+                        <div
+                          key={sg.id}
+                          className="flex flex-col gap-2 rounded-xl border border-slate-100 bg-slate-50/70 p-2.5 transition hover:border-emerald-200 hover:bg-emerald-50/70 sm:flex-row sm:items-center sm:justify-between"
+                        >
+                          <button
+                            type="button"
+                            disabled={outSg}
+                            onMouseDown={(e) => {
+                              e.preventDefault();
+                              if (addToCart(sg)) {
+                                setSearchFocused(false);
+                              }
+                            }}
+                            className="flex min-w-0 flex-1 items-start gap-2.5 text-left disabled:opacity-50 sm:items-center cursor-pointer"
+                          >
+                            <ProductThumb
+                              src={sg.imageUrl}
+                              alt={sg.name}
+                              sizeClass="h-10 w-10 shrink-0"
+                            />
+                            <div className="min-w-0 flex-1">
+                              <div className="line-clamp-2 text-[13px] font-bold leading-snug text-slate-900">
+                                {sg.name}
+                              </div>
+                              <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-slate-500">
+                                <span className="whitespace-nowrap font-extrabold text-slate-900">
+                                  {formatINR(sg.sellingPrice)}/{sg.unit}
+                                </span>
+                                {sg.packSize && (
+                                  <span className="whitespace-nowrap rounded bg-slate-200/70 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700">
+                                    {sg.packSize}
+                                  </span>
+                                )}
+                                {sg.barcode && (
+                                  <span className="whitespace-nowrap font-mono text-[10px] text-slate-400">
+                                    #{sg.barcode}
+                                  </span>
+                                )}
+                                <span
+                                  className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                                    isSvcSg
+                                      ? "bg-indigo-50 text-indigo-700"
+                                      : outSg
+                                      ? "bg-rose-50 text-rose-700"
+                                      : "bg-emerald-100/80 text-emerald-800"
+                                  }`}
+                                >
+                                  {isSvcSg
+                                    ? "Service"
+                                    : outSg
+                                    ? "Out of stock"
+                                    : `${sg.stockQty} ${sg.unit} left`}
+                                </span>
+                              </div>
+                            </div>
+                          </button>
+
+                          {!outSg && (
+                            <div className="flex shrink-0 items-center justify-end gap-1.5">
+                              <button
+                                type="button"
+                                onMouseDown={(e) => {
+                                  e.preventDefault();
+                                  openWeightEditor(sg);
+                                }}
+                                className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-[11px] font-bold text-amber-900 hover:bg-amber-100 cursor-pointer"
+                                title="Sell by ₹ Amount, Grams, or Manual Price"
+                              >
+                                <Scale className="h-3.5 w-3.5" />
+                                ₹ / g / Price
+                              </button>
+                              <button
+                                type="button"
+                                onMouseDown={(e) => {
+                                  e.preventDefault();
+                                  addToCart(sg);
+                                  setSearchFocused(false);
+                                }}
+                                className="whitespace-nowrap rounded-lg bg-emerald-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-700 cursor-pointer"
+                              >
+                                + Add
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Voice Billing Bar */}

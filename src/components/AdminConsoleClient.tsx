@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   ArrowRight,
@@ -13,17 +14,21 @@ import {
   Crown,
   Edit3,
   ExternalLink,
+  Globe,
+  Inbox,
+  Layers,
   LogOut,
+  Menu,
   MessageSquare,
   PauseCircle,
   PlayCircle,
   Plus,
+  RefreshCw,
   RotateCcw,
   Search,
   Send,
   Shield,
   Sliders,
-  Sparkles,
   Store as StoreIcon,
   Trash2,
   TrendingUp,
@@ -31,6 +36,7 @@ import {
 } from "lucide-react";
 import { BRAND_CONFIG } from "@/lib/brand";
 import { BrandLogo } from "@/components/BrandLogo";
+import { AdminInquiriesPanel } from "@/components/AdminInquiriesPanel";
 import type {
   PlanInterval,
   StoreCategory,
@@ -48,6 +54,10 @@ import {
   normalizeCategoryFeatures,
   resolveStoreCategoryMeta,
 } from "@/lib/categories";
+import type {
+  InquiryStatus,
+  SalesInquiryDTO,
+} from "@/lib/inquiry-server";
 import { formatDate, formatINR } from "@/lib/format";
 
 interface AdminStats {
@@ -58,14 +68,23 @@ interface AdminStats {
   totalRevenue: number;
 }
 
+export type AdminTab =
+  | "STORES"
+  | "INQUIRIES"
+  | "REMINDERS"
+  | "CATEGORIES"
+  | "PLANS";
+
 interface AdminConsoleClientProps {
   user: AuthUserDTO;
   initialStores: StoreDTO[];
   initialPlans: SubscriptionPlanDTO[];
   initialCategories: BusinessCategoryDTO[];
   initialReminders?: StoreReminderDTO[];
+  initialInquiries?: SalesInquiryDTO[];
   initialStats: AdminStats;
   serverNowMs?: number;
+  initialTab?: AdminTab;
 }
 
 const MODULE_PERMISSION_FIELDS: Array<{
@@ -99,19 +118,25 @@ export function AdminConsoleClient({
   initialPlans,
   initialCategories,
   initialReminders = [],
+  initialInquiries = [],
   initialStats,
   serverNowMs = 0,
+  initialTab = "STORES",
 }: AdminConsoleClientProps) {
   const router = useRouter();
-  const [activeTab, setActiveTab] = useState<
-    "STORES" | "REMINDERS" | "CATEGORIES" | "PLANS"
-  >("STORES");
+  const [activeTab, setActiveTab] = useState<AdminTab>(initialTab);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [refreshingAll, setRefreshingAll] = useState(false);
   const [stores, setStores] = useState<StoreDTO[]>(initialStores);
   const [plans, setPlans] = useState<SubscriptionPlanDTO[]>(initialPlans);
   const [categories, setCategories] =
     useState<BusinessCategoryDTO[]>(initialCategories);
   const [reminders, setReminders] =
     useState<StoreReminderDTO[]>(initialReminders);
+  const [inquiries, setInquiries] =
+    useState<SalesInquiryDTO[]>(initialInquiries);
+  const [updatingInqId, setUpdatingInqId] = useState<string | null>(null);
+  const [deletingInqId, setDeletingInqId] = useState<string | null>(null);
   const [remForm, setRemForm] = useState({
     storeId: "ALL",
     type: "ANNOUNCEMENT",
@@ -213,30 +238,124 @@ export function AdminConsoleClient({
     taxInclusive: true,
   });
 
+  function switchTab(tab: AdminTab) {
+    setActiveTab(tab);
+    setMobileNavOpen(false);
+    try {
+      const nextPath =
+        tab === "INQUIRIES"
+          ? "/admin/inquiries"
+          : tab === "STORES"
+          ? "/admin"
+          : `/admin?tab=${tab.toLowerCase()}`;
+      window.history.replaceState(null, "", nextPath);
+    } catch {
+      // Ignore history API errors
+    }
+  }
+
   async function refreshAll() {
-    const [storesRes, plansRes, catsRes, remRes] = await Promise.all([
-      fetch("/api/admin/stores"),
-      fetch("/api/admin/plans"),
-      fetch("/api/admin/categories"),
-      fetch("/api/admin/reminders"),
-    ]);
-    if (storesRes.ok) {
-      const data = await storesRes.json();
-      setStores(data.stores);
-      setStats(data.stats);
+    setRefreshingAll(true);
+    try {
+      const [storesRes, plansRes, catsRes, remRes, inqRes] = await Promise.all([
+        fetch("/api/admin/stores"),
+        fetch("/api/admin/plans"),
+        fetch("/api/admin/categories"),
+        fetch("/api/admin/reminders"),
+        fetch("/api/admin/inquiries"),
+      ]);
+      if (storesRes.ok) {
+        const data = await storesRes.json();
+        setStores(data.stores);
+        setStats(data.stats);
+      }
+      if (plansRes.ok) {
+        const data = await plansRes.json();
+        setPlans(data.plans);
+      }
+      if (catsRes.ok) {
+        const data = await catsRes.json();
+        setCategories(data.categories);
+      }
+      if (remRes.ok) {
+        const data = await remRes.json();
+        setReminders(data.reminders ?? []);
+      }
+      if (inqRes.ok) {
+        const data = await inqRes.json();
+        setInquiries(data.inquiries ?? []);
+      }
+    } finally {
+      setRefreshingAll(false);
     }
-    if (plansRes.ok) {
-      const data = await plansRes.json();
-      setPlans(data.plans);
-    }
-    if (catsRes.ok) {
-      const data = await catsRes.json();
-      setCategories(data.categories);
-    }
-    if (remRes.ok) {
-      const data = await remRes.json();
-      setReminders(data.reminders ?? []);
-    }
+  }
+
+  function openCreateStoreFromInquiry(inq: SalesInquiryDTO) {
+    setFormError(null);
+    const bt = inq.businessType.toLowerCase();
+    const matchedCat =
+      categories.find((c) => {
+        const hay = `${c.code} ${c.name} ${c.shortLabel}`.toLowerCase();
+        if (bt.includes("cloth") || bt.includes("garment") || bt.includes("saree"))
+          return hay.includes("cloth");
+        if (bt.includes("grocery") || bt.includes("kirana"))
+          return hay.includes("grocery");
+        if (bt.includes("restaurant") || bt.includes("cafe") || bt.includes("kitchen"))
+          return hay.includes("restaurant") || hay.includes("cafe");
+        if (bt.includes("medical") || bt.includes("pharma"))
+          return hay.includes("medical") || hay.includes("pharma");
+        if (bt.includes("salon") || bt.includes("spa"))
+          return hay.includes("salon");
+        if (bt.includes("clinic") || bt.includes("pathology"))
+          return hay.includes("clinic");
+        if (bt.includes("electronic") || bt.includes("mobile"))
+          return hay.includes("electronic");
+        if (bt.includes("hardware") || bt.includes("paint"))
+          return hay.includes("hardware");
+        if (bt.includes("sweet") || bt.includes("bakery"))
+          return hay.includes("sweet") || hay.includes("bakery");
+        if (bt.includes("jewel"))
+          return hay.includes("jewel");
+        if (bt.includes("garage") || bt.includes("repair"))
+          return hay.includes("repair") || hay.includes("garage");
+        return false;
+      }) ??
+      categories.find((c) => c.code === "GENERAL") ??
+      categories[0];
+
+    const defaultCode = matchedCat?.code ?? "GENERAL";
+    const baseCat: StoreCategory =
+      defaultCode === "CLOTH_RETAIL"
+        ? "CLOTH_RETAIL"
+        : defaultCode === "GROCERY"
+        ? "GROCERY"
+        : "GENERAL";
+    const shopLabel = inq.businessName || `${inq.name} Store`;
+    const prefix =
+      shopLabel
+        .replace(/[^a-zA-Z]/g, "")
+        .slice(0, 3)
+        .toUpperCase() || "VBP";
+
+    setForm({
+      name: shopLabel,
+      category: baseCat,
+      businessCategoryCode: defaultCode,
+      planId: plans[1]?.id ?? plans[0]?.id ?? "",
+      ownerName: inq.name,
+      phone: inq.phone,
+      city: inq.city ?? "",
+      state: inq.state ?? "",
+      address: "",
+      gstin: "",
+      upiId: "",
+      invoicePrefix: prefix,
+      ownerEmail: inq.email ?? "",
+      ownerPassword: "",
+      gstEnabled: (matchedCat?.defaultGstRate ?? 5) > 0,
+      taxInclusive: true,
+    });
+    setModalOpen(true);
   }
 
   function openCreateStoreModal() {
@@ -662,6 +781,93 @@ export function AdminConsoleClient({
   const pendingRemindersCount = reminders.filter(
     (r) => r.status === "PENDING"
   ).length;
+  const newInquiriesCount = inquiries.filter((i) => i.status === "NEW").length;
+
+  async function handleUpdateInquiryStatus(id: string, status: InquiryStatus) {
+    setUpdatingInqId(id);
+    try {
+      const res = await fetch("/api/admin/inquiries", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id, status }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setInquiries((prev) =>
+          prev.map((row) => (row.id === id ? data.inquiry : row))
+        );
+      }
+    } finally {
+      setUpdatingInqId(null);
+    }
+  }
+
+  async function handleDeleteInquiry(id: string) {
+    setDeletingInqId(id);
+    try {
+      const res = await fetch(
+        `/api/admin/inquiries?id=${encodeURIComponent(id)}`,
+        { method: "DELETE" }
+      );
+      if (res.ok) {
+        setInquiries((prev) => prev.filter((row) => row.id !== id));
+      }
+    } finally {
+      setDeletingInqId(null);
+    }
+  }
+
+  const navItems: Array<{
+    id: AdminTab;
+    label: string;
+    shortLabel: string;
+    icon: typeof StoreIcon;
+    count?: number;
+    badge?: number;
+    section: "OPS" | "CONFIG";
+  }> = [
+    {
+      id: "STORES",
+      label: "Stores & Tenants",
+      shortLabel: "Stores",
+      icon: StoreIcon,
+      count: stores.length,
+      section: "OPS",
+    },
+    {
+      id: "INQUIRIES",
+      label: "Inquiries & Leads",
+      shortLabel: "Inquiries",
+      icon: Inbox,
+      count: inquiries.length,
+      badge: newInquiriesCount,
+      section: "OPS",
+    },
+    {
+      id: "REMINDERS",
+      label: "Renewals & Notices",
+      shortLabel: "Alerts",
+      icon: Bell,
+      badge: watchlistStores.length + pendingRemindersCount,
+      section: "OPS",
+    },
+    {
+      id: "CATEGORIES",
+      label: "Industry Verticals",
+      shortLabel: "Verticals",
+      icon: Layers,
+      count: categories.length,
+      section: "CONFIG",
+    },
+    {
+      id: "PLANS",
+      label: "Subscription Plans",
+      shortLabel: "Plans",
+      icon: Crown,
+      count: plans.length,
+      section: "CONFIG",
+    },
+  ];
 
   const filteredStores = stores.filter((s) => {
     const resolved = resolveStoreCategoryMeta(s, categories);
@@ -679,104 +885,183 @@ export function AdminConsoleClient({
     return matchesCat && matchesSearch;
   });
 
+  const activeNavMeta = navItems.find((n) => n.id === activeTab) ?? navItems[0];
+
+  const renderSidebarLinks = () => (
+    <div className="space-y-5">
+      <div>
+        <div className="px-3 text-[10px] font-extrabold uppercase tracking-wider text-slate-500">
+          Platform Operations
+        </div>
+        <div className="mt-2 space-y-1">
+          {navItems
+            .filter((item) => item.section === "OPS")
+            .map((item) => {
+              const Icon = item.icon;
+              const isActive = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => switchTab(item.id)}
+                  className={`flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-xs font-semibold transition cursor-pointer ${
+                    isActive
+                      ? "bg-emerald-600 text-white shadow-sm"
+                      : "text-slate-300 hover:bg-slate-900 hover:text-white"
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Icon className="h-4 w-4 shrink-0" />
+                    <span>{item.label}</span>
+                  </span>
+                  <span className="flex items-center gap-1">
+                    {typeof item.badge === "number" && item.badge > 0 && (
+                      <span className="rounded-full bg-amber-400 px-1.5 py-0.5 text-[10px] font-extrabold text-slate-950">
+                        {item.badge}
+                      </span>
+                    )}
+                    {typeof item.count === "number" && (
+                      <span
+                        className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold tabular-nums ${
+                          isActive
+                            ? "bg-black/20 text-white"
+                            : "bg-slate-800 text-slate-400"
+                        }`}
+                      >
+                        {item.count}
+                      </span>
+                    )}
+                  </span>
+                </button>
+              );
+            })}
+        </div>
+      </div>
+
+      <div>
+        <div className="px-3 text-[10px] font-extrabold uppercase tracking-wider text-slate-500">
+          Configuration
+        </div>
+        <div className="mt-2 space-y-1">
+          {navItems
+            .filter((item) => item.section === "CONFIG")
+            .map((item) => {
+              const Icon = item.icon;
+              const isActive = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => switchTab(item.id)}
+                  className={`flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-xs font-semibold transition cursor-pointer ${
+                    isActive
+                      ? "bg-emerald-600 text-white shadow-sm"
+                      : "text-slate-300 hover:bg-slate-900 hover:text-white"
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Icon className="h-4 w-4 shrink-0" />
+                    <span>{item.label}</span>
+                  </span>
+                  {typeof item.count === "number" && (
+                    <span
+                      className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold tabular-nums ${
+                        isActive
+                          ? "bg-black/20 text-white"
+                          : "bg-slate-800 text-slate-400"
+                      }`}
+                    >
+                      {item.count}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+        </div>
+      </div>
+
+      <div>
+        <div className="px-3 text-[10px] font-extrabold uppercase tracking-wider text-slate-500">
+          Public Pages
+        </div>
+        <div className="mt-2 space-y-1">
+          <Link
+            href="/"
+            className="flex items-center justify-between rounded-xl px-3 py-2 text-xs font-semibold text-slate-300 hover:bg-slate-900 hover:text-white"
+          >
+            <span className="flex items-center gap-2.5">
+              <Globe className="h-4 w-4 text-emerald-400" />
+              Landing Page
+            </span>
+            <ExternalLink className="h-3 w-3 text-slate-500" />
+          </Link>
+          <Link
+            href="/inquiry"
+            target="_blank"
+            className="flex items-center justify-between rounded-xl px-3 py-2 text-xs font-semibold text-slate-300 hover:bg-slate-900 hover:text-white"
+          >
+            <span className="flex items-center gap-2.5">
+              <Inbox className="h-4 w-4 text-amber-400" />
+              Public Inquiry Form
+            </span>
+            <ExternalLink className="h-3 w-3 text-slate-500" />
+          </Link>
+        </div>
+      </div>
+    </div>
+  );
+
   return (
-    <div className="min-h-screen bg-[#F4F6F9]">
-      {/* Top SaaS Command Header */}
-      <header className="sticky top-0 z-30 border-b border-slate-800 bg-gradient-to-r from-slate-950 via-slate-900 to-slate-950 text-white shadow-md">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3 sm:px-6">
-          <div className="flex items-center gap-3">
-            <BrandLogo sizeClass="h-10 w-10" />
-            <div>
+    <div className="flex h-screen w-full flex-col overflow-hidden bg-[#F4F6F9]">
+      {/* Slim Top SaaS Command Header */}
+      <header className="z-30 shrink-0 border-b border-slate-800 bg-slate-950 text-white shadow-md">
+        <div className="flex h-14 items-center justify-between gap-3 px-4 sm:px-6">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileNavOpen(true)}
+              className="rounded-lg border border-slate-800 bg-slate-900 p-2 text-slate-200 hover:bg-slate-800 lg:hidden cursor-pointer"
+              aria-label="Open admin menu"
+            >
+              <Menu className="h-4 w-4" />
+            </button>
+            <BrandLogo sizeClass="h-9 w-9" />
+            <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <h1 className="text-base font-bold tracking-tight">
+                <h1 className="truncate text-sm font-bold tracking-tight sm:text-base">
                   BillBadshah Control Tower
                 </h1>
-                <span className="rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-semibold text-emerald-300 border border-emerald-500/30">
+                <span className="hidden rounded-full border border-emerald-500/30 bg-emerald-500/20 px-2 py-0.5 text-[10px] font-semibold text-emerald-300 sm:inline-block">
                   SUPER ADMIN
                 </span>
               </div>
-              <p className="text-xs text-slate-400">
-                Strict store permissions &amp; verticals &middot;{" "}
-                <a
-                  href={BRAND_CONFIG.websiteUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-emerald-300 hover:underline"
-                >
-                  {BRAND_CONFIG.websiteLabel}
-                </a>{" "}
-                &middot;{" "}
-                <a
-                  href={`mailto:${BRAND_CONFIG.supportEmail}`}
-                  className="hover:text-emerald-300 hover:underline"
-                >
-                  {BRAND_CONFIG.supportEmail}
-                </a>{" "}
-                &middot;{" "}
-                <a
-                  href={`tel:${BRAND_CONFIG.supportPhoneTel}`}
-                  className="hover:text-emerald-300 hover:underline"
-                >
-                  {BRAND_CONFIG.supportPhone}
-                </a>
+              <p className="hidden truncate text-[11px] text-slate-400 md:block">
+                {activeNavMeta.label} &middot; {BRAND_CONFIG.websiteLabel} &middot;{" "}
+                {BRAND_CONFIG.supportPhone}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
-            <div className="hidden rounded-xl bg-slate-800/90 p-1 text-xs md:flex">
-              <button
-                type="button"
-                onClick={() => setActiveTab("STORES")}
-                className={`rounded-lg px-3 py-1.5 font-semibold cursor-pointer ${
-                  activeTab === "STORES"
-                    ? "bg-emerald-600 text-white"
-                    : "text-slate-300 hover:text-white"
-                }`}
-              >
-                Stores ({stores.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab("REMINDERS")}
-                className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-semibold cursor-pointer ${
-                  activeTab === "REMINDERS"
-                    ? "bg-emerald-600 text-white"
-                    : "text-slate-300 hover:text-white"
-                }`}
-              >
-                <Bell className="h-3.5 w-3.5" />
-                Reminders
-                {(watchlistStores.length > 0 || pendingRemindersCount > 0) && (
-                  <span className="rounded-full bg-amber-400 px-1.5 py-0.2 text-[10px] font-extrabold text-slate-950">
-                    {watchlistStores.length + pendingRemindersCount}
-                  </span>
-                )}
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab("CATEGORIES")}
-                className={`rounded-lg px-3 py-1.5 font-semibold cursor-pointer ${
-                  activeTab === "CATEGORIES"
-                    ? "bg-emerald-600 text-white"
-                    : "text-slate-300 hover:text-white"
-                }`}
-              >
-                Industries ({categories.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab("PLANS")}
-                className={`rounded-lg px-3 py-1.5 font-semibold cursor-pointer ${
-                  activeTab === "PLANS"
-                    ? "bg-emerald-600 text-white"
-                    : "text-slate-300 hover:text-white"
-                }`}
-              >
-                Plans ({plans.length})
-              </button>
-            </div>
-
+          <div className="flex items-center gap-2 shrink-0">
+            <Link
+              href="/"
+              className="hidden items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900 px-3 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-800 sm:inline-flex"
+            >
+              <Globe className="h-3.5 w-3.5 text-emerald-400" />
+              Website
+            </Link>
+            <button
+              type="button"
+              onClick={refreshAll}
+              disabled={refreshingAll}
+              title="Refresh all stores, inquiries & plans"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900 px-3 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-800 disabled:opacity-60 cursor-pointer"
+            >
+              <RefreshCw
+                className={`h-3.5 w-3.5 ${refreshingAll ? "animate-spin" : ""}`}
+              />
+              <span className="hidden md:inline">Refresh</span>
+            </button>
             <button
               type="button"
               onClick={() =>
@@ -804,131 +1089,191 @@ export function AdminConsoleClient({
         </div>
       </header>
 
-      <main className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6">
-        {/* Mobile Tab Switcher */}
-        <div className="grid grid-cols-4 gap-1 rounded-xl border border-slate-200 bg-white p-1 text-[11px] md:hidden">
-          <button
-            type="button"
-            onClick={() => setActiveTab("STORES")}
-            className={`rounded-lg py-2 font-bold ${
-              activeTab === "STORES"
-                ? "bg-slate-900 text-white"
-                : "text-slate-600"
-            }`}
-          >
-            Stores ({stores.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab("REMINDERS")}
-            className={`rounded-lg py-2 font-bold ${
-              activeTab === "REMINDERS"
-                ? "bg-slate-900 text-white"
-                : "text-slate-600"
-            }`}
-          >
-            Alerts ({watchlistStores.length + pendingRemindersCount})
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab("CATEGORIES")}
-            className={`rounded-lg py-2 font-bold ${
-              activeTab === "CATEGORIES"
-                ? "bg-slate-900 text-white"
-                : "text-slate-600"
-            }`}
-          >
-            Verticals ({categories.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab("PLANS")}
-            className={`rounded-lg py-2 font-bold ${
-              activeTab === "PLANS"
-                ? "bg-slate-900 text-white"
-                : "text-slate-600"
-            }`}
-          >
-            Plans ({plans.length})
-          </button>
-        </div>
+      <div className="flex flex-1 min-h-0 overflow-hidden">
+        {/* Desktop Persistent Admin Sidebar */}
+        <aside className="hidden w-60 shrink-0 flex-col justify-between overflow-y-auto border-r border-slate-800 bg-slate-950 px-3 py-5 text-slate-200 lg:flex">
+          {renderSidebarLinks()}
 
-        {/* SaaS Platform KPIs */}
-        <div className="grid grid-cols-2 gap-3.5 lg:grid-cols-5">
-          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
-            <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
-              <span>Active Workspaces</span>
-              <Building2 className="h-4 w-4 text-indigo-600" />
+          <div className="mt-6 rounded-2xl border border-slate-800 bg-slate-900/80 p-3 text-[11px]">
+            <div className="flex items-center gap-2 font-bold text-white">
+              <Shield className="h-3.5 w-3.5 text-emerald-400" />
+              <span className="truncate">{user.name}</span>
             </div>
-            <div className="mt-2 text-2xl font-extrabold text-slate-900 tabular-nums">
-              {stats.activeStores}
-              <span className="text-sm font-semibold text-slate-400">
-                /{stats.totalStores}
-              </span>
-            </div>
-            <div className="mt-0.5 text-[11px] text-emerald-600 font-medium">
-              Live Web &amp; App Tenants
+            <div className="mt-0.5 truncate text-slate-400">{user.email}</div>
+            <div className="mt-2 border-t border-slate-800 pt-2 text-[10px] text-slate-500">
+              Support: {BRAND_CONFIG.supportPhone}
             </div>
           </div>
+        </aside>
 
-          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
-            <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
-              <span>Est. Monthly MRR</span>
-              <TrendingUp className="h-4 w-4 text-emerald-600" />
-            </div>
-            <div className="mt-2 text-2xl font-extrabold text-slate-900 tabular-nums">
-              {formatINR(estimatedMrr)}
-            </div>
-            <div className="mt-0.5 text-[11px] text-slate-500">
-              Recurring subscription run-rate
+        {/* Mobile Drawer Sidebar */}
+        {mobileNavOpen && (
+          <div className="fixed inset-0 z-50 flex lg:hidden">
+            <div
+              className="fixed inset-0 bg-slate-950/70 backdrop-blur-xs"
+              onClick={() => setMobileNavOpen(false)}
+            />
+            <div className="relative z-10 flex w-72 max-w-[85vw] flex-col justify-between overflow-y-auto bg-slate-950 px-3.5 py-4 text-slate-200 shadow-2xl">
+              <div>
+                <div className="mb-4 flex items-center justify-between border-b border-slate-800 pb-3">
+                  <BrandLogo
+                    sizeClass="h-8 w-8"
+                    showWordmark
+                    wordmarkSize="text-base"
+                    subtitle="Super Admin"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setMobileNavOpen(false)}
+                    className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white cursor-pointer"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+                {renderSidebarLinks()}
+              </div>
+              <div className="rounded-xl border border-slate-800 bg-slate-900 p-3 text-[11px]">
+                <div className="font-bold text-white">{user.name}</div>
+                <div className="truncate text-slate-400">{user.email}</div>
+              </div>
             </div>
           </div>
+        )}
 
-          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
-            <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
-              <span>Platform GTV</span>
-              <CheckCircle2 className="h-4 w-4 text-teal-600" />
+        {/* Main Workspace */}
+        <main className="flex-1 min-w-0 overflow-y-auto px-4 py-5 sm:px-6 lg:px-8">
+          <div className="mx-auto max-w-7xl space-y-6">
+            {/* Mobile / Tablet Quick Tab Strip */}
+            <div className="flex gap-2 overflow-x-auto pb-1 lg:hidden">
+              {navItems.map((item) => {
+                const Icon = item.icon;
+                const isActive = activeTab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => switchTab(item.id)}
+                    className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition cursor-pointer ${
+                      isActive
+                        ? "border-slate-900 bg-slate-900 text-white"
+                        : "border-slate-200 bg-white text-slate-700"
+                    }`}
+                  >
+                    <Icon className="h-3.5 w-3.5" />
+                    <span>{item.shortLabel}</span>
+                    {typeof item.badge === "number" && item.badge > 0 ? (
+                      <span className="rounded-full bg-amber-400 px-1.5 py-0.2 text-[10px] font-extrabold text-slate-950">
+                        {item.badge}
+                      </span>
+                    ) : typeof item.count === "number" ? (
+                      <span className="text-[10px] opacity-75">
+                        ({item.count})
+                      </span>
+                    ) : null}
+                  </button>
+                );
+              })}
             </div>
-            <div className="mt-2 text-2xl font-extrabold text-slate-900 tabular-nums">
-              {formatINR(stats.totalRevenue)}
-            </div>
-            <div className="mt-0.5 text-[11px] text-slate-500">
-              {stats.totalBills.toLocaleString()} paid invoices
-            </div>
-          </div>
 
-          <button
-            type="button"
-            onClick={() => setActiveTab("REMINDERS")}
-            className="text-left rounded-2xl border border-amber-200 bg-amber-50/70 p-4 shadow-xs transition hover:border-amber-300 hover:bg-amber-50 cursor-pointer"
-          >
-            <div className="flex items-center justify-between text-xs font-semibold text-amber-800">
-              <span>Renewals &amp; Alerts</span>
-              <Bell className="h-4 w-4 text-amber-600" />
-            </div>
-            <div className="mt-2 text-2xl font-extrabold text-amber-950 tabular-nums">
-              {watchlistStores.length}
-            </div>
-            <div className="mt-0.5 text-[11px] font-medium text-amber-700">
-              {pendingRemindersCount} active broadcast notices →
-            </div>
-          </button>
+            {/* SaaS Platform KPIs */}
+            <div className="grid grid-cols-2 gap-3.5 xl:grid-cols-5">
+              <button
+                type="button"
+                onClick={() => switchTab("STORES")}
+                className={`text-left rounded-2xl border p-4 shadow-xs transition cursor-pointer ${
+                  activeTab === "STORES"
+                    ? "border-indigo-300 bg-white ring-2 ring-indigo-500/15"
+                    : "border-slate-200 bg-white hover:border-slate-300"
+                }`}
+              >
+                <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
+                  <span>Active Workspaces</span>
+                  <Building2 className="h-4 w-4 text-indigo-600" />
+                </div>
+                <div className="mt-2 text-2xl font-extrabold text-slate-900 tabular-nums">
+                  {stats.activeStores}
+                  <span className="text-sm font-semibold text-slate-400">
+                    /{stats.totalStores}
+                  </span>
+                </div>
+                <div className="mt-0.5 text-[11px] font-medium text-emerald-600">
+                  Live Web &amp; App Tenants
+                </div>
+              </button>
 
-          <div className="col-span-2 lg:col-span-1 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
-            <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
-              <span>Verticals &amp; Plans</span>
-              <Sparkles className="h-4 w-4 text-violet-600" />
+              <button
+                type="button"
+                onClick={() => switchTab("INQUIRIES")}
+                className={`text-left rounded-2xl border p-4 shadow-xs transition cursor-pointer ${
+                  activeTab === "INQUIRIES"
+                    ? "border-emerald-400 bg-emerald-50/70 ring-2 ring-emerald-500/20"
+                    : "border-emerald-200 bg-emerald-50/40 hover:border-emerald-300 hover:bg-emerald-50/70"
+                }`}
+              >
+                <div className="flex items-center justify-between text-xs font-semibold text-emerald-800">
+                  <span>Inquiries &amp; Leads</span>
+                  <Inbox className="h-4 w-4 text-emerald-600" />
+                </div>
+                <div className="mt-2 flex items-baseline gap-2 text-2xl font-extrabold text-emerald-950 tabular-nums">
+                  <span>{inquiries.length}</span>
+                  {newInquiriesCount > 0 && (
+                    <span className="rounded-full bg-amber-400 px-2 py-0.5 text-[10px] font-extrabold text-slate-950">
+                      {newInquiriesCount} New
+                    </span>
+                  )}
+                </div>
+                <div className="mt-0.5 text-[11px] font-medium text-emerald-700">
+                  View &amp; convert leads →
+                </div>
+              </button>
+
+              <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+                <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
+                  <span>Est. Monthly MRR</span>
+                  <TrendingUp className="h-4 w-4 text-emerald-600" />
+                </div>
+                <div className="mt-2 text-2xl font-extrabold text-slate-900 tabular-nums">
+                  {formatINR(estimatedMrr)}
+                </div>
+                <div className="mt-0.5 text-[11px] text-slate-500">
+                  Recurring subscription run-rate
+                </div>
+              </div>
+
+              <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+                <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
+                  <span>Platform GTV</span>
+                  <CheckCircle2 className="h-4 w-4 text-teal-600" />
+                </div>
+                <div className="mt-2 text-2xl font-extrabold text-slate-900 tabular-nums">
+                  {formatINR(stats.totalRevenue)}
+                </div>
+                <div className="mt-0.5 text-[11px] text-slate-500">
+                  {stats.totalBills.toLocaleString()} paid invoices
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => switchTab("REMINDERS")}
+                className={`col-span-2 xl:col-span-1 text-left rounded-2xl border p-4 shadow-xs transition cursor-pointer ${
+                  activeTab === "REMINDERS"
+                    ? "border-amber-400 bg-amber-50 ring-2 ring-amber-500/20"
+                    : "border-amber-200 bg-amber-50/70 hover:border-amber-300 hover:bg-amber-50"
+                }`}
+              >
+                <div className="flex items-center justify-between text-xs font-semibold text-amber-800">
+                  <span>Renewals &amp; Alerts</span>
+                  <Bell className="h-4 w-4 text-amber-600" />
+                </div>
+                <div className="mt-2 text-2xl font-extrabold text-amber-950 tabular-nums">
+                  {watchlistStores.length}
+                </div>
+                <div className="mt-0.5 text-[11px] font-medium text-amber-700">
+                  {pendingRemindersCount} active notices · {categories.length} verticals →
+                </div>
+              </button>
             </div>
-            <div className="mt-2 text-2xl font-extrabold text-slate-900 tabular-nums">
-              {categories.length}
-              <span className="mx-1 text-sm font-normal text-slate-400">·</span>
-              {plans.filter((p) => p.isActive).length}
-            </div>
-            <div className="mt-0.5 text-[11px] text-slate-500 truncate">
-              {user.email}
-            </div>
-          </div>
-        </div>
 
         {activeTab === "STORES" ? (
           <>
@@ -1206,7 +1551,7 @@ export function AdminConsoleClient({
                                 storeId: store.id,
                                 type: "RENEWAL",
                               }));
-                              setActiveTab("REMINDERS");
+                              switchTab("REMINDERS");
                             }}
                             title="Send In-App Notice"
                             className="rounded-xl border border-slate-200 bg-white p-2 text-slate-600 hover:bg-slate-50 cursor-pointer"
@@ -1862,7 +2207,7 @@ export function AdminConsoleClient({
               })}
             </div>
           </div>
-        ) : (
+        ) : activeTab === "PLANS" ? (
           /* SUBSCRIPTION PLANS TAB */
           <div className="space-y-4">
             {planBannerError && (
@@ -2051,8 +2396,22 @@ export function AdminConsoleClient({
             ))}
             </div>
           </div>
+        ) : (
+          /* HARDWARE & POS INQUIRIES TAB */
+          <AdminInquiriesPanel
+            inquiries={inquiries}
+            updatingInqId={updatingInqId}
+            deletingInqId={deletingInqId}
+            refreshing={refreshingAll}
+            onRefresh={refreshAll}
+            onUpdateStatus={handleUpdateInquiryStatus}
+            onDelete={handleDeleteInquiry}
+            onConvertToStore={openCreateStoreFromInquiry}
+          />
         )}
-      </main>
+          </div>
+        </main>
+      </div>
 
       {/* Manage Store Subscription, Category & Custom Permissions Modal */}
       {subStore && (() => {

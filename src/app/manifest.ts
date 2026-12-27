@@ -6,7 +6,7 @@ export default function manifest(): MetadataRoute.Manifest {
     short_name: "BillBadshah",
     description:
       "Fast multi-category retail, grocery, restaurant & service billing POS software with barcode scanning, GST invoices, and UPI QR.",
-    start_url: "/pos",
+    start_url: "/",
     scope: "/",
     display: "standalone",
     orientation: "any",
