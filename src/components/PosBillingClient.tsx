@@ -244,6 +244,8 @@ export function PosBillingClient({
   const [error, setError] = useState<string | null>(null);
   const [createdInvoice, setCreatedInvoice] = useState<InvoiceDTO | null>(null);
   const [autoPrintInvoice, setAutoPrintInvoice] = useState(false);
+  const [paymentModalOpen, setPaymentModalOpen] = useState(false);
+  const [showGstinField, setShowGstinField] = useState(false);
   const [returnModalOpen, setReturnModalOpen] = useState(false);
   const [customerLookupOpen, setCustomerLookupOpen] = useState(false);
   const [usbPrinterReady, setUsbPrinterReady] = useState(false);
@@ -301,9 +303,32 @@ export function PosBillingClient({
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const customerInputRef = useRef<HTMLInputElement | null>(null);
   const phoneInputRef = useRef<HTMLInputElement | null>(null);
+  const modalPhoneInputRef = useRef<HTMLInputElement | null>(null);
   const discountInputRef = useRef<HTMLInputElement | null>(null);
+  const cartListRef = useRef<HTMLDivElement | null>(null);
+  const pendingScrollProductIdRef = useRef<string | null>(null);
   const holdCounterRef = useRef(1);
   const isInitialMountRef = useRef(true);
+
+  useEffect(() => {
+    const targetId = pendingScrollProductIdRef.current;
+    if (!targetId) return;
+    pendingScrollProductIdRef.current = null;
+    requestAnimationFrame(() => {
+      const container = cartListRef.current;
+      if (!container) return;
+      const isLastItem =
+        cart.length > 0 && cart[cart.length - 1].product.id === targetId;
+      if (isLastItem) {
+        container.scrollTo({ top: container.scrollHeight, behavior: "smooth" });
+        return;
+      }
+      const row = container.querySelector<HTMLElement>(
+        `[data-cart-item-id="${targetId}"]`
+      );
+      row?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    });
+  }, [cart]);
 
   const scannerSync = useScannerSync();
   const offlineSync = useOfflineSync();
@@ -527,6 +552,7 @@ export function PosBillingClient({
           ? Number(customPriceOverride.toFixed(2))
           : undefined;
 
+      pendingScrollProductIdRef.current = product.id;
       setError(null);
       setCart((prev) => {
         const idx = prev.findIndex((c) => c.product.id === product.id);
@@ -1187,7 +1213,8 @@ export function PosBillingClient({
         setError(
           "Please enter Customer Mobile Number for Credit / Partial Payment bills."
         );
-        phoneInputRef.current?.focus();
+        setPaymentModalOpen(true);
+        setTimeout(() => (modalPhoneInputRef.current ?? phoneInputRef.current)?.focus(), 80);
         return;
       }
 
@@ -1195,6 +1222,8 @@ export function PosBillingClient({
       setSubmitting(true);
 
       const resetBillUi = () => {
+        setPaymentModalOpen(false);
+        setShowGstinField(false);
         setAutoPrintInvoice(
           options?.autoPrint === true ||
             (options?.autoPrint !== false && isAutoPrintPrinterEnabled())
@@ -1548,11 +1577,24 @@ export function PosBillingClient({
         setScannerOpen((v) => !v);
       } else if (e.key === "F7") {
         e.preventDefault();
-        discountInputRef.current?.focus();
-        discountInputRef.current?.select();
+        if (cart.length > 0) {
+          setPaymentModalOpen(true);
+          setTimeout(() => {
+            discountInputRef.current?.focus();
+            discountInputRef.current?.select();
+          }, 60);
+        }
       } else if (e.key === "F8" && !quickAddDraft) {
         e.preventDefault();
-        handleCheckout();
+        if (cart.length === 0) return;
+        if (paymentModalOpen) {
+          handleCheckout();
+        } else {
+          setPaymentModalOpen(true);
+          if (paymentMode === "UPI" && totals.grandTotal > 0 && !activePaymentQr) {
+            triggerUpiQr(totals.grandTotal);
+          }
+        }
       } else if (e.key === "F9") {
         e.preventDefault();
         setPaymentMode((prev) => {
@@ -1571,6 +1613,7 @@ export function PosBillingClient({
         if (weightEditor) setWeightEditor(null);
         else if (scannerOpen) setScannerOpen(false);
         else if (quickAddDraft) setQuickAddDraft(null);
+        else if (paymentModalOpen) setPaymentModalOpen(false);
         else if (createdInvoice) setCreatedInvoice(null);
         else if (search) setSearch("");
       } else if (
@@ -1580,6 +1623,7 @@ export function PosBillingClient({
         !quickAddDraft &&
         !scannerOpen &&
         !weightEditor &&
+        !paymentModalOpen &&
         !createdInvoice
       ) {
         // Universal USB / Bluetooth HID Barcode Scanner capture when focus is outside inputs
@@ -1617,6 +1661,11 @@ export function PosBillingClient({
     quickAddDraft,
     weightEditor,
     scannerOpen,
+    paymentModalOpen,
+    paymentMode,
+    totals.grandTotal,
+    activePaymentQr,
+    triggerUpiQr,
     createdInvoice,
     search,
     showToast,
@@ -1665,7 +1714,7 @@ export function PosBillingClient({
       </div>
 
       {/* Split Workspace */}
-      <div className="flex flex-1 overflow-hidden">
+      <div className="flex flex-1 min-h-0 overflow-hidden">
         {/* LEFT PANEL: Category-Wise Load-Balanced Catalog */}
         <section
           className={`flex-1 flex-col overflow-hidden border-r border-slate-200 bg-[#F4F6F9] ${
@@ -2448,7 +2497,7 @@ export function PosBillingClient({
 
         {/* RIGHT PANEL: Active Bill / Cart & Checkout */}
         <aside
-          className={`w-full shrink-0 flex-col bg-white lg:w-[445px] xl:w-[480px] ${
+          className={`h-full min-h-0 w-full shrink-0 flex-col bg-white lg:w-[460px] xl:w-[500px] ${
             mobileTab === "BILL" ? "flex" : "hidden lg:flex"
           }`}
         >
@@ -2689,14 +2738,30 @@ export function PosBillingClient({
               })()}
             </div>
 
-            <div className="mt-1.5 flex items-center gap-1.5">
-              <input
-                type="text"
-                value={customerGstin}
-                onChange={(e) => setCustomerGstin(e.target.value.toUpperCase())}
-                placeholder="Customer GSTIN (Optional B2B)"
-                className="flex-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] uppercase outline-none focus:border-emerald-600"
-              />
+            <div className="mt-1.5 flex items-center justify-between gap-2">
+              {showGstinField || customerGstin.trim() ? (
+                <input
+                  type="text"
+                  value={customerGstin}
+                  onChange={(e) => setCustomerGstin(e.target.value.toUpperCase())}
+                  placeholder="Customer GSTIN (Optional B2B)"
+                  className="flex-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] uppercase outline-none focus:border-emerald-600"
+                />
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setShowGstinField(true)}
+                  className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[10.5px] font-semibold text-slate-500 hover:border-emerald-400 hover:text-emerald-700 cursor-pointer"
+                >
+                  + B2B GSTIN
+                </button>
+              )}
+              {cart.length > 0 && (
+                <span className="ml-auto rounded-full bg-emerald-100 px-2 py-0.5 text-[10.5px] font-bold text-emerald-800 tabular-nums">
+                  {totals.totalItems} item{totals.totalItems > 1 ? "s" : ""} ·{" "}
+                  {Number(totals.totalUnits.toFixed(2))} qty
+                </span>
+              )}
             </div>
 
             {showNoteInput && (
@@ -2714,8 +2779,11 @@ export function PosBillingClient({
             )}
           </div>
 
-          {/* Cart Items List */}
-          <div className="flex-1 overflow-y-auto divide-y divide-slate-100 px-3">
+          {/* Cart Items List (Auto-scrolls smoothly to new items) */}
+          <div
+            ref={cartListRef}
+            className="min-h-0 flex-1 overflow-y-auto divide-y divide-slate-100 px-3 py-1"
+          >
             {cart.length === 0 ? (
               <div className="flex h-full flex-col items-center justify-center py-12 text-center text-slate-400">
                 <ShoppingCart className="h-10 w-10 text-slate-200" />
@@ -2758,7 +2826,8 @@ export function PosBillingClient({
                 return (
                   <div
                     key={line.product.id}
-                    className="py-2.5 space-y-2 transition hover:bg-slate-50/50"
+                    data-cart-item-id={line.product.id}
+                    className="py-3 space-y-2 transition hover:bg-slate-50/50"
                   >
                     {/* Row 1: Full Product Name, Variant Tags & Line Total */}
                     <div className="flex items-start justify-between gap-2.5">
@@ -3045,119 +3114,22 @@ export function PosBillingClient({
             )}
           </div>
 
-          {/* Bill Summary & Checkout Footer */}
+          {/* Compact Bill Summary & Action Footer (Opens Payment & Print Modal) */}
           <div className="shrink-0 space-y-2 border-t border-slate-200 bg-slate-50 p-3">
-            {error && (
+            {error && !paymentModalOpen && (
               <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs text-rose-700">
                 {error}
               </div>
             )}
 
-            {/* Coupon Code & Service/Packaging Strip (Adapted to Super Admin Category) */}
-            {(feat.enableCrmLoyalty || feat.enableTablesKot || feat.enableOnlineOrders) && (
-              <div className="grid grid-cols-3 gap-1.5 text-[11px]">
-                {feat.enableCrmLoyalty && (
-                  <div className="col-span-2 flex gap-1">
-                    <input
-                      value={couponCodeInput}
-                      onChange={(e) => setCouponCodeInput(e.target.value.toUpperCase())}
-                      placeholder="Promo Coupon"
-                      className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1 text-[11px] font-bold uppercase outline-none focus:border-emerald-600"
-                    />
-                    <button
-                      type="button"
-                      disabled={!couponCodeInput.trim() || validatingCoupon || cart.length === 0}
-                      onClick={async () => {
-                        setValidatingCoupon(true);
-                        setError(null);
-                        try {
-                          const res = await fetch("/api/pos/crm", {
-                            method: "POST",
-                            headers: { "Content-Type": "application/json" },
-                            body: JSON.stringify({
-                              action: "VALIDATE_COUPON",
-                              code: couponCodeInput.trim(),
-                              subtotal: totals.rawSubtotal,
-                            }),
-                          });
-                          const d = await res.json();
-                          if (!res.ok) {
-                            setAppliedCoupon(null);
-                            setError(d.error || "Invalid coupon code.");
-                            return;
-                          }
-                          setAppliedCoupon({
-                            code: d.coupon.code,
-                            discountAmount: Number(d.discountAmount) || 0,
-                          });
-                          showToast(`Coupon ${d.coupon.code} applied (-${formatINR(d.discountAmount)})`);
-                        } catch {
-                          setError("Coupon validation requires internet.");
-                        } finally {
-                          setValidatingCoupon(false);
-                        }
-                      }}
-                      className="shrink-0 rounded-lg bg-slate-800 px-2.5 py-1 text-[10px] font-bold text-white hover:bg-slate-900 disabled:opacity-50 cursor-pointer"
-                    >
-                      {appliedCoupon ? "✓" : validatingCoupon ? "..." : "Apply"}
-                    </button>
-                  </div>
-                )}
-                {(feat.enableTablesKot || feat.enableOnlineOrders) && (
-                  <input
-                    type="number"
-                    min={0}
-                    value={orderType === "DINE_IN" ? serviceChargeInput : packagingChargeInput}
-                    onChange={(e) =>
-                      orderType === "DINE_IN"
-                        ? setServiceChargeInput(e.target.value)
-                        : setPackagingChargeInput(e.target.value)
-                    }
-                    placeholder={orderType === "DINE_IN" ? "Svc Chg ₹" : "Pack ₹"}
-                    className={`rounded-lg border border-slate-300 bg-white px-2 py-1 text-right text-[11px] font-semibold outline-none focus:border-emerald-600 ${
-                      feat.enableCrmLoyalty ? "" : "col-span-3"
-                    }`}
-                  />
-                )}
-              </div>
-            )}
-
-            {/* Discount Row */}
-            <div className="flex items-center justify-between gap-2 text-xs">
-              <span className="font-medium text-slate-600">
-                Bill Discount [F7]
-              </span>
-              <div className="flex items-center gap-1">
-                <select
-                  value={discountType}
-                  onChange={(e) =>
-                    setDiscountType(e.target.value as DiscountType)
-                  }
-                  className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs font-semibold outline-none"
-                >
-                  <option value="FLAT">₹ Flat</option>
-                  <option value="PERCENT">% Off</option>
-                </select>
-                <input
-                  ref={discountInputRef}
-                  type="number"
-                  min={0}
-                  value={discountValue}
-                  onChange={(e) => setDiscountValue(e.target.value)}
-                  placeholder="0"
-                  className="w-20 rounded-lg border border-slate-300 bg-white px-2 py-1 text-right text-xs font-semibold tabular-nums outline-none focus:border-emerald-600"
-                />
-              </div>
-            </div>
-
-            {/* Totals Breakdown */}
+            {/* Compact Totals Card */}
             <div className="space-y-1 rounded-xl border border-slate-200 bg-white p-2.5 text-xs">
-              <div className="flex justify-between text-slate-600">
+              <div className="flex items-center justify-between text-slate-600">
                 <span>
                   Subtotal ({totals.totalItems} items ·{" "}
                   {Number(totals.totalUnits.toFixed(2))} qty)
                 </span>
-                <span className="tabular-nums">
+                <span className="font-semibold tabular-nums">
                   {formatINR(totals.rawSubtotal)}
                 </span>
               </div>
@@ -3166,7 +3138,7 @@ export function PosBillingClient({
                   <span>
                     Bill Discount{appliedCoupon ? ` (${appliedCoupon.code})` : ""}
                   </span>
-                  <span className="tabular-nums">
+                  <span className="font-semibold tabular-nums">
                     -{formatINR(totals.billDiscount)}
                   </span>
                 </div>
@@ -3180,7 +3152,7 @@ export function PosBillingClient({
                 </div>
               )}
               {store.gstEnabled && (
-                <div className="flex justify-between text-slate-500">
+                <div className="flex justify-between text-[11px] text-slate-500">
                   <span>
                     GST ({store.taxInclusive ? "Included" : "Added"})
                   </span>
@@ -3189,357 +3161,38 @@ export function PosBillingClient({
                   </span>
                 </div>
               )}
-              <div className="flex justify-between border-t border-slate-200 pt-1.5 text-base font-extrabold text-slate-900">
-                <span>Grand Total</span>
-                <span className="tabular-nums text-emerald-700">
+              <div className="flex items-center justify-between border-t border-slate-200 pt-1.5">
+                <div className="flex items-center gap-2">
+                  <span className="text-sm font-extrabold text-slate-900 sm:text-base">
+                    Grand Total
+                  </span>
+                  {cart.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPaymentModalOpen(true);
+                        setTimeout(() => {
+                          discountInputRef.current?.focus();
+                          discountInputRef.current?.select();
+                        }, 60);
+                      }}
+                      className="rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-bold text-slate-600 hover:border-emerald-400 hover:text-emerald-700 cursor-pointer"
+                      title="Add Discount / Coupon [F7]"
+                    >
+                      + Disc / Coupon
+                    </button>
+                  )}
+                </div>
+                <span className="text-base font-extrabold tabular-nums text-emerald-700 sm:text-lg">
                   {formatINR(totals.grandTotal)}
                 </span>
               </div>
               {totals.mrpSavings > 0 && (
-                <div className="rounded-md bg-emerald-50 px-2 py-1 text-center text-[11px] font-bold text-emerald-800">
+                <div className="rounded-md bg-emerald-50 px-2 py-0.5 text-center text-[10.5px] font-bold text-emerald-800">
                   Customer Saves {formatINR(totals.mrpSavings)} on MRP!
                 </div>
               )}
             </div>
-
-            {/* Payment Mode Selector (Respects Credit Ledger permission) */}
-            <div className={`grid gap-1 ${feat.enableCreditLedger ? "grid-cols-5" : "grid-cols-4"}`}>
-              {(
-                [
-                  { key: "CASH", label: "Cash", icon: Banknote, show: true },
-                  { key: "UPI", label: "UPI QR", icon: QrCode, show: true },
-                  { key: "CARD", label: "Card", icon: CreditCard, show: true },
-                  { key: "SPLIT", label: "Split", icon: Split, show: true },
-                  { key: "CREDIT", label: "Credit", icon: BookOpen, show: feat.enableCreditLedger },
-                ] as const
-              )
-                .filter((m) => m.show)
-                .map((m) => {
-                const Icon = m.icon;
-                return (
-                  <button
-                    key={m.key}
-                    type="button"
-                    onClick={() => {
-                      setPaymentMode(m.key);
-                      if (m.key === "UPI") {
-                        if (totals.grandTotal > 0) {
-                          triggerUpiQr(totals.grandTotal);
-                        }
-                      } else if (activePaymentQr) {
-                        cancelActivePaymentQr();
-                      }
-                    }}
-                    className={`flex flex-col items-center justify-center gap-0.5 rounded-lg border py-1.5 text-[10.5px] font-bold transition cursor-pointer ${
-                      paymentMode === m.key
-                        ? m.key === "CREDIT"
-                          ? "border-amber-600 bg-amber-600 text-white"
-                          : "border-emerald-600 bg-emerald-600 text-white"
-                        : "border-slate-300 bg-white text-slate-700 hover:bg-slate-100"
-                    }`}
-                  >
-                    <Icon className="h-3.5 w-3.5" />
-                    {m.label}
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Credit / Partial (Half) Payment Box */}
-            {paymentMode === "CREDIT" && (
-              <div className="space-y-1.5 rounded-xl border border-amber-200 bg-amber-50/70 p-2.5 text-[11px]">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-bold text-amber-900">
-                    Paid Now (Partial / Half):
-                  </span>
-                  <div className="flex items-center gap-1">
-                    <input
-                      type="number"
-                      min={0}
-                      max={totals.grandTotal}
-                      step="0.01"
-                      value={creditPaidNow}
-                      onChange={(e) => setCreditPaidNow(e.target.value)}
-                      placeholder="0"
-                      className="w-20 rounded border border-amber-300 bg-white px-2 py-1 text-right text-xs font-bold tabular-nums outline-none focus:border-amber-600"
-                    />
-                    <select
-                      value={creditUpfrontMethod}
-                      onChange={(e) =>
-                        setCreditUpfrontMethod(
-                          e.target.value as "CASH" | "UPI" | "CARD"
-                        )
-                      }
-                      className="rounded border border-amber-300 bg-white px-1.5 py-1 text-[11px] font-semibold outline-none"
-                    >
-                      <option value="CASH">Cash</option>
-                      <option value="UPI">UPI</option>
-                      <option value="CARD">Card</option>
-                    </select>
-                  </div>
-                </div>
-                <div className="flex items-center justify-between">
-                  <div className="flex gap-1">
-                    <button
-                      type="button"
-                      onClick={() => setCreditPaidNow("0")}
-                      className="rounded border border-amber-300 bg-white px-2 py-0.5 font-semibold text-amber-900 hover:bg-amber-100 cursor-pointer"
-                    >
-                      ₹0 Full Due
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setCreditPaidNow(String(Math.round(totals.grandTotal / 2)))
-                      }
-                      className="rounded border border-amber-300 bg-white px-2 py-0.5 font-semibold text-amber-900 hover:bg-amber-100 cursor-pointer"
-                    >
-                      50% Half
-                    </button>
-                  </div>
-                  <span className="font-extrabold text-rose-700 tabular-nums">
-                    Balance Due: {formatINR(balanceDuePreview)}
-                  </span>
-                </div>
-                <div className="flex flex-wrap items-center justify-between gap-1.5 border-t border-amber-200/80 pt-1.5">
-                  <span className="font-bold text-amber-900">
-                    Udhar Due Date (Auto Reminder):
-                  </span>
-                  <div className="flex items-center gap-1">
-                    {[
-                      { label: "+3d", days: 3 },
-                      { label: "+7d", days: 7 },
-                      { label: "+15d", days: 15 },
-                      { label: "+30d", days: 30 },
-                    ].map((preset) => (
-                      <button
-                        key={preset.days}
-                        type="button"
-                        onClick={() =>
-                          setCreditDueDate(defaultDateOffsetIso(preset.days))
-                        }
-                        className="rounded border border-amber-300 bg-white px-1.5 py-0.5 text-[10px] font-bold text-amber-900 hover:bg-amber-100 cursor-pointer"
-                      >
-                        {preset.label}
-                      </button>
-                    ))}
-                    <input
-                      type="date"
-                      value={creditDueDate}
-                      onChange={(e) => setCreditDueDate(e.target.value)}
-                      className="rounded border border-amber-300 bg-white px-1.5 py-0.5 text-[11px] font-semibold text-slate-800 outline-none focus:border-amber-600"
-                    />
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* Cash Tender / Change Calculator */}
-            {paymentMode === "CASH" && totals.grandTotal > 0 && (
-              <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px]">
-                <div className="flex items-center gap-1">
-                  <span className="font-semibold text-slate-600">Cash:</span>
-                  <input
-                    type="number"
-                    min={0}
-                    value={cashTendered}
-                    onChange={(e) => setCashTendered(e.target.value)}
-                    placeholder={String(totals.grandTotal)}
-                    className="w-16 rounded border border-slate-300 px-1.5 py-0.5 text-right text-xs font-bold tabular-nums outline-none"
-                  />
-                  {[500, 1000, 2000].map((amt) => (
-                    <button
-                      key={amt}
-                      type="button"
-                      onClick={() => setCashTendered(String(amt))}
-                      className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
-                    >
-                      ₹{amt}
-                    </button>
-                  ))}
-                </div>
-                {cashTenderNum >= totals.grandTotal && (
-                  <span className="font-bold text-emerald-700 tabular-nums">
-                    Change: {formatINR(cashChange)}
-                  </span>
-                )}
-              </div>
-            )}
-
-            {paymentMode === "SPLIT" && (
-              <div className="space-y-1">
-                <div className="grid grid-cols-3 gap-1.5 text-[11px]">
-                  <input
-                    type="number"
-                    placeholder="Cash ₹"
-                    value={splitCash}
-                    onChange={(e) => setSplitCash(e.target.value)}
-                    className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs outline-none"
-                  />
-                  <input
-                    type="number"
-                    placeholder="UPI ₹"
-                    value={splitUpi}
-                    onChange={(e) => setSplitUpi(e.target.value)}
-                    className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs outline-none"
-                  />
-                  <input
-                    type="number"
-                    placeholder="Card ₹"
-                    value={splitCard}
-                    onChange={(e) => setSplitCard(e.target.value)}
-                    className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs outline-none"
-                  />
-                </div>
-                {balanceDuePreview > 0 && (
-                  <div className="text-right text-[11px] font-bold text-rose-700 tabular-nums">
-                    Remaining Balance Due (added to ledger):{" "}
-                    {formatINR(balanceDuePreview)}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {paymentMode === "UPI" && liveShowUpiQrOnScanner && totals.grandTotal > 0 && (
-              <div className="space-y-2 rounded-xl border border-emerald-200 bg-emerald-50/70 p-2.5 text-[11px]">
-                {generatingQr ? (
-                  <div className="flex items-center justify-between gap-2 py-2 text-emerald-800 font-semibold">
-                    <span className="flex items-center gap-2">
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                      Generating Store UPI QR &amp; pushing to app...
-                    </span>
-                  </div>
-                ) : qrError ? (
-                  <div className="space-y-1.5">
-                    <div className="rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-rose-700 font-medium">
-                      {qrError}
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => triggerUpiQr(totals.grandTotal)}
-                      className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 font-semibold text-white hover:bg-emerald-700 cursor-pointer"
-                    >
-                      <RefreshCw className="h-3 w-3" />
-                      Retry UPI QR
-                    </button>
-                  </div>
-                ) : activePaymentQr ? (
-                  <div className="flex items-start gap-3">
-                    <div className="shrink-0 rounded-lg border border-slate-200 bg-white p-1">
-                      {activePaymentQr.qrBase64 ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
-                          src={`data:image/png;base64,${activePaymentQr.qrBase64}`}
-                          alt="Store UPI QR"
-                          width={72}
-                          height={72}
-                          className="h-[72px] w-[72px] object-contain"
-                        />
-                      ) : activePaymentQr.upiUri ? (
-                        <QrCodeImage
-                          value={activePaymentQr.upiUri}
-                          size={72}
-                          alt="Store UPI QR"
-                        />
-                      ) : null}
-                    </div>
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <div className="flex items-center justify-between gap-1">
-                        <span className="font-extrabold text-emerald-900">
-                          {formatINR(activePaymentQr.amount)} · Store UPI QR
-                        </span>
-                        {activePaymentQr.status === "PAID" ? (
-                          <span className="rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-bold text-white">
-                            PAID ✓
-                          </span>
-                        ) : activePaymentQr.status === "EXPIRED" ? (
-                          <span className="rounded-full bg-rose-600 px-2 py-0.5 text-[10px] font-bold text-white">
-                            EXPIRED
-                          </span>
-                        ) : (
-                          <span
-                            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-mono text-[10px] font-bold ${
-                              qrRemainingSec <= 60
-                                ? "bg-amber-100 text-amber-800"
-                                : "bg-slate-900 text-emerald-300"
-                            }`}
-                          >
-                            <Clock className="h-2.5 w-2.5" />
-                            {String(Math.floor(qrRemainingSec / 60)).padStart(
-                              2,
-                              "0"
-                            )}
-                            :{String(qrRemainingSec % 60).padStart(2, "0")}
-                          </span>
-                        )}
-                      </div>
-                      <div className="truncate text-[10.5px] font-semibold text-slate-700">
-                        UPI: {activePaymentQr.upiId} ({activePaymentQr.upiName})
-                      </div>
-                      {activePaymentQr.amount !== totals.grandTotal &&
-                        activePaymentQr.status === "ACTIVE" && (
-                          <div className="text-[10px] font-bold text-amber-700">
-                            Cart changed to {formatINR(totals.grandTotal)} — updating QR...
-                          </div>
-                        )}
-                      <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                        {activePaymentQr.status === "ACTIVE" && (
-                          <button
-                            type="button"
-                            onClick={confirmUpiQrPaid}
-                            className="inline-flex items-center gap-1 rounded bg-emerald-600 px-2 py-0.5 text-[10px] font-bold text-white hover:bg-emerald-700 cursor-pointer"
-                          >
-                            <CheckCircle2 className="h-2.5 w-2.5" />
-                            Mark Paid
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => triggerUpiQr(totals.grandTotal)}
-                          className="inline-flex items-center gap-1 rounded border border-emerald-300 bg-white px-2 py-0.5 text-[10px] font-bold text-emerald-800 hover:bg-emerald-100 cursor-pointer"
-                        >
-                          <RefreshCw className="h-2.5 w-2.5" />
-                          Refresh QR
-                        </button>
-                        <button
-                          type="button"
-                          onClick={cancelActivePaymentQr}
-                          className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer"
-                        >
-                          <X className="h-2.5 w-2.5" />
-                          Close App QR
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold text-emerald-900">
-                      Ready to send Store UPI QR ({formatINR(totals.grandTotal)})
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => triggerUpiQr(totals.grandTotal)}
-                      className="rounded-lg bg-emerald-600 px-2.5 py-1 text-[10.5px] font-bold text-white hover:bg-emerald-700 cursor-pointer"
-                    >
-                      Send QR to App
-                    </button>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {paymentMode === "UPI" && !liveShowUpiQrOnScanner && liveUpiLink && (
-              <div className="flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50/70 p-2">
-                <QrCodeImage value={liveUpiLink} size={56} alt="Live UPI QR" />
-                <div className="text-[11px] text-slate-700">
-                  <div className="font-bold text-emerald-800">
-                    Scan &amp; Pay (Physical Counter): {formatINR(totals.grandTotal)}
-                  </div>
-                  <div className="text-slate-500">UPI ID: {store.upiId}</div>
-                </div>
-              </div>
-            )}
 
             <div className="flex gap-2">
               {(feat.enableTablesKot || feat.enableKdsKitchen) && (
@@ -3603,19 +3256,640 @@ export function PosBillingClient({
               <button
                 type="button"
                 disabled={cart.length === 0 || submitting}
-                onClick={() => handleCheckout()}
+                onClick={() => {
+                  setError(null);
+                  setPaymentModalOpen(true);
+                  if (paymentMode === "UPI" && totals.grandTotal > 0 && !activePaymentQr) {
+                    triggerUpiQr(totals.grandTotal);
+                  }
+                }}
                 className="flex-1 rounded-xl bg-emerald-600 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
               >
                 {submitting
                   ? "Generating..."
                   : docType === "ESTIMATE"
-                  ? `Save Estimate · ${formatINR(totals.grandTotal)}`
-                  : `Print Bill · ${formatINR(totals.grandTotal)} [F8]`}
+                  ? `Review Estimate · ${formatINR(totals.grandTotal)} [F8]`
+                  : `Pay & Print Bill · ${formatINR(totals.grandTotal)} [F8]`}
               </button>
             </div>
           </div>
         </aside>
       </div>
+
+      {/* Final Bill Payment, Discount & Print Checkout Modal */}
+      {paymentModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 p-3 sm:p-4 backdrop-blur-xs">
+          <div className="flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+            <div className="flex shrink-0 items-center justify-between border-b border-slate-200 bg-slate-900 px-4 py-3 text-white sm:px-5">
+              <div>
+                <h3 className="text-sm font-bold sm:text-base">
+                  {docType === "ESTIMATE"
+                    ? "Finalize Estimate / Quotation"
+                    : "Complete Payment & Print Bill"}
+                </h3>
+                <p className="text-[11px] text-slate-300">
+                  {totals.totalItems} items ·{" "}
+                  {Number(totals.totalUnits.toFixed(2))} qty ·{" "}
+                  {customerName.trim() || "Walk-in Customer"}
+                  {customerPhone.trim() ? ` (${customerPhone.trim()})` : ""}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPaymentModalOpen(false)}
+                className="rounded-lg p-1.5 text-slate-300 hover:bg-white/10 hover:text-white cursor-pointer"
+                title="Close (Esc)"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
+              {error && (
+                <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700">
+                  {error}
+                </div>
+              )}
+
+              {(paymentMode === "CREDIT" ||
+                (paymentMode === "SPLIT" && splitSum < totals.grandTotal)) && (
+                <div className="grid grid-cols-1 gap-2 rounded-xl border border-amber-200 bg-amber-50/70 p-3 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-[10.5px] font-bold uppercase text-amber-900">
+                      Customer Name
+                    </label>
+                    <input
+                      type="text"
+                      value={customerName}
+                      onChange={(e) => setCustomerName(e.target.value)}
+                      placeholder="Customer Name"
+                      className="w-full rounded-lg border border-amber-300 bg-white px-2.5 py-1.5 text-xs outline-none focus:border-amber-600"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[10.5px] font-bold uppercase text-amber-900">
+                      Customer Mobile (Required for Credit/Due) *
+                    </label>
+                    <input
+                      ref={modalPhoneInputRef}
+                      type="tel"
+                      value={customerPhone}
+                      onChange={(e) => setCustomerPhone(e.target.value)}
+                      placeholder="10-digit Mobile Number"
+                      className="w-full rounded-lg border border-amber-300 bg-white px-2.5 py-1.5 text-xs outline-none focus:border-amber-600"
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                {/* Left Column: Discount, Coupon & Summary */}
+                <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
+                  <div className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
+                    Bill Discount & Summary
+                  </div>
+
+                  {(feat.enableCrmLoyalty || feat.enableTablesKot || feat.enableOnlineOrders) && (
+                    <div className="grid grid-cols-3 gap-1.5 text-[11px]">
+                      {feat.enableCrmLoyalty && (
+                        <div className="col-span-2 flex gap-1">
+                          <input
+                            value={couponCodeInput}
+                            onChange={(e) => setCouponCodeInput(e.target.value.toUpperCase())}
+                            placeholder="Promo Coupon"
+                            className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-[11px] font-bold uppercase outline-none focus:border-emerald-600"
+                          />
+                          <button
+                            type="button"
+                            disabled={!couponCodeInput.trim() || validatingCoupon || cart.length === 0}
+                            onClick={async () => {
+                              setValidatingCoupon(true);
+                              setError(null);
+                              try {
+                                const res = await fetch("/api/pos/crm", {
+                                  method: "POST",
+                                  headers: { "Content-Type": "application/json" },
+                                  body: JSON.stringify({
+                                    action: "VALIDATE_COUPON",
+                                    code: couponCodeInput.trim(),
+                                    subtotal: totals.rawSubtotal,
+                                  }),
+                                });
+                                const d = await res.json();
+                                if (!res.ok) {
+                                  setAppliedCoupon(null);
+                                  setError(d.error || "Invalid coupon code.");
+                                  return;
+                                }
+                                setAppliedCoupon({
+                                  code: d.coupon.code,
+                                  discountAmount: Number(d.discountAmount) || 0,
+                                });
+                                showToast(`Coupon ${d.coupon.code} applied (-${formatINR(d.discountAmount)})`);
+                              } catch {
+                                setError("Coupon validation requires internet.");
+                              } finally {
+                                setValidatingCoupon(false);
+                              }
+                            }}
+                            className="shrink-0 rounded-lg bg-slate-800 px-2.5 py-1.5 text-[10.5px] font-bold text-white hover:bg-slate-900 disabled:opacity-50 cursor-pointer"
+                          >
+                            {appliedCoupon ? "✓" : validatingCoupon ? "..." : "Apply"}
+                          </button>
+                        </div>
+                      )}
+                      {(feat.enableTablesKot || feat.enableOnlineOrders) && (
+                        <input
+                          type="number"
+                          min={0}
+                          value={orderType === "DINE_IN" ? serviceChargeInput : packagingChargeInput}
+                          onChange={(e) =>
+                            orderType === "DINE_IN"
+                              ? setServiceChargeInput(e.target.value)
+                              : setPackagingChargeInput(e.target.value)
+                          }
+                          placeholder={orderType === "DINE_IN" ? "Svc Chg ₹" : "Pack ₹"}
+                          className={`rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-right text-[11px] font-semibold outline-none focus:border-emerald-600 ${
+                            feat.enableCrmLoyalty ? "" : "col-span-3"
+                          }`}
+                        />
+                      )}
+                    </div>
+                  )}
+
+                  {/* Discount Row */}
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="font-semibold text-slate-700">
+                      Bill Discount [F7]
+                    </span>
+                    <div className="flex items-center gap-1">
+                      <select
+                        value={discountType}
+                        onChange={(e) =>
+                          setDiscountType(e.target.value as DiscountType)
+                        }
+                        className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-semibold outline-none"
+                      >
+                        <option value="FLAT">₹ Flat</option>
+                        <option value="PERCENT">% Off</option>
+                      </select>
+                      <input
+                        ref={discountInputRef}
+                        type="number"
+                        min={0}
+                        value={discountValue}
+                        onChange={(e) => setDiscountValue(e.target.value)}
+                        placeholder="0"
+                        className="w-24 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-right text-xs font-bold tabular-nums outline-none focus:border-emerald-600"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Full Breakdown */}
+                  <div className="space-y-1.5 rounded-xl border border-slate-200 bg-white p-3 text-xs">
+                    <div className="flex justify-between text-slate-600">
+                      <span>Subtotal ({totals.totalItems} items)</span>
+                      <span className="tabular-nums font-semibold">
+                        {formatINR(totals.rawSubtotal)}
+                      </span>
+                    </div>
+                    {totals.billDiscount > 0 && (
+                      <div className="flex justify-between text-emerald-700">
+                        <span>
+                          Discount{appliedCoupon ? ` (${appliedCoupon.code})` : ""}
+                        </span>
+                        <span className="tabular-nums font-semibold">
+                          -{formatINR(totals.billDiscount)}
+                        </span>
+                      </div>
+                    )}
+                    {totals.serviceCharge + totals.packagingCharge > 0 && (
+                      <div className="flex justify-between text-slate-600">
+                        <span>Service / Packaging</span>
+                        <span className="tabular-nums">
+                          +{formatINR(totals.serviceCharge + totals.packagingCharge)}
+                        </span>
+                      </div>
+                    )}
+                    {store.gstEnabled && (
+                      <div className="flex justify-between text-slate-500">
+                        <span>GST ({store.taxInclusive ? "Included" : "Added"})</span>
+                        <span className="tabular-nums">
+                          {formatINR(totals.taxAmount)}
+                        </span>
+                      </div>
+                    )}
+                    <div className="flex justify-between border-t border-slate-200 pt-2 text-base font-extrabold text-slate-900">
+                      <span>Net Payable</span>
+                      <span className="tabular-nums text-emerald-700">
+                        {formatINR(totals.grandTotal)}
+                      </span>
+                    </div>
+                    {totals.mrpSavings > 0 && (
+                      <div className="rounded-md bg-emerald-50 px-2 py-1 text-center text-[11px] font-bold text-emerald-800">
+                        Customer Saves {formatINR(totals.mrpSavings)} on MRP!
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Right Column: Payment Mode & Live QR / Tender */}
+                <div className="space-y-3">
+                  <div className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
+                    Select Payment Mode
+                  </div>
+
+                  <div className={`grid gap-1.5 ${feat.enableCreditLedger ? "grid-cols-5" : "grid-cols-4"}`}>
+                    {(
+                      [
+                        { key: "CASH", label: "Cash", icon: Banknote, show: true },
+                        { key: "UPI", label: "UPI QR", icon: QrCode, show: true },
+                        { key: "CARD", label: "Card", icon: CreditCard, show: true },
+                        { key: "SPLIT", label: "Split", icon: Split, show: true },
+                        { key: "CREDIT", label: "Credit", icon: BookOpen, show: feat.enableCreditLedger },
+                      ] as const
+                    )
+                      .filter((m) => m.show)
+                      .map((m) => {
+                        const Icon = m.icon;
+                        return (
+                          <button
+                            key={m.key}
+                            type="button"
+                            onClick={() => {
+                              setPaymentMode(m.key);
+                              if (m.key === "UPI") {
+                                if (totals.grandTotal > 0) {
+                                  triggerUpiQr(totals.grandTotal);
+                                }
+                              } else if (activePaymentQr) {
+                                cancelActivePaymentQr();
+                              }
+                            }}
+                            className={`flex flex-col items-center justify-center gap-1 rounded-xl border py-2.5 text-[11px] font-bold transition cursor-pointer ${
+                              paymentMode === m.key
+                                ? m.key === "CREDIT"
+                                  ? "border-amber-600 bg-amber-600 text-white shadow-xs"
+                                  : "border-emerald-600 bg-emerald-600 text-white shadow-xs"
+                                : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+                            }`}
+                          >
+                            <Icon className="h-4 w-4" />
+                            {m.label}
+                          </button>
+                        );
+                      })}
+                  </div>
+
+                  {paymentMode === "CASH" && totals.grandTotal > 0 && (
+                    <div className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-slate-700">Cash Received:</span>
+                        <input
+                          type="number"
+                          min={0}
+                          value={cashTendered}
+                          onChange={(e) => setCashTendered(e.target.value)}
+                          placeholder={String(totals.grandTotal)}
+                          className="w-28 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-right text-sm font-extrabold tabular-nums outline-none focus:border-emerald-600"
+                        />
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setCashTendered(String(totals.grandTotal))}
+                          className="rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-800 hover:bg-emerald-100 cursor-pointer"
+                        >
+                          Exact ({formatINR(totals.grandTotal)})
+                        </button>
+                        {[100, 200, 500, 1000, 2000].map((amt) => (
+                          <button
+                            key={amt}
+                            type="button"
+                            onClick={() => setCashTendered(String(amt))}
+                            className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                          >
+                            ₹{amt}
+                          </button>
+                        ))}
+                      </div>
+                      {cashTenderNum >= totals.grandTotal && (
+                        <div className="flex items-center justify-between rounded-lg bg-emerald-100/80 px-3 py-2 font-extrabold text-emerald-900">
+                          <span>Return Change</span>
+                          <span className="text-sm tabular-nums">{formatINR(cashChange)}</span>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {paymentMode === "UPI" && liveShowUpiQrOnScanner && totals.grandTotal > 0 && (
+                    <div className="space-y-2.5 rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 text-xs">
+                      {generatingQr ? (
+                        <div className="flex items-center justify-center gap-2 py-6 font-semibold text-emerald-800">
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                          Generating Store UPI QR &amp; pushing to app...
+                        </div>
+                      ) : qrError ? (
+                        <div className="space-y-2">
+                          <div className="rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-2 text-rose-700 font-medium">
+                            {qrError}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => triggerUpiQr(totals.grandTotal)}
+                            className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 font-semibold text-white hover:bg-emerald-700 cursor-pointer"
+                          >
+                            <RefreshCw className="h-3.5 w-3.5" />
+                            Retry UPI QR
+                          </button>
+                        </div>
+                      ) : activePaymentQr ? (
+                        <div className="flex flex-col items-center gap-2.5 text-center sm:flex-row sm:items-start sm:text-left">
+                          <div className="shrink-0 rounded-xl border border-slate-200 bg-white p-2 shadow-xs">
+                            {activePaymentQr.qrBase64 ? (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img
+                                src={`data:image/png;base64,${activePaymentQr.qrBase64}`}
+                                alt="Store UPI QR"
+                                width={128}
+                                height={128}
+                                className="h-[128px] w-[128px] object-contain"
+                              />
+                            ) : activePaymentQr.upiUri ? (
+                              <QrCodeImage
+                                value={activePaymentQr.upiUri}
+                                size={128}
+                                alt="Store UPI QR"
+                              />
+                            ) : null}
+                          </div>
+                          <div className="min-w-0 flex-1 space-y-1.5">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-sm font-extrabold text-emerald-950">
+                                {formatINR(activePaymentQr.amount)}
+                              </span>
+                              {activePaymentQr.status === "PAID" ? (
+                                <span className="rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-bold text-white">
+                                  PAID ✓
+                                </span>
+                              ) : activePaymentQr.status === "EXPIRED" ? (
+                                <span className="rounded-full bg-rose-600 px-2 py-0.5 text-[10px] font-bold text-white">
+                                  EXPIRED
+                                </span>
+                              ) : (
+                                <span
+                                  className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-mono text-[10px] font-bold ${
+                                    qrRemainingSec <= 60
+                                      ? "bg-amber-100 text-amber-800"
+                                      : "bg-slate-900 text-emerald-300"
+                                  }`}
+                                >
+                                  <Clock className="h-2.5 w-2.5" />
+                                  {String(Math.floor(qrRemainingSec / 60)).padStart(2, "0")}
+                                  :{String(qrRemainingSec % 60).padStart(2, "0")}
+                                </span>
+                              )}
+                            </div>
+                            <div className="break-all text-[11px] font-semibold text-slate-700">
+                              UPI: {activePaymentQr.upiId}
+                            </div>
+                            {activePaymentQr.amount !== totals.grandTotal &&
+                              activePaymentQr.status === "ACTIVE" && (
+                                <div className="text-[10.5px] font-bold text-amber-700">
+                                  Total changed — tap Refresh QR!
+                                </div>
+                              )}
+                            <div className="flex flex-wrap gap-1.5 pt-1">
+                              {activePaymentQr.status === "ACTIVE" && (
+                                <button
+                                  type="button"
+                                  onClick={confirmUpiQrPaid}
+                                  className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-emerald-700 cursor-pointer"
+                                >
+                                  <CheckCircle2 className="h-3 w-3" />
+                                  Mark Paid
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => triggerUpiQr(totals.grandTotal)}
+                                className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-white px-2.5 py-1 text-[11px] font-bold text-emerald-800 hover:bg-emerald-100 cursor-pointer"
+                              >
+                                <RefreshCw className="h-3 w-3" />
+                                Refresh
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-emerald-900">
+                            Store UPI QR ({formatINR(totals.grandTotal)})
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => triggerUpiQr(totals.grandTotal)}
+                            className="rounded-lg bg-emerald-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-700 cursor-pointer"
+                          >
+                            Generate QR
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {paymentMode === "UPI" && !liveShowUpiQrOnScanner && liveUpiLink && (
+                    <div className="flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50/70 p-3">
+                      <div className="shrink-0 rounded-lg bg-white p-1.5 border border-emerald-200">
+                        <QrCodeImage value={liveUpiLink} size={96} alt="Live UPI QR" />
+                      </div>
+                      <div className="text-xs text-slate-700 space-y-1">
+                        <div className="font-bold text-emerald-900">
+                          Scan &amp; Pay via UPI
+                        </div>
+                        <div className="text-sm font-extrabold text-slate-900">
+                          {formatINR(totals.grandTotal)}
+                        </div>
+                        <div className="text-[11px] text-slate-500 break-all">
+                          UPI ID: {store.upiId}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {paymentMode === "UPI" && !liveShowUpiQrOnScanner && !liveUpiLink && (
+                    <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600">
+                      Accept UPI payment on counter QR / phone app, then click{" "}
+                      <strong>Complete &amp; Print Bill</strong>. (Configure store UPI ID in Settings to display live QR here.)
+                    </div>
+                  )}
+
+                  {paymentMode === "CARD" && (
+                    <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600">
+                      Swipe / Tap Debit or Credit Card for{" "}
+                      <strong className="text-slate-900">{formatINR(totals.grandTotal)}</strong> on your POS terminal, then click <strong>Complete &amp; Print Bill</strong>.
+                    </div>
+                  )}
+
+                  {paymentMode === "SPLIT" && (
+                    <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs">
+                      <div className="grid grid-cols-3 gap-2">
+                        <div>
+                          <label className="mb-1 block text-[10px] font-bold text-slate-500">Cash ₹</label>
+                          <input
+                            type="number"
+                            placeholder="0"
+                            value={splitCash}
+                            onChange={(e) => setSplitCash(e.target.value)}
+                            className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-bold outline-none focus:border-emerald-600"
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-[10px] font-bold text-slate-500">UPI ₹</label>
+                          <input
+                            type="number"
+                            placeholder="0"
+                            value={splitUpi}
+                            onChange={(e) => setSplitUpi(e.target.value)}
+                            className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-bold outline-none focus:border-emerald-600"
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-[10px] font-bold text-slate-500">Card ₹</label>
+                          <input
+                            type="number"
+                            placeholder="0"
+                            value={splitCard}
+                            onChange={(e) => setSplitCard(e.target.value)}
+                            className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-bold outline-none focus:border-emerald-600"
+                          />
+                        </div>
+                      </div>
+                      {balanceDuePreview > 0 && (
+                        <div className="text-right text-[11px] font-bold text-rose-700 tabular-nums">
+                          Remaining Balance Due (added to ledger):{" "}
+                          {formatINR(balanceDuePreview)}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {paymentMode === "CREDIT" && (
+                    <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-amber-900">
+                          Paid Now (Partial):
+                        </span>
+                        <div className="flex items-center gap-1">
+                          <input
+                            type="number"
+                            min={0}
+                            max={totals.grandTotal}
+                            step="0.01"
+                            value={creditPaidNow}
+                            onChange={(e) => setCreditPaidNow(e.target.value)}
+                            placeholder="0"
+                            className="w-24 rounded-lg border border-amber-300 bg-white px-2 py-1 text-right text-xs font-bold tabular-nums outline-none focus:border-amber-600"
+                          />
+                          <select
+                            value={creditUpfrontMethod}
+                            onChange={(e) =>
+                              setCreditUpfrontMethod(
+                                e.target.value as "CASH" | "UPI" | "CARD"
+                              )
+                            }
+                            className="rounded-lg border border-amber-300 bg-white px-2 py-1 text-[11px] font-semibold outline-none"
+                          >
+                            <option value="CASH">Cash</option>
+                            <option value="UPI">UPI</option>
+                            <option value="CARD">Card</option>
+                          </select>
+                        </div>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <div className="flex gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setCreditPaidNow("0")}
+                            className="rounded-md border border-amber-300 bg-white px-2 py-0.5 text-[11px] font-semibold text-amber-900 hover:bg-amber-100 cursor-pointer"
+                          >
+                            ₹0 Full Due
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setCreditPaidNow(String(Math.round(totals.grandTotal / 2)))
+                            }
+                            className="rounded-md border border-amber-300 bg-white px-2 py-0.5 text-[11px] font-semibold text-amber-900 hover:bg-amber-100 cursor-pointer"
+                          >
+                            50% Half
+                          </button>
+                        </div>
+                        <span className="font-extrabold text-rose-700 tabular-nums">
+                          Due: {formatINR(balanceDuePreview)}
+                        </span>
+                      </div>
+                      <div className="space-y-1 border-t border-amber-200/80 pt-2">
+                        <div className="text-[11px] font-bold text-amber-900">
+                          Udhaar Due Date (Auto Reminder):
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1">
+                          {[
+                            { label: "+3d", days: 3 },
+                            { label: "+7d", days: 7 },
+                            { label: "+15d", days: 15 },
+                            { label: "+30d", days: 30 },
+                          ].map((preset) => (
+                            <button
+                              key={preset.days}
+                              type="button"
+                              onClick={() =>
+                                setCreditDueDate(defaultDateOffsetIso(preset.days))
+                              }
+                              className="rounded border border-amber-300 bg-white px-1.5 py-0.5 text-[10px] font-bold text-amber-900 hover:bg-amber-100 cursor-pointer"
+                            >
+                              {preset.label}
+                            </button>
+                          ))}
+                          <input
+                            type="date"
+                            value={creditDueDate}
+                            onChange={(e) => setCreditDueDate(e.target.value)}
+                            className="ml-auto rounded border border-amber-300 bg-white px-1.5 py-0.5 text-[11px] font-semibold text-slate-800 outline-none focus:border-amber-600"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex shrink-0 items-center justify-between gap-2 border-t border-slate-200 bg-slate-50 px-4 py-3 sm:px-5">
+              <button
+                type="button"
+                onClick={() => setPaymentModalOpen(false)}
+                className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-100 cursor-pointer"
+              >
+                Back to Cart
+              </button>
+              <button
+                type="button"
+                disabled={cart.length === 0 || submitting}
+                onClick={() => handleCheckout()}
+                className="flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-6 py-2.5 text-sm font-extrabold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
+              >
+                <Printer className="h-4 w-4" />
+                {submitting
+                  ? "Generating Bill..."
+                  : docType === "ESTIMATE"
+                  ? `Save & Print Estimate · ${formatINR(totals.grandTotal)}`
+                  : `Complete & Print Bill · ${formatINR(totals.grandTotal)} [F8]`}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Quick Add Loose / Custom Product Modal */}
       {looseModalOpen && (
