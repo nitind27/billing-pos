@@ -56,9 +56,51 @@ interface BleNavigatorLike {
   };
 }
 
+interface UsbEndpointLike {
+  direction: "in" | "out";
+  type: "bulk" | "interrupt" | "isochronous";
+  endpointNumber: number;
+}
+
+interface UsbAlternateLike {
+  interfaceClass: number;
+  endpoints: UsbEndpointLike[];
+}
+
+interface UsbInterfaceLike {
+  interfaceNumber: number;
+  alternate?: UsbAlternateLike;
+  alternates?: UsbAlternateLike[];
+}
+
+interface UsbDeviceLike {
+  productName?: string;
+  manufacturerName?: string;
+  vendorId: number;
+  productId: number;
+  configuration?: { interfaces: UsbInterfaceLike[] } | null;
+  open: () => Promise<void>;
+  close: () => Promise<void>;
+  selectConfiguration: (cfg: number) => Promise<void>;
+  claimInterface: (iface: number) => Promise<void>;
+  releaseInterface: (iface: number) => Promise<void>;
+  transferOut: (endpoint: number, data: BufferSource) => Promise<unknown>;
+}
+
+interface UsbNavigatorLike {
+  usb?: {
+    getDevices: () => Promise<UsbDeviceLike[]>;
+    requestDevice: (opts: {
+      filters: Array<{ classCode?: number }>;
+    }) => Promise<UsbDeviceLike>;
+  };
+}
+
 const STORAGE_AUTO_CONNECT = "vb_thermal_autoconnect";
 const STORAGE_BAUD = "vb_thermal_baud";
 const STORAGE_PRINTER_LABEL = "vb_thermal_label";
+const STORAGE_WIN_PRINTER_NAME = "vb_win_printer_name";
+const STORAGE_WIN_PRINTER_MODE = "vb_win_printer_mode";
 
 const THERMAL_BLE_SERVICES = [
   "000018f0-0000-1000-8000-00805f9b34fb", // Common 58/80mm POS BLE
@@ -197,7 +239,64 @@ export function setSavedBaudRate(baud: number) {
 
 export function getSavedPrinterLabel(): string | null {
   if (typeof window === "undefined") return null;
-  return window.localStorage.getItem(STORAGE_PRINTER_LABEL);
+  return (
+    window.localStorage.getItem(STORAGE_WIN_PRINTER_NAME) ||
+    window.localStorage.getItem(STORAGE_PRINTER_LABEL)
+  );
+}
+
+export function getSavedWindowsPrinter(): {
+  name: string;
+  mode: "GDI" | "RAW";
+} | null {
+  if (typeof window === "undefined") return null;
+  const name = window.localStorage.getItem(STORAGE_WIN_PRINTER_NAME)?.trim();
+  if (!name) return null;
+  const mode =
+    window.localStorage.getItem(STORAGE_WIN_PRINTER_MODE) === "RAW"
+      ? "RAW"
+      : "GDI";
+  return { name, mode };
+}
+
+export function setSavedWindowsPrinter(
+  name: string | null,
+  mode: "GDI" | "RAW" = "GDI"
+) {
+  if (typeof window === "undefined") return;
+  if (!name || !name.trim()) {
+    window.localStorage.removeItem(STORAGE_WIN_PRINTER_NAME);
+    window.localStorage.removeItem(STORAGE_WIN_PRINTER_MODE);
+    return;
+  }
+  window.localStorage.setItem(STORAGE_WIN_PRINTER_NAME, name.trim());
+  window.localStorage.setItem(STORAGE_WIN_PRINTER_MODE, mode);
+  window.localStorage.setItem(STORAGE_PRINTER_LABEL, name.trim());
+  setAutoPrintPrinterEnabled(true);
+}
+
+export async function printViaWindowsLocalSpooler(opts: {
+  printerName: string;
+  mode?: "GDI" | "RAW";
+  format?: ThermalWidthMode;
+  invoice?: InvoiceDTO;
+  store?: StoreDTO | null;
+  testPrint?: boolean;
+}): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const res = await fetch("/api/pos/print/local", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(opts),
+    });
+    const data = await res.json();
+    if (!res.ok || !data.ok) {
+      return { ok: false, error: data.error || "Windows printer print failed." };
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false, error: "Could not reach local print bridge." };
+  }
 }
 
 export function isWebSerialSupported(): boolean {
@@ -217,6 +316,110 @@ export async function getAuthorizedSerialPrinters(): Promise<SerialPortLike[]> {
     return (await nav.serial!.getPorts()) || [];
   } catch {
     return [];
+  }
+}
+
+export async function getAuthorizedUsbPrinters(): Promise<UsbDeviceLike[]> {
+  if (typeof navigator === "undefined") return [];
+  const nav = navigator as unknown as UsbNavigatorLike;
+  if (!nav.usb?.getDevices) return [];
+  try {
+    return (await nav.usb.getDevices()) || [];
+  } catch {
+    return [];
+  }
+}
+
+export async function isAnyThermalPortAuthorized(): Promise<boolean> {
+  const [serials, usbs] = await Promise.all([
+    getAuthorizedSerialPrinters(),
+    getAuthorizedUsbPrinters(),
+  ]);
+  return serials.length > 0 || usbs.length > 0 || hasActiveBlePrinter().connected;
+}
+
+async function writeWebUsbPrinter(dev: UsbDeviceLike, bytes: Uint8Array) {
+  await dev.open();
+  if (!dev.configuration) {
+    await dev.selectConfiguration(1);
+  }
+  const ifaces = dev.configuration?.interfaces ?? [];
+  let targetIface = 0;
+  let targetEp = 1;
+  outer: for (const iface of ifaces) {
+    const alts = iface.alternates ?? (iface.alternate ? [iface.alternate] : []);
+    for (const alt of alts) {
+      const outEp = alt.endpoints.find(
+        (ep) => ep.direction === "out" && ep.type === "bulk"
+      );
+      if (outEp) {
+        targetIface = iface.interfaceNumber;
+        targetEp = outEp.endpointNumber;
+        if (alt.interfaceClass === 7) break outer;
+      }
+    }
+  }
+  await dev.claimInterface(targetIface);
+  try {
+    for (let i = 0; i < bytes.length; i += 512) {
+      await dev.transferOut(targetEp, bytes.slice(i, i + 512));
+    }
+  } finally {
+    try {
+      await dev.releaseInterface(targetIface);
+    } catch {
+      // ignore
+    }
+    try {
+      await dev.close();
+    } catch {
+      // ignore
+    }
+  }
+}
+
+export async function pairWebUsbPrinter(): Promise<{
+  ok: boolean;
+  label: string;
+  error?: string;
+}> {
+  if (typeof navigator === "undefined") {
+    return { ok: false, label: "", error: "Browser unavailable." };
+  }
+  const nav = navigator as unknown as UsbNavigatorLike;
+  if (!nav.usb?.requestDevice) {
+    return { ok: false, label: "", error: "WebUSB requires Chrome / Edge." };
+  }
+  try {
+    const dev = await nav.usb.requestDevice({ filters: [{ classCode: 7 }] });
+    await dev.open();
+    try {
+      if (!dev.configuration) await dev.selectConfiguration(1);
+      const iface = dev.configuration?.interfaces?.[0]?.interfaceNumber ?? 0;
+      await dev.claimInterface(iface);
+      await dev.releaseInterface(iface);
+    } finally {
+      await dev.close();
+    }
+    const label =
+      [dev.manufacturerName, dev.productName].filter(Boolean).join(" ").trim() ||
+      `USB Thermal (${dev.vendorId.toString(16)}:${dev.productId.toString(16)})`;
+    if (typeof window !== "undefined") {
+      window.localStorage.setItem(STORAGE_PRINTER_LABEL, label);
+    }
+    setAutoPrintPrinterEnabled(true);
+    return { ok: true, label };
+  } catch (err) {
+    const rawMsg = err instanceof Error ? err.message : "";
+    const isWinClaimed = /access denied|securityerror|claimed/i.test(rawMsg);
+    return {
+      ok: false,
+      label: "",
+      error: isWinClaimed
+        ? "Windows already owns this USB Printer driver — click Refresh above and pick it under 'Detected Windows Printers' (or click Print Bill 58mm)!"
+        : rawMsg ||
+          "WebUSB blocked by Windows USB driver — use 'Detected Windows Printers' above instead.",
+    };
   }
 }
 
@@ -355,7 +558,7 @@ export async function pairBleThermalPrinter(): Promise<{
         ok: false,
         label: "",
         error:
-          "Connected device has no writable thermal print service. For PeriPage on Windows, install PeriPage PC Driver or use Bluetooth COM Port.",
+          "Connected device has no writable thermal print service. Install your printer's Windows Driver or use a USB/BT COM Port.",
       };
     }
     activeBleDevice = device;
@@ -392,7 +595,7 @@ async function writeBleCharacteristic(ch: BleCharacteristicLike, bytes: Uint8Arr
 
 export async function autoPrintToPairedThermalPrinter(
   bytes: Uint8Array
-): Promise<{ ok: boolean; via?: "BLE" | "SERIAL"; error?: string }> {
+): Promise<{ ok: boolean; via?: "BLE" | "SERIAL" | "USB"; error?: string }> {
   // 1. Try already-connected BLE printer in this session
   if (activeBleDevice) {
     try {
@@ -436,6 +639,23 @@ export async function autoPrintToPairedThermalPrinter(
       return {
         ok: false,
         error: err instanceof Error ? err.message : "Thermal COM printer did not respond.",
+      };
+    }
+  }
+
+  // 4. Try permanently remembered WebUSB Printer Class devices
+  const usbDevices = await getAuthorizedUsbPrinters();
+  if (usbDevices.length > 0) {
+    try {
+      await writeWebUsbPrinter(usbDevices[0], bytes);
+      return { ok: true, via: "USB" };
+    } catch (err) {
+      return {
+        ok: false,
+        error:
+          err instanceof Error
+            ? err.message
+            : "USB printer claimed by Windows driver — click Print Bill (58mm).",
       };
     }
   }

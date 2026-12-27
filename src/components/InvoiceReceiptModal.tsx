@@ -14,17 +14,20 @@ import { buildUpiLink, formatDateTime, formatINR } from "@/lib/format";
 import {
   autoPrintToPairedThermalPrinter,
   buildEscPosReceiptBytes,
-  getAuthorizedSerialPrinters,
   getSavedPrinterLabel,
-  hasActiveBlePrinter,
+  getSavedWindowsPrinter,
+  isAnyThermalPortAuthorized,
   isAutoPrintPrinterEnabled,
   isWebBluetoothSupported,
   isWebSerialSupported,
   pairBleThermalPrinter,
   pairSerialPrinter,
+  pairWebUsbPrinter,
+  printViaWindowsLocalSpooler,
   setAutoPrintPrinterEnabled,
 } from "@/lib/thermal-printer";
 import { QrCodeImage } from "@/components/QrCodeImage";
+import { UsbPrinterSetupModal } from "@/components/UsbPrinterSetupModal";
 
 interface InvoiceReceiptModalProps {
   invoice: InvoiceDTO | null;
@@ -61,6 +64,7 @@ export function InvoiceReceiptModal({
     isAutoPrintPrinterEnabled()
   );
   const [showPrinterGuide, setShowPrinterGuide] = useState(false);
+  const [usbSetupOpen, setUsbSetupOpen] = useState(false);
   const [sendPhone, setSendPhone] = useState("");
   const [sendingChannel, setSendingChannel] = useState<
     "WHATSAPP" | "SMS" | null
@@ -79,14 +83,13 @@ export function InvoiceReceiptModal({
   useEffect(() => {
     let alive = true;
     const checkPaired = async () => {
-      const ble = hasActiveBlePrinter();
-      const ports = await getAuthorizedSerialPrinters();
+      const winPrinter = getSavedWindowsPrinter();
+      const connected = Boolean(winPrinter) || (await isAnyThermalPortAuthorized());
       if (!alive) return;
-      const connected = ble.connected || ports.length > 0;
       setHasPairedPort(connected);
-      if (ble.name) setPrinterLabel(ble.name);
-      else if (ports.length > 0 && !getSavedPrinterLabel()) {
-        setPrinterLabel("USB / BT Thermal Port");
+      if (winPrinter) setPrinterLabel(winPrinter.name);
+      else if (connected && !getSavedPrinterLabel()) {
+        setPrinterLabel("USB Thermal Printer");
       }
     };
     void checkPaired();
@@ -104,12 +107,36 @@ export function InvoiceReceiptModal({
 
       if (isAutoPrintPrinterEnabled()) {
         const widthMode = format === "THERMAL_58" ? "THERMAL_58" : "THERMAL_80";
+        const winPrinter = getSavedWindowsPrinter();
+        if (winPrinter) {
+          const res = await printViaWindowsLocalSpooler({
+            printerName: winPrinter.name,
+            mode: winPrinter.mode,
+            format: widthMode,
+            invoice,
+            store,
+          });
+          if (res.ok) {
+            setSendFeedback({
+              ok: true,
+              text: `Auto-printed directly to "${winPrinter.name}" ✓`,
+            });
+            onAutoPrintCompleteRef.current?.();
+            return;
+          }
+        }
         const bytes = buildEscPosReceiptBytes(invoice, store, widthMode);
         const direct = await autoPrintToPairedThermalPrinter(bytes);
         if (direct.ok) {
           setSendFeedback({
             ok: true,
-            text: `Auto-printed directly via ${direct.via === "BLE" ? "Bluetooth" : "USB/COM"} thermal printer ✓`,
+            text: `Auto-printed directly via ${
+              direct.via === "BLE"
+                ? "Bluetooth"
+                : direct.via === "USB"
+                ? "Direct USB"
+                : "USB/COM"
+            } thermal printer ✓`,
           });
           onAutoPrintCompleteRef.current?.();
           return;
@@ -191,44 +218,41 @@ export function InvoiceReceiptModal({
     setSendFeedback(null);
     try {
       const widthMode = format === "THERMAL_58" ? "THERMAL_58" : "THERMAL_80";
+      const winPrinter = getSavedWindowsPrinter();
+      if (winPrinter) {
+        const winRes = await printViaWindowsLocalSpooler({
+          printerName: winPrinter.name,
+          mode: winPrinter.mode,
+          format: widthMode,
+          invoice,
+          store,
+        });
+        if (winRes.ok) {
+          setHasPairedPort(true);
+          setSendFeedback({
+            ok: true,
+            text: `Printed directly to "${winPrinter.name}" ✓`,
+          });
+          return;
+        }
+      }
+
       const bytes = buildEscPosReceiptBytes(invoice, store, widthMode);
-      // Try already-saved / paired printer first (no popup!)
+      // Try already-saved / paired BLE/Serial/WebUSB printer (no popup!)
       const existing = await autoPrintToPairedThermalPrinter(bytes);
       if (existing.ok) {
         setHasPairedPort(true);
         setSendFeedback({
           ok: true,
-          text: `Printed directly to connected ${existing.via === "BLE" ? "Bluetooth" : "USB/COM"} printer!`,
+          text: `Printed directly to connected ${existing.via === "BLE" ? "Bluetooth" : existing.via === "USB" ? "USB" : "USB/COM"} printer!`,
         });
         return;
       }
 
-      // First time: pair once via Web Serial COM/USB
-      const paired = await pairSerialPrinter();
-      if (!paired.ok) {
-        setShowPrinterGuide(true);
-        setSendFeedback({
-          ok: false,
-          text: paired.error || "Could not pair printer port. Check Printer Setup below.",
-        });
-        return;
-      }
-      setPrinterLabel(paired.label);
-      setHasPairedPort(true);
-      setAutoThermalOn(true);
-      const res = await autoPrintToPairedThermalPrinter(bytes);
-      if (res.ok) {
-        setSendFeedback({
-          ok: true,
-          text: `Connected (${paired.label}) & printed! Future bills will auto-print.`,
-        });
-      }
+      // Open friendly PeriPeri / Windows USB Printer auto-detector modal instead of empty serial dialog
+      setUsbSetupOpen(true);
     } catch {
-      setShowPrinterGuide(true);
-      setSendFeedback({
-        ok: false,
-        text: "Printer port failed. See PeriPage / Thermal Setup guide below.",
-      });
+      setUsbSetupOpen(true);
     } finally {
       setPrintingUsb(false);
     }
@@ -386,7 +410,7 @@ export function InvoiceReceiptModal({
 
             <button
               type="button"
-              onClick={() => setShowPrinterGuide((v) => !v)}
+              onClick={() => setUsbSetupOpen(true)}
               className="rounded-lg border border-slate-700 bg-slate-800/80 px-2 py-1.5 text-[11px] font-semibold text-slate-200 hover:bg-slate-700 cursor-pointer"
               title="USB / Thermal Printer Auto-Connect Setup"
             >
@@ -492,7 +516,10 @@ export function InvoiceReceiptModal({
                   <button
                     type="button"
                     onClick={async () => {
-                      const paired = await pairSerialPrinter();
+                      let paired = await pairSerialPrinter();
+                      if (!paired.ok) {
+                        paired = await pairWebUsbPrinter();
+                      }
                       if (paired.ok) {
                         setPrinterLabel(paired.label);
                         setHasPairedPort(true);
@@ -1004,6 +1031,21 @@ export function InvoiceReceiptModal({
           </div>
         </div>
       </div>
+
+      <UsbPrinterSetupModal
+        open={usbSetupOpen}
+        store={invoice.store ?? store}
+        onClose={() => setUsbSetupOpen(false)}
+        onConnected={(label) => {
+          setPrinterLabel(label);
+          setHasPairedPort(true);
+          setAutoThermalOn(true);
+          setSendFeedback({
+            ok: true,
+            text: `Connected "${label}" — Auto-Print ON ✓`,
+          });
+        }}
+      />
     </div>
   );
 }
