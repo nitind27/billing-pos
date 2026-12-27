@@ -102,6 +102,29 @@ const STORAGE_PRINTER_LABEL = "vb_thermal_label";
 const STORAGE_WIN_PRINTER_NAME = "vb_win_printer_name";
 const STORAGE_WIN_PRINTER_MODE = "vb_win_printer_mode";
 export const LOCAL_PRINT_BRIDGE_URL = "http://127.0.0.1:9123";
+export const USB_BRIDGE_DOWNLOAD_URL = "/downloads/BillBadshah-USB-Bridge.bat";
+
+export interface WindowsPrinterEntry {
+  Name: string;
+  DriverName: string;
+  PortName: string;
+  Default?: boolean;
+  PrinterStatus?: string;
+}
+
+export type LoopbackPermissionState = PermissionState | "unsupported";
+
+type LoopbackRequestInit = RequestInit & {
+  timeoutMs?: number;
+  targetAddressSpace?: "loopback" | "local";
+};
+
+const VIRTUAL_PRINTER_RE =
+  /onenote|print to pdf|microsoft xps|fax|adobe pdf|cutepdf|foxit|pdf24|onenote/i;
+const THERMAL_PRINTER_RE =
+  /4barcode|periperi|peri[\s-]?peri|peripage|pos[\s-]?58|pos[\s-]?80|thermal|xprinter|xp[\s-]?\d+|rongta|gprinter|barcode|receipt|esc\/?pos|tvse|everycom|gobbler|blackcopper|kpc[\s-]?58/i;
+const OFFICE_PRINTER_RE =
+  /canon|epson|brother|hp[\s-]|hewlett|samsung|ricoh|kyocera|xerox|pantum|deskjet|laserjet/i;
 
 const THERMAL_BLE_SERVICES = [
   "000018f0-0000-1000-8000-00805f9b34fb", // Common 58/80mm POS BLE
@@ -253,11 +276,212 @@ export function getSavedWindowsPrinter(): {
   if (typeof window === "undefined") return null;
   const name = window.localStorage.getItem(STORAGE_WIN_PRINTER_NAME)?.trim();
   if (!name) return null;
-  const mode =
-    window.localStorage.getItem(STORAGE_WIN_PRINTER_MODE) === "RAW"
-      ? "RAW"
-      : "GDI";
+  const savedMode = window.localStorage.getItem(STORAGE_WIN_PRINTER_MODE);
+  const mode = savedMode === "GDI" ? "GDI" : "RAW";
   return { name, mode };
+}
+
+export function isVirtualWindowsPrinter(printer: {
+  Name: string;
+  DriverName?: string;
+  PortName?: string;
+}): boolean {
+  return VIRTUAL_PRINTER_RE.test(
+    `${printer.Name} ${printer.DriverName || ""} ${printer.PortName || ""}`
+  );
+}
+
+export function isLikelyThermalWindowsPrinter(printer: {
+  Name: string;
+  DriverName?: string;
+  PortName?: string;
+}): boolean {
+  const hay = `${printer.Name} ${printer.DriverName || ""} ${printer.PortName || ""}`;
+  if (isVirtualWindowsPrinter(printer)) return false;
+  if (THERMAL_PRINTER_RE.test(hay)) return true;
+  return (
+    /^USB\d+/i.test(printer.PortName || "") && !OFFICE_PRINTER_RE.test(hay)
+  );
+}
+
+export function pickBestThermalWindowsPrinter(
+  list: WindowsPrinterEntry[],
+  savedName?: string | null
+): WindowsPrinterEntry | null {
+  const usable = list.filter((p) => p?.Name && !isVirtualWindowsPrinter(p));
+  if (savedName) {
+    const saved = usable.find((p) => p.Name === savedName);
+    if (saved && saved.PrinterStatus !== "Offline") return saved;
+  }
+  const readyThermal = usable.filter(
+    (p) =>
+      isLikelyThermalWindowsPrinter(p) && p.PrinterStatus !== "Offline"
+  );
+  return (
+    readyThermal.find((p) => p.Default) ||
+    readyThermal[0] ||
+    null
+  );
+}
+
+export async function queryLoopbackNetworkPermission(): Promise<LoopbackPermissionState> {
+  if (typeof navigator === "undefined" || !navigator.permissions?.query) {
+    return "unsupported";
+  }
+  try {
+    const status = await navigator.permissions.query({
+      name: "loopback-network" as PermissionName,
+    });
+    return status.state;
+  } catch {
+    return "unsupported";
+  }
+}
+
+export async function fetchLocalPrintBridge(
+  path: string,
+  init: LoopbackRequestInit = {}
+): Promise<Response> {
+  const timeoutMs = init.timeoutMs ?? 8000;
+  const rest = { ...init };
+  delete rest.timeoutMs;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const request = new Request(`${LOCAL_PRINT_BRIDGE_URL}${path}`, {
+      ...rest,
+      mode: "cors",
+      cache: "no-store",
+      signal: ctrl.signal,
+      targetAddressSpace: "loopback",
+    } as LoopbackRequestInit);
+    return await fetch(request);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function isLocalAppHost(): boolean {
+  if (typeof window === "undefined") return false;
+  const host = window.location.hostname;
+  return host === "localhost" || host === "127.0.0.1";
+}
+
+export async function listLocalWindowsPrinters(opts?: {
+  allowPrompt?: boolean;
+}): Promise<{
+  source: "BRIDGE" | "LOCAL_SERVER" | "NONE";
+  printers: WindowsPrinterEntry[];
+  permission: LoopbackPermissionState;
+  error?: string;
+}> {
+  const permission = await queryLoopbackNetworkPermission();
+  if (permission === "denied") {
+    return {
+      source: "NONE",
+      printers: [],
+      permission,
+      error:
+        "Chrome blocked local printer access. Open site settings and allow Loopback / Local network access for billbadshah.in.",
+    };
+  }
+  if (permission === "prompt" && !opts?.allowPrompt) {
+    return { source: "NONE", printers: [], permission };
+  }
+
+  try {
+    const printersRes = await fetchLocalPrintBridge("/printers", {
+      method: "GET",
+      timeoutMs: 8000,
+    });
+    if (printersRes.ok) {
+      const data = (await printersRes.json()) as {
+        supported?: boolean;
+        printers?: WindowsPrinterEntry[];
+      };
+      if (data.supported) {
+        return {
+          source: "BRIDGE",
+          printers: data.printers ?? [],
+          permission,
+        };
+      }
+    }
+  } catch {
+    // Bridge not reachable from this browser session
+  }
+
+  if (isLocalAppHost()) {
+    try {
+      const res = await fetch("/api/pos/print/local", { cache: "no-store" });
+      if (res.ok) {
+        const data = (await res.json()) as {
+          supported?: boolean;
+          printers?: WindowsPrinterEntry[];
+        };
+        if (data.supported) {
+          return {
+            source: "LOCAL_SERVER",
+            printers: data.printers ?? [],
+            permission,
+          };
+        }
+      }
+    } catch {
+      // Local Next.js spooler unavailable
+    }
+  }
+
+  return {
+    source: "NONE",
+    printers: [],
+    permission,
+    error: "USB Printer Bridge is not running on this laptop.",
+  };
+}
+
+export async function autoConnectUsbThermalPrinter(opts?: {
+  allowPrompt?: boolean;
+}): Promise<{
+  connected: boolean;
+  printerName: string | null;
+  printers: WindowsPrinterEntry[];
+  source: "BRIDGE" | "LOCAL_SERVER" | "NONE";
+  permission: LoopbackPermissionState;
+  error?: string;
+}> {
+  const listed = await listLocalWindowsPrinters(opts);
+  const saved = getSavedWindowsPrinter();
+  const best = pickBestThermalWindowsPrinter(listed.printers, saved?.name);
+  if (best) {
+    const mode = saved?.name === best.Name ? saved.mode : "RAW";
+    setSavedWindowsPrinter(best.Name, mode);
+    if (
+      typeof window !== "undefined" &&
+      !window.localStorage.getItem("vb_printer_format")
+    ) {
+      window.localStorage.setItem("vb_printer_format", "THERMAL_58");
+    }
+    return {
+      connected: true,
+      printerName: best.Name,
+      printers: listed.printers,
+      source: listed.source,
+      permission: listed.permission,
+    };
+  }
+  return {
+    connected: false,
+    printerName: saved?.name ?? null,
+    printers: listed.printers,
+    source: listed.source,
+    permission: listed.permission,
+    error:
+      listed.error ||
+      (listed.source !== "NONE"
+        ? "USB thermal printer is not connected. Plug in the PeriPeri / 4BARCODE printer."
+        : undefined),
+  };
 }
 
 export function setSavedWindowsPrinter(
@@ -433,26 +657,38 @@ export async function printViaWindowsLocalSpooler(opts: {
     ],
   };
 
+  let resolvedName =
+    opts.printerName?.trim() || getSavedWindowsPrinter()?.name || "";
+  if (!resolvedName) {
+    const connected = await autoConnectUsbThermalPrinter({ allowPrompt: true });
+    if (!connected.connected || !connected.printerName) {
+      return {
+        ok: false,
+        error:
+          connected.error ||
+          "USB thermal printer is not connected. Plug in the printer and keep the USB Bridge running.",
+      };
+    }
+    resolvedName = connected.printerName;
+  }
+
   // 1. Try local BillBadshah USB Bridge on client laptop (127.0.0.1:9123 — works even from live HTTPS!)
   try {
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 3500);
     const escBytes = buildEscPosReceiptBytes(sampleInvoice, opts.store ?? null, widthMode);
     const lines = buildPrintReadableLines(sampleInvoice, opts.store ?? null, widthMode);
-    const bRes = await fetch(`${LOCAL_PRINT_BRIDGE_URL}/print`, {
+    const bRes = await fetchLocalPrintBridge("/print", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      signal: ctrl.signal,
+      timeoutMs: 12000,
       body: JSON.stringify({
-        printerName: opts.printerName,
-        mode: opts.mode === "RAW" ? "RAW" : "GDI",
+        printerName: resolvedName,
+        mode: opts.mode === "GDI" ? "GDI" : "RAW",
         widthHundredths: is58mm ? 216 : 300,
         fontSize: is58mm ? 8.2 : 9.0,
         rawBase64: uint8ToBase64(escBytes),
         lines,
       }),
     });
-    clearTimeout(timer);
     if (bRes.ok) {
       const bData = await bRes.json();
       if (bData.ok) return { ok: true };
@@ -462,24 +698,32 @@ export async function printViaWindowsLocalSpooler(opts: {
     // Bridge not running — try Next.js localhost spooler API
   }
 
-  // 2. Fallback to /api/pos/print/local (works when app runs locally on Windows)
-  try {
-    const res = await fetch("/api/pos/print/local", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(opts),
-    });
-    const data = await res.json();
-    if (!res.ok || !data.ok) {
-      return { ok: false, error: data.error || "Windows printer print failed." };
+  // 2. Fallback to /api/pos/print/local (works only when the Next.js app itself runs on this Windows PC)
+  if (isLocalAppHost()) {
+    try {
+      const res = await fetch("/api/pos/print/local", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...opts, printerName: resolvedName }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        return { ok: false, error: data.error || "Windows printer print failed." };
+      }
+      return { ok: true };
+    } catch {
+      return {
+        ok: false,
+        error: "USB Printer Bridge is not running on this laptop.",
+      };
     }
-    return { ok: true };
-  } catch {
-    return {
-      ok: false,
-      error: "USB Printer Bridge is not running on this laptop.",
-    };
   }
+
+  return {
+    ok: false,
+    error:
+      "USB Printer Bridge is not running on this laptop. Download and run BillBadshah-USB-Bridge.bat once.",
+  };
 }
 
 export function isWebSerialSupported(): boolean {
@@ -514,9 +758,8 @@ export async function getAuthorizedUsbPrinters(): Promise<UsbDeviceLike[]> {
 }
 
 export async function isAnyThermalPortAuthorized(): Promise<boolean> {
-  if (isAutoPrintPrinterEnabled() && getSavedPrinterLabel()) {
-    return true;
-  }
+  const live = await autoConnectUsbThermalPrinter({ allowPrompt: false });
+  if (live.connected) return true;
   const [serials, usbs] = await Promise.all([
     getAuthorizedSerialPrinters(),
     getAuthorizedUsbPrinters(),

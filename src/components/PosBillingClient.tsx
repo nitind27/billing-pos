@@ -58,8 +58,8 @@ import {
 } from "@/lib/voice-billing-parser";
 import { buildUpiLink, formatINR } from "@/lib/format";
 import {
-  getSavedWindowsPrinter,
-  isAnyThermalPortAuthorized,
+  autoConnectUsbThermalPrinter,
+  isAutoPrintPrinterEnabled,
 } from "@/lib/thermal-printer";
 import { playScanBeep } from "@/lib/sound";
 import { MobileScannerModal } from "@/components/MobileScannerModal";
@@ -233,14 +233,22 @@ export function PosBillingClient({
 
   useEffect(() => {
     let active = true;
-    const checkUsb = async () => {
-      const winPrinter = getSavedWindowsPrinter();
-      const ready = Boolean(winPrinter) || (await isAnyThermalPortAuthorized());
-      if (active) setUsbPrinterReady(ready);
+    const checkUsb = async (allowPrompt: boolean) => {
+      const result = await autoConnectUsbThermalPrinter({ allowPrompt });
+      if (active) setUsbPrinterReady(result.connected);
     };
-    void checkUsb();
+    void checkUsb(false);
+    const timer = window.setInterval(() => {
+      void checkUsb(false);
+    }, 4000);
+    const onFocus = () => {
+      void checkUsb(false);
+    };
+    window.addEventListener("focus", onFocus);
     return () => {
       active = false;
+      window.clearInterval(timer);
+      window.removeEventListener("focus", onFocus);
     };
   }, []);
 
@@ -1174,7 +1182,10 @@ export function PosBillingClient({
       setSubmitting(true);
 
       const resetBillUi = () => {
-        setAutoPrintInvoice(Boolean(options?.autoPrint));
+        setAutoPrintInvoice(
+          options?.autoPrint === true ||
+            (options?.autoPrint !== false && isAutoPrintPrinterEnabled())
+        );
         setCart([]);
         setCustomerName("");
         setCustomerPhone("");

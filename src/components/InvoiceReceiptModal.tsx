@@ -12,11 +12,11 @@ import {
 import type { InvoiceDTO, StoreDTO } from "@/types/pos";
 import { buildUpiLink, formatDateTime, formatINR } from "@/lib/format";
 import {
+  autoConnectUsbThermalPrinter,
   autoPrintToPairedThermalPrinter,
   buildEscPosReceiptBytes,
   getSavedPrinterLabel,
   getSavedWindowsPrinter,
-  isAnyThermalPortAuthorized,
   isAutoPrintPrinterEnabled,
   isWebBluetoothSupported,
   isWebSerialSupported,
@@ -52,7 +52,7 @@ export function InvoiceReceiptModal({
           return saved;
         }
       }
-      return "THERMAL_80";
+      return "THERMAL_58";
     }
   );
   const [printingUsb, setPrintingUsb] = useState(false);
@@ -83,14 +83,14 @@ export function InvoiceReceiptModal({
   useEffect(() => {
     let alive = true;
     const checkPaired = async () => {
+      const live = await autoConnectUsbThermalPrinter({ allowPrompt: false });
       const winPrinter = getSavedWindowsPrinter();
-      const connected = Boolean(winPrinter) || (await isAnyThermalPortAuthorized());
       if (!alive) return;
-      setHasPairedPort(connected);
-      if (winPrinter) setPrinterLabel(winPrinter.name);
-      else if (connected && !getSavedPrinterLabel()) {
-        setPrinterLabel("USB Thermal Printer");
-      }
+      setHasPairedPort(live.connected);
+      setAutoThermalOn(isAutoPrintPrinterEnabled());
+      if (live.printerName) setPrinterLabel(live.printerName);
+      else if (winPrinter) setPrinterLabel(winPrinter.name);
+      else if (getSavedPrinterLabel()) setPrinterLabel(getSavedPrinterLabel());
     };
     void checkPaired();
     return () => {
@@ -107,6 +107,7 @@ export function InvoiceReceiptModal({
 
       if (isAutoPrintPrinterEnabled()) {
         const widthMode = format === "THERMAL_58" ? "THERMAL_58" : "THERMAL_80";
+        await autoConnectUsbThermalPrinter({ allowPrompt: false });
         const winPrinter = getSavedWindowsPrinter();
         if (winPrinter) {
           const res = await printViaWindowsLocalSpooler({
@@ -218,6 +219,7 @@ export function InvoiceReceiptModal({
     setSendFeedback(null);
     try {
       const widthMode = format === "THERMAL_58" ? "THERMAL_58" : "THERMAL_80";
+      await autoConnectUsbThermalPrinter({ allowPrompt: true });
       const winPrinter = getSavedWindowsPrinter();
       if (winPrinter) {
         const winRes = await printViaWindowsLocalSpooler({

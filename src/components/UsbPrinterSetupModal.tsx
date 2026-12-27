@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Check,
   CheckCircle2,
@@ -16,26 +16,22 @@ import {
 } from "lucide-react";
 import type { StoreDTO } from "@/types/pos";
 import {
+  autoConnectUsbThermalPrinter,
   getSavedWindowsPrinter,
   isAutoPrintPrinterEnabled,
+  isLikelyThermalWindowsPrinter,
   isWebBluetoothSupported,
   isWebSerialSupported,
-  LOCAL_PRINT_BRIDGE_URL,
   pairBleThermalPrinter,
   pairSerialPrinter,
   pairWebUsbPrinter,
+  pickBestThermalWindowsPrinter,
   printViaWindowsLocalSpooler,
   setAutoPrintPrinterEnabled,
   setSavedWindowsPrinter,
+  USB_BRIDGE_DOWNLOAD_URL,
+  type WindowsPrinterEntry,
 } from "@/lib/thermal-printer";
-
-interface WindowsPrinterEntry {
-  Name: string;
-  DriverName: string;
-  PortName: string;
-  Default?: boolean;
-  PrinterStatus?: string;
-}
 
 interface UsbPrinterSetupModalProps {
   open: boolean;
@@ -61,7 +57,7 @@ export function UsbPrinterSetupModal({
     () => getSavedWindowsPrinter()?.name ?? ""
   );
   const [printMode, setPrintMode] = useState<"GDI" | "RAW">(
-    () => getSavedWindowsPrinter()?.mode ?? "GDI"
+    () => getSavedWindowsPrinter()?.mode ?? "RAW"
   );
   const [paperWidth, setPaperWidth] = useState<"THERMAL_58" | "THERMAL_80">(
     () => {
@@ -82,87 +78,94 @@ export function UsbPrinterSetupModal({
     ok: boolean;
     text: string;
   } | null>(null);
+  const onConnectedRef = useRef(onConnected);
+  const lastConnectedNameRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    onConnectedRef.current = onConnected;
+  }, [onConnected]);
 
   const pickBestDefaultPrinter = useCallback((list: WindowsPrinterEntry[]) => {
-    const saved = getSavedWindowsPrinter()?.name;
-    if (saved && list.some((p) => p.Name === saved)) {
-      setSelectedPrinter(saved);
-      return;
+    const best = pickBestThermalWindowsPrinter(
+      list,
+      getSavedWindowsPrinter()?.name
+    );
+    if (best) {
+      setSelectedPrinter(best.Name);
+      return best;
     }
-    if (list.length > 0) {
-      const thermalGuess =
-        list.find((p) =>
-          /peri|pos|58|80|thermal|usb/i.test(
-            `${p.Name} ${p.DriverName} ${p.PortName}`
-          )
-        ) ??
-        list.find((p) => p.Default) ??
-        list[0];
-      if (thermalGuess) setSelectedPrinter(thermalGuess.Name);
-    }
+    return null;
   }, []);
 
-  const loadLocalPrinters = useCallback(async () => {
-    setLoading(true);
-    setStatusMsg(null);
-    // 1. Optional local print service if running on localhost/LAN
-    try {
-      const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 500);
-      const bRes = await fetch(`${LOCAL_PRINT_BRIDGE_URL}/printers`, {
-        cache: "no-store",
-        signal: ctrl.signal,
-      });
-      clearTimeout(timer);
-      if (bRes.ok) {
-        const bData = (await bRes.json()) as {
-          supported?: boolean;
-          printers?: WindowsPrinterEntry[];
-        };
-        if (bData.supported) {
-          const list = bData.printers ?? [];
-          setConnectionSource("BRIDGE");
-          setPrinters(list);
-          pickBestDefaultPrinter(list);
-          setLoading(false);
-          return;
+  const loadLocalPrinters = useCallback(async (silent = false) => {
+    if (!silent) {
+      setLoading(true);
+      setStatusMsg(null);
+    }
+    const result = await autoConnectUsbThermalPrinter({ allowPrompt: true });
+    if (result.source !== "NONE") {
+      setConnectionSource(result.source);
+      setPrinters(
+        [...result.printers].sort((a, b) => {
+          const aThermal = isLikelyThermalWindowsPrinter(a) ? 0 : 1;
+          const bThermal = isLikelyThermalWindowsPrinter(b) ? 0 : 1;
+          return aThermal - bThermal;
+        })
+      );
+      const best = pickBestDefaultPrinter(result.printers);
+      if (best) {
+        const mode = getSavedWindowsPrinter()?.mode ?? "RAW";
+        setPrintMode(mode);
+        setSavedWindowsPrinter(best.Name, mode);
+        setAutoPrint(true);
+        if (!silent || lastConnectedNameRef.current !== best.Name) {
+          setStatusMsg({
+            ok: true,
+            text: `Connected "${best.Name}" automatically — Auto-Print ON ✓`,
+          });
         }
+        if (lastConnectedNameRef.current !== best.Name) {
+          lastConnectedNameRef.current = best.Name;
+          onConnectedRef.current?.(best.Name);
+        }
+      } else {
+        lastConnectedNameRef.current = null;
+        setStatusMsg({
+          ok: false,
+          text:
+            result.error ||
+            "USB Bridge is running, but the PeriPeri / 4BARCODE printer is not plugged in.",
+        });
       }
-    } catch {
-      // Expected on cloud without local service
+      setLoading(false);
+      return;
     }
 
-    // 2. Localhost Windows server spooler check
-    try {
-      const res = await fetch("/api/pos/print/local", { cache: "no-store" });
-      if (res.ok) {
-        const data = (await res.json()) as {
-          supported?: boolean;
-          printers?: WindowsPrinterEntry[];
-        };
-        if (data.supported) {
-          const list = data.printers ?? [];
-          setConnectionSource("LOCAL_SERVER");
-          setPrinters(list);
-          pickBestDefaultPrinter(list);
-          setLoading(false);
-          return;
-        }
-      }
-    } catch {
-      // Ignore network error
-    }
-
-    // 3. Official Windows Driver + Chrome/Edge Print (100% Smart App Control safe)
+    lastConnectedNameRef.current = null;
     setConnectionSource("BROWSER_OFFICIAL");
     setPrinters([]);
+    setStatusMsg({
+      ok: false,
+      text:
+        result.error ||
+        "USB Printer Bridge is not running. Download and run the helper once, then click Refresh.",
+    });
     setLoading(false);
   }, [pickBestDefaultPrinter]);
 
   useEffect(() => {
-    if (open) {
-      void loadLocalPrinters();
-    }
+    if (!open) return;
+    lastConnectedNameRef.current = null;
+    const start = window.setTimeout(() => {
+      void loadLocalPrinters(false);
+    }, 0);
+    const timer = window.setInterval(() => {
+      void loadLocalPrinters(true);
+    }, 5000);
+    return () => {
+      window.clearTimeout(start);
+      window.clearInterval(timer);
+    };
   }, [open, loadLocalPrinters]);
 
   if (!open) return null;
@@ -345,7 +348,7 @@ export function UsbPrinterSetupModal({
                 </div>
                 <button
                   type="button"
-                  onClick={() => void loadLocalPrinters()}
+                  onClick={() => void loadLocalPrinters(false)}
                   className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-white px-2.5 py-1 font-semibold text-emerald-800 hover:bg-emerald-50 cursor-pointer"
                 >
                   <RefreshCw className="h-3 w-3" />
@@ -356,9 +359,7 @@ export function UsbPrinterSetupModal({
               {printers.length > 0 && (
                 <div className="max-h-44 space-y-1.5 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50 p-2">
                   {printers.map((p) => {
-                    const isLikelyThermal = /peri|pos|58|80|thermal|usb/i.test(
-                      `${p.Name} ${p.DriverName} ${p.PortName}`
-                    );
+                    const isLikelyThermal = isLikelyThermalWindowsPrinter(p);
                     const isSel = selectedPrinter === p.Name;
                     return (
                       <button
@@ -453,8 +454,36 @@ export function UsbPrinterSetupModal({
               </div>
             </div>
           ) : (
-            /* 100% Legal Official Windows Driver + Chrome/Edge Silent Print */
+            /* Bridge missing: live HTTPS cannot see Windows USB printers without the local helper */
             <div className="space-y-3">
+              <div className="rounded-xl border border-amber-200 bg-amber-50 p-3.5 space-y-2.5">
+                <div className="text-xs font-extrabold text-amber-950">
+                  USB Printer Bridge is required for live billbadshah.in
+                </div>
+                <p className="text-[11px] text-amber-900">
+                  Windows already has your PeriPeri / 4BARCODE driver, but the
+                  website cannot talk to USB directly. Run the helper once — it
+                  starts automatically every time this laptop turns on, and the
+                  PWA reconnects as soon as the USB cable is plugged in.
+                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <a
+                    href={USB_BRIDGE_DOWNLOAD_URL}
+                    download="BillBadshah-USB-Bridge.bat"
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-2 font-bold text-white hover:bg-slate-800"
+                  >
+                    Download USB Bridge
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => void loadLocalPrinters(false)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-white px-2.5 py-2 font-semibold text-amber-900 hover:bg-amber-50 cursor-pointer"
+                  >
+                    <RefreshCw className="h-3 w-3" />
+                    Refresh after starting Bridge
+                  </button>
+                </div>
+              </div>
               <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3.5 space-y-2.5">
                 <div className="flex items-start gap-2">
                   <ShieldCheck className="h-4 w-4 text-emerald-700 shrink-0 mt-0.5" />

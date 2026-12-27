@@ -29,18 +29,18 @@ $vbsContent = "Set WshShell = CreateObject(`"WScript.Shell`")`r`nWshShell.Run `"
 
 $alreadyRunning = $false
 try {
-  $ping = Invoke-WebRequest -Uri "http://127.0.0.1:9123/printers" -UseBasicParsing -TimeoutSec 1
+  $ping = Invoke-WebRequest -Uri "http://127.0.0.1:9123/health" -UseBasicParsing -TimeoutSec 4
   if ($ping.StatusCode -eq 200) { $alreadyRunning = $true }
 } catch {}
 
 if (-not $alreadyRunning) {
   Start-Process -FilePath "wscript.exe" -ArgumentList "`"$vbsPath`""
-  Start-Sleep -Seconds 2
+  Start-Sleep -Seconds 3
 }
 
 $verified = $false
 try {
-  $chk = Invoke-WebRequest -Uri "http://127.0.0.1:9123/printers" -UseBasicParsing -TimeoutSec 3
+  $chk = Invoke-WebRequest -Uri "http://127.0.0.1:9123/health" -UseBasicParsing -TimeoutSec 5
   if ($chk.StatusCode -eq 200) { $verified = $true }
 } catch {}
 
@@ -115,12 +115,27 @@ public class BbRawSpoolPrinter {
 "@
 
 function Get-PrintersPayload {
-  $printers = @(Get-CimInstance -ClassName Win32_Printer | Select-Object Name, DriverName, PortName, Default, @{Name='PrinterStatus';Expression={ if ($_.WorkOffline) { 'Offline' } else { 'Ready' } }})
-  if ($printers.Count -eq 0) {
-    $printers = @(Get-Printer | Select-Object Name, DriverName, PortName, @{Name='Default';Expression={$false}}, @{Name='PrinterStatus';Expression={$_.PrinterStatus.ToString()}})
-  }
-  $usb = @(Get-CimInstance -ClassName Win32_PnPEntity | Where-Object { $_.Status -eq 'OK' -and $_.Name -match 'Print|POS|Serial|USB|COM|Peri|58|80|Thermal|CH340|CP210|Prolific' -and $_.PNPClass -in @('Printer','PrintQueue','Ports','USB') } | Select-Object -First 20 @{Name='Class';Expression={$_.PNPClass}}, @{Name='FriendlyName';Expression={$_.Name}}, Status)
-  return @{ supported = $true; bridge = $true; printers = $printers; usbDevices = $usb } | ConvertTo-Json -Depth 4 -Compress
+  $defaultName = ''
+  try {
+    $deviceValue = (Get-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows NT\CurrentVersion\Windows' -ErrorAction SilentlyContinue).Device
+    if ($deviceValue) { $defaultName = ([string]$deviceValue).Split(',')[0] }
+  } catch {}
+  $printers = @(Get-Printer | ForEach-Object {
+    $statusText = 'Ready'
+    try {
+      if ($_.PrinterStatus -and $_.PrinterStatus.ToString() -ne 'Normal') {
+        $statusText = $_.PrinterStatus.ToString()
+      }
+    } catch {}
+    [pscustomobject]@{
+      Name = $_.Name
+      DriverName = $_.DriverName
+      PortName = $_.PortName
+      Default = ($_.Name -eq $defaultName)
+      PrinterStatus = $statusText
+    }
+  })
+  return @{ supported = $true; bridge = $true; printers = $printers; usbDevices = @() } | ConvertTo-Json -Depth 4 -Compress
 }
 
 function Invoke-BridgePrint($job) {
@@ -194,8 +209,9 @@ while ($listener.IsListening) {
     if ([string]::IsNullOrWhiteSpace($origin)) { $origin = "*" }
     $res.Headers.Add("Access-Control-Allow-Origin", $origin)
     $res.Headers.Add("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-    $res.Headers.Add("Access-Control-Allow-Headers", "Content-Type")
+    $res.Headers.Add("Access-Control-Allow-Headers", "Content-Type, Accept")
     $res.Headers.Add("Access-Control-Allow-Private-Network", "true")
+    $res.Headers.Add("Vary", "Origin")
     $res.ContentType = "application/json; charset=utf-8"
 
     if ($req.HttpMethod -eq "OPTIONS") {
@@ -209,7 +225,9 @@ while ($listener.IsListening) {
     $outJson = '{"ok":true}'
 
     try {
-      if ($req.HttpMethod -eq "GET" -and ($path -eq "/printers" -or $path -eq "")) {
+      if ($req.HttpMethod -eq "GET" -and $path -eq "/health") {
+        $outJson = '{"ok":true,"bridge":true}'
+      } elseif ($req.HttpMethod -eq "GET" -and ($path -eq "/printers" -or $path -eq "")) {
         $outJson = Get-PrintersPayload
       } elseif ($req.HttpMethod -eq "POST" -and $path -eq "/print") {
         $reader = New-Object System.IO.StreamReader($req.InputStream, [System.Text.Encoding]::UTF8)
