@@ -96,7 +96,10 @@ export function LabelSizeSetting({ onSaved }: LabelSizeSettingProps) {
   const preview = toSettings();
   const rollWidth = labelRollWidthMm(preview);
   const isActivePreset = (p: (typeof LABEL_SIZE_PRESETS)[number]) =>
-    saved.widthMm === p.widthMm && saved.heightMm === p.heightMm && saved.across === p.across;
+    saved.widthMm === p.widthMm &&
+    saved.heightMm === p.heightMm &&
+    saved.across === p.across &&
+    (p.gapMm === 0) === (saved.gapMm === 0);
 
   const numberInput = (field: DraftField, label: string, step = "0.5") => (
     <label className="flex flex-col gap-0.5">
@@ -138,7 +141,12 @@ export function LabelSizeSetting({ onSaved }: LabelSizeSettingProps) {
             type="button"
             onClick={() => {
               setAcross(p.across as 1 | 2 | 3);
-              save({ widthMm: p.widthMm, heightMm: p.heightMm, across: p.across as 1 | 2 | 3 });
+              save({
+                widthMm: p.widthMm,
+                heightMm: p.heightMm,
+                across: p.across as 1 | 2 | 3,
+                gapMm: p.gapMm,
+              });
             }}
             className={`rounded-lg px-2 py-1 font-bold cursor-pointer ${
               isActivePreset(p)
@@ -173,8 +181,9 @@ export function LabelSizeSetting({ onSaved }: LabelSizeSettingProps) {
 
       <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
         <p className="text-[10.5px] leading-snug text-slate-600">
-          Roll width: <strong>{rollWidth}mm</strong> (max {LABEL_MAX_ROLL_WIDTH_MM}mm). Gap{" "}
-          <strong>0</strong> = continuous roll. Label roll ke liye printer ko{" "}
+          Roll width: <strong>{rollWidth}mm</strong> (max {LABEL_MAX_ROLL_WIDTH_MM}mm).{" "}
+          <strong>3 inch / 2 inch roll</strong> = plain roll (gap 0), har tag utni{" "}
+          <strong>Height</strong> ka niklega. Label/tag print ke liye printer{" "}
           <strong>Label (EZD) mode</strong> me rakhein.
         </p>
         <div className="flex items-center gap-1.5">

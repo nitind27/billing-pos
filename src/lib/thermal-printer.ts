@@ -108,8 +108,8 @@ export const PAPER_WIDTH_MIN_MM = 40;
 /** 3 inch / 80mm heads print at most 576 dots = 72mm. */
 export const PAPER_WIDTH_MAX_MM = 72;
 export const PAPER_WIDTH_PRESETS = [
-  { widthMm: 72, label: "3 inch roll", hint: "72mm" },
-  { widthMm: 56, label: "2 inch roll", hint: "56mm" },
+  { widthMm: 72, label: "3 inch roll", hint: "72 x 300mm" },
+  { widthMm: 56, label: "2 inch roll", hint: "56 x 300mm" },
 ] as const;
 export const PAPER_WIDTH_CHANGE_EVENT = "vb-paper-width-change";
 export const LOCAL_PRINT_BRIDGE_URL = "http://127.0.0.1:9123";
@@ -360,15 +360,19 @@ export const DEFAULT_LABEL_SETTINGS: LabelPrintSettings = {
   density: 10,
 };
 export const LABEL_SIZE_PRESETS: Array<
-  Pick<LabelPrintSettings, "widthMm" | "heightMm" | "across"> & { label: string }
+  Pick<LabelPrintSettings, "widthMm" | "heightMm" | "across" | "gapMm"> & {
+    label: string;
+  }
 > = [
-  { label: "50 x 25 mm", widthMm: 50, heightMm: 25, across: 1 },
-  { label: "38 x 25 mm", widthMm: 38, heightMm: 25, across: 1 },
-  { label: "40 x 30 mm", widthMm: 40, heightMm: 30, across: 1 },
-  { label: "50 x 30 mm", widthMm: 50, heightMm: 30, across: 1 },
-  { label: "60 x 40 mm", widthMm: 60, heightMm: 40, across: 1 },
-  { label: "2-up 33 x 22 mm", widthMm: 33, heightMm: 22, across: 2 },
-  { label: "2-up 35 x 25 mm", widthMm: 35, heightMm: 25, across: 2 },
+  { label: "3 inch roll (72mm)", widthMm: 72, heightMm: 40, across: 1, gapMm: 0 },
+  { label: "2 inch roll (56mm)", widthMm: 56, heightMm: 40, across: 1, gapMm: 0 },
+  { label: "50 x 25 mm", widthMm: 50, heightMm: 25, across: 1, gapMm: 2 },
+  { label: "38 x 25 mm", widthMm: 38, heightMm: 25, across: 1, gapMm: 2 },
+  { label: "40 x 30 mm", widthMm: 40, heightMm: 30, across: 1, gapMm: 2 },
+  { label: "50 x 30 mm", widthMm: 50, heightMm: 30, across: 1, gapMm: 2 },
+  { label: "60 x 40 mm", widthMm: 60, heightMm: 40, across: 1, gapMm: 2 },
+  { label: "2-up 33 x 22 mm", widthMm: 33, heightMm: 22, across: 2, gapMm: 2 },
+  { label: "2-up 35 x 25 mm", widthMm: 35, heightMm: 25, across: 2, gapMm: 2 },
 ];
 
 export function normalizeLabelSettings(
