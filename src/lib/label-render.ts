@@ -40,12 +40,44 @@ function fitFont(
     s -= 1;
     ctx.font = `${weight} ${s}px ${FONT_FAMILY}`;
   }
-  if (ctx.measureText(text).width <= maxWidth) return { text, size: s };
+  return { text: ellipsize(ctx, text, maxWidth), size: s };
+}
+
+function ellipsize(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string {
+  if (ctx.measureText(text).width <= maxWidth) return text;
   let cut = text;
   while (cut.length > 1 && ctx.measureText(`${cut}…`).width > maxWidth) {
     cut = cut.slice(0, -1);
   }
-  return { text: `${cut.trimEnd()}…`, size: s };
+  return `${cut.trimEnd()}…`;
+}
+
+/** Word-wraps with the current ctx font; the last line gets an ellipsis if text remains. */
+function wrapLines(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  maxWidth: number,
+  maxLines: number
+): string[] {
+  if (maxLines <= 1) return [ellipsize(ctx, text.trim(), maxWidth)];
+  const words = text.split(/\s+/).filter(Boolean);
+  const lines: string[] = [];
+  let cur = "";
+  for (let i = 0; i < words.length; i++) {
+    const next = cur ? `${cur} ${words[i]}` : words[i];
+    if (!cur || ctx.measureText(next).width <= maxWidth) {
+      cur = next;
+      continue;
+    }
+    lines.push(cur);
+    if (lines.length === maxLines - 1) {
+      cur = words.slice(i).join(" ");
+      break;
+    }
+    cur = words[i];
+  }
+  if (cur) lines.push(cur);
+  return lines.slice(0, maxLines).map((l) => ellipsize(ctx, l, maxWidth));
 }
 
 function drawBarcode(
@@ -98,58 +130,94 @@ function drawSingleLabel(
 ) {
   const w = Math.round(settings.widthMm * LABEL_DOTS_PER_MM);
   const h = Math.round(settings.heightMm * LABEL_DOTS_PER_MM);
-  const pad = clamp(Math.round(Math.min(w, h) * 0.04), 6, 16);
-  const innerW = w - pad * 2;
+  // Keep ~2mm clear at the sides and ~1.5mm top/bottom so slight roll drift never clips text.
+  const padX = clamp(Math.round(w * 0.04), 10, 16);
+  const padY = clamp(Math.round(h * 0.05), 8, 14);
+  const innerW = w - padX * 2;
+  const innerH = h - padY * 2;
   const cx = x0 + w / 2;
 
   const storeSize = Math.round(clamp(h * 0.075, 12, 22));
-  const nameSize = Math.round(clamp(h * 0.1, 14, 30));
+  const nameSize = Math.round(clamp(h * 0.09, 14, 28));
   const detailSize = Math.round(clamp(h * 0.07, 12, 20));
-  const priceSize = Math.round(clamp(h * 0.115, 16, 36));
+  const priceSize = Math.round(clamp(h * 0.12, 16, 36));
   const codeSize = Math.round(clamp(h * 0.065, 11, 18));
-  const minBarcode = Math.round(clamp(h * 0.28, 40, 140));
+  const hasBarcode = Boolean(product.barcode);
+  const minBarcode = hasBarcode ? Math.round(clamp(h * 0.28, 44, 140)) : 0;
 
   const detail =
-    [product.packSize, product.size ? `Size: ${product.size}` : null, product.color]
+    [
+      product.brand,
+      product.packSize,
+      product.size ? `Size: ${product.size}` : null,
+      product.color,
+    ]
       .filter(Boolean)
-      .join(" · ") || "";
-  const showStore =
-    opts.showStoreName && Boolean(store?.name) && h >= 20 * LABEL_DOTS_PER_MM;
-  let showDetail = Boolean(detail) && h >= 25 * LABEL_DOTS_PER_MM;
+      .join(" · ") || (product.sku ? `SKU: ${product.sku}` : "");
+  const storeName = opts.showStoreName ? store?.name?.trim() || "" : "";
 
-  const textHeight = () =>
-    (showStore ? storeSize + 4 : 0) +
-    nameSize + 4 +
-    (showDetail ? detailSize + 3 : 0) +
-    priceSize + 4;
-  if (h - pad * 2 - textHeight() < minBarcode) showDetail = false;
+  const layouts = [
+    { store: true, nameLines: 2, detail: true },
+    { store: true, nameLines: 1, detail: true },
+    { store: false, nameLines: 2, detail: true },
+    { store: false, nameLines: 1, detail: true },
+    { store: false, nameLines: 1, detail: false },
+  ];
+  ctx.font = `bold ${nameSize}px ${FONT_FAMILY}`;
+  const measure = (l: (typeof layouts)[number]) => {
+    const nameLines = wrapLines(ctx, product.name, innerW, l.nameLines);
+    const showStore = l.store && Boolean(storeName);
+    const showDetail = l.detail && Boolean(detail);
+    const textH =
+      (showStore ? storeSize + 5 : 0) +
+      nameLines.length * (nameSize + 2) +
+      2 +
+      (showDetail ? detailSize + 3 : 0) +
+      priceSize +
+      4;
+    return { nameLines, showStore, showDetail, fits: innerH - textH >= minBarcode };
+  };
+  let plan = measure(layouts[layouts.length - 1]);
+  for (const l of layouts) {
+    const m = measure(l);
+    if (m.fits) {
+      plan = m;
+      break;
+    }
+  }
 
   ctx.fillStyle = "#000000";
   ctx.textAlign = "center";
   ctx.textBaseline = "top";
-  let y = pad;
+  let y = padY;
 
-  if (showStore && store?.name) {
-    const f = fitFont(ctx, store.name.toUpperCase(), innerW, storeSize, "bold", 10);
+  if (plan.showStore) {
+    const f = fitFont(ctx, storeName.toUpperCase(), innerW, storeSize, "bold", 10);
     ctx.fillText(f.text, cx, y);
     y += storeSize + 2;
-    ctx.fillRect(x0 + pad, y, innerW, 1);
+    ctx.fillRect(x0 + padX, y, innerW, 1);
     y += 3;
   }
 
-  const name = fitFont(ctx, product.name, innerW, nameSize, "bold", 12);
-  ctx.fillText(name.text, cx, y);
-  y += nameSize + 4;
+  ctx.font = `bold ${nameSize}px ${FONT_FAMILY}`;
+  for (const line of plan.nameLines) {
+    ctx.fillText(line, cx, y);
+    y += nameSize + 2;
+  }
+  y += 2;
 
-  if (showDetail) {
+  if (plan.showDetail) {
     const f = fitFont(ctx, detail, innerW, detailSize, "normal", 10);
     ctx.fillText(f.text, cx, y);
     y += detailSize + 3;
   }
 
-  const price = rupees(product.sellingPrice);
-  const mrp =
-    opts.showMrp && product.mrp > product.sellingPrice ? `MRP ${rupees(product.mrp)}` : "";
+  const discounted = product.mrp > product.sellingPrice;
+  const price =
+    opts.showMrp && !discounted && product.mrp > 0
+      ? `MRP ${rupees(product.sellingPrice)}`
+      : rupees(product.sellingPrice);
+  const mrp = opts.showMrp && discounted ? `MRP ${rupees(product.mrp)}` : "";
   ctx.font = `bold ${priceSize}px ${FONT_FAMILY}`;
   const priceW = ctx.measureText(price).width;
   const mrpSize = Math.round(priceSize * 0.62);
@@ -171,7 +239,7 @@ function drawSingleLabel(
   }
   y += priceSize + 4;
 
-  drawBarcode(ctx, product.barcode, cx, y, innerW, h - pad - y, codeSize);
+  drawBarcode(ctx, product.barcode, cx, y, innerW, h - padY - y, codeSize);
 }
 
 /** Renders one printer row (1–3 labels side by side) as a pure black/white canvas. */

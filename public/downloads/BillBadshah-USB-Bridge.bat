@@ -238,6 +238,15 @@ function Get-PrinterLanguage([string]$printerName) {
 
 $script:LabelModeHelp = "Printer abhi Receipt (ESC) mode me hai. Label ke liye: printer ON -> Setting 3 baar -> Feed 3 baar -> Setting dabate rahein jab tak EZD (Label) mode aaye -> Setting dabakar confirm. Label roll lagakar phir Print karein."
 
+function Get-LabelShiftDots($job) {
+  $x = if ($null -ne $job.offsetXMm) { [double]$job.offsetXMm } else { 0 }
+  $y = if ($null -ne $job.offsetYMm) { [double]$job.offsetYMm } else { 0 }
+  return @{
+    X = [int][Math]::Round([Math]::Min(15, [Math]::Max(0, $x)) * 8)
+    Y = [int][Math]::Round([Math]::Min(5, [Math]::Max(-5, $y)) * 8)
+  }
+}
+
 function New-TsplLabelBytes($job) {
   $widthMm = [double]$job.widthMm
   $heightMm = [double]$job.heightMm
@@ -246,12 +255,14 @@ function New-TsplLabelBytes($job) {
     throw "Label size galat hai ($widthMm x $heightMm mm)."
   }
   $inv = [Globalization.CultureInfo]::InvariantCulture
+  $shift = Get-LabelShiftDots $job
   $ms = New-Object System.IO.MemoryStream
   $header = @(
     'SET CUTTER OFF',
     'SET TEAR ON',
     'DIRECTION 0,0',
-    'REFERENCE 0,0',
+    ('REFERENCE {0},0' -f $shift.X),
+    ('SHIFT {0}' -f $shift.Y),
     'OFFSET 0.00 mm',
     ('GAP {0} mm,0 mm' -f $gapMm.ToString('0.##', $inv)),
     ('SIZE {0} mm,{1} mm' -f $widthMm.ToString('0.##', $inv), $heightMm.ToString('0.##', $inv))
@@ -291,6 +302,7 @@ function New-ZplLabelBytes($job) {
   $gapMm = if ($null -ne $job.gapMm) { [double]$job.gapMm } else { 2 }
   $media = if ($gapMm -gt 0) { 'Y' } else { 'N' }
   $darkness = if ($job.density) { [Math]::Min(30, [Math]::Max(0, [int]$job.density * 2)) } else { 20 }
+  $shift = Get-LabelShiftDots $job
   $sb = New-Object System.Text.StringBuilder
   $total = 0
   foreach ($row in @($job.rows)) {
@@ -309,7 +321,8 @@ function New-ZplLabelBytes($job) {
     $hex = [BitConverter]::ToString($mono.Data).Replace('-', '')
     $len = $mono.Data.Length
     [void]$sb.Append("~SD$darkness`r`n")
-    [void]$sb.Append("^XA^MTD^MN$media^PW$($mono.WidthBytes * 8)^LL$($mono.Height)^LH0,0`r`n")
+    $pw = [Math]::Min(576, $mono.WidthBytes * 8 + $shift.X)
+    [void]$sb.Append("^XA^MTD^MN$media^PW$pw^LL$($mono.Height)^LH$($shift.X),0^LT$($shift.Y)`r`n")
     [void]$sb.Append("^FO0,0^GFA,$len,$len,$($mono.WidthBytes),$hex^FS`r`n")
     [void]$sb.Append("^PQ$copies^XZ`r`n")
   }
@@ -347,6 +360,14 @@ function Invoke-BridgeLabelPrint($job) {
     [IO.File]::WriteAllBytes((Join-Path $env:TEMP 'billbadshah-last-labels.prn'), $payload)
     return
   }
+  try {
+    [IO.File]::WriteAllBytes((Join-Path $env:TEMP 'billbadshah-last-labels-sent.prn'), $payload)
+    $firstRow = @($job.rows) | Select-Object -First 1
+    if ($firstRow -and $firstRow.pngBase64) {
+      $firstPng = ([string]$firstRow.pngBase64) -replace '^data:image/\w+;base64,', ''
+      [IO.File]::WriteAllBytes((Join-Path $env:TEMP 'billbadshah-last-label-sent.png'), [Convert]::FromBase64String($firstPng))
+    }
+  } catch {}
   [BbRawSpoolPrinter]::SendBytes($printerName, $payload)
 }
 
@@ -703,7 +724,7 @@ while ($listener.IsListening) {
 
     try {
       if ($req.HttpMethod -eq "GET" -and $path -eq "/health") {
-        $outJson = '{"ok":true,"bridge":true,"version":6,"modeDetect":true,"labels":true,"modeConfirm":true,"zpl":true}'
+        $outJson = '{"ok":true,"bridge":true,"version":7,"modeDetect":true,"labels":true,"modeConfirm":true,"zpl":true}'
       } elseif ($req.HttpMethod -eq "GET" -and ($path -eq "/printers" -or $path -eq "")) {
         $outJson = Get-PrintersPayload
       } elseif ($req.HttpMethod -eq "POST" -and $path -eq "/print") {

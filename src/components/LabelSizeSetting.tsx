@@ -31,17 +31,30 @@ interface LabelSizeSettingProps {
   onSaved?: (settings: LabelPrintSettings) => void;
 }
 
-type DraftField = "widthMm" | "heightMm" | "gapMm" | "acrossGapMm" | "density";
+type DraftField =
+  | "widthMm"
+  | "heightMm"
+  | "gapMm"
+  | "acrossGapMm"
+  | "density"
+  | "offsetXMm"
+  | "offsetYMm";
+
+function toDraft(s: LabelPrintSettings): Record<DraftField, string> {
+  return {
+    widthMm: String(s.widthMm),
+    heightMm: String(s.heightMm),
+    gapMm: String(s.gapMm),
+    acrossGapMm: String(s.acrossGapMm),
+    density: String(s.density),
+    offsetXMm: String(s.offsetXMm),
+    offsetYMm: String(s.offsetYMm),
+  };
+}
 
 export function LabelSizeSetting({ onSaved }: LabelSizeSettingProps) {
   const saved = useLabelSettings();
-  const [draft, setDraft] = useState<Record<DraftField, string>>(() => ({
-    widthMm: String(saved.widthMm),
-    heightMm: String(saved.heightMm),
-    gapMm: String(saved.gapMm),
-    acrossGapMm: String(saved.acrossGapMm),
-    density: String(saved.density),
-  }));
+  const [draft, setDraft] = useState<Record<DraftField, string>>(() => toDraft(saved));
   const [across, setAcross] = useState<1 | 2 | 3>(saved.across);
   const [flash, setFlash] = useState<{ ok: boolean; text: string } | null>(null);
   const [calibrating, setCalibrating] = useState(false);
@@ -53,6 +66,8 @@ export function LabelSizeSetting({ onSaved }: LabelSizeSettingProps) {
       gapMm: Number(draft.gapMm),
       acrossGapMm: Number(draft.acrossGapMm),
       density: Number(draft.density),
+      offsetXMm: Number(draft.offsetXMm),
+      offsetYMm: Number(draft.offsetYMm),
       across,
       ...over,
     });
@@ -60,13 +75,7 @@ export function LabelSizeSetting({ onSaved }: LabelSizeSettingProps) {
 
   function save(over?: Partial<LabelPrintSettings>) {
     const next = setSavedLabelSettings(toSettings(over));
-    setDraft({
-      widthMm: String(next.widthMm),
-      heightMm: String(next.heightMm),
-      gapMm: String(next.gapMm),
-      acrossGapMm: String(next.acrossGapMm),
-      density: String(next.density),
-    });
+    setDraft(toDraft(next));
     setAcross(next.across);
     setFlash({ ok: true, text: "Saved" });
     window.setTimeout(() => setFlash(null), 2200);
@@ -177,7 +186,13 @@ export function LabelSizeSetting({ onSaved }: LabelSizeSettingProps) {
         </label>
         {across > 1 && numberInput("acrossGapMm", "Side gap (mm)")}
         {numberInput("density", "Darkness 1-15", "1")}
+        {numberInput("offsetXMm", "Right shift (mm)")}
+        {numberInput("offsetYMm", "Down shift (mm)")}
       </div>
+      <p className="mt-1 text-[10px] leading-snug text-slate-500">
+        Print label par left/right ya upar/neeche khiska ho to shift set karke Save karein
+        (Right 0–15mm, Down −5 se +5mm).
+      </p>
 
       <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
         <p className="text-[10.5px] leading-snug text-slate-600">

@@ -345,6 +345,10 @@ export interface LabelPrintSettings {
   acrossGapMm: number;
   /** 1–15 print darkness. */
   density: number;
+  /** Moves the print right on the roll (0–15mm), for rolls the printer centers. */
+  offsetXMm: number;
+  /** Moves the print down (+) or up (−) on each label, ±5mm. */
+  offsetYMm: number;
 }
 
 const STORAGE_LABEL_SETTINGS = "vb_label_settings";
@@ -358,6 +362,8 @@ export const DEFAULT_LABEL_SETTINGS: LabelPrintSettings = {
   across: 1,
   acrossGapMm: 2,
   density: 10,
+  offsetXMm: 0,
+  offsetYMm: 0,
 };
 export const LABEL_SIZE_PRESETS: Array<
   Pick<LabelPrintSettings, "widthMm" | "heightMm" | "across" | "gapMm"> & {
@@ -396,6 +402,10 @@ export function normalizeLabelSettings(
     across,
     acrossGapMm,
     density: Math.round(Math.min(15, Math.max(1, num(input.density, 10)))),
+    offsetXMm:
+      Math.round(Math.min(15, Math.max(0, num(input.offsetXMm, 0))) * 10) / 10,
+    offsetYMm:
+      Math.round(Math.min(5, Math.max(-5, num(input.offsetYMm, 0))) * 10) / 10,
   };
 }
 
@@ -508,6 +518,8 @@ export async function printLabelsViaBridge(opts: {
     heightMm: settings.heightMm,
     gapMm: settings.gapMm,
     density: settings.density,
+    offsetXMm: settings.offsetXMm,
+    offsetYMm: settings.offsetYMm,
     rows: opts.rows,
     confirmMode: Boolean(opts.confirmMode),
   });
