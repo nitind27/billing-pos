@@ -266,7 +266,7 @@ export async function POST(request: Request) {
       resolveStoreCategoryMeta({
         category: created.category,
         businessCategoryCode: created.businessCategoryCode,
-      }).name;
+      }).label;
 
     const reqUrl = new URL(request.url);
     const forwardedProto = request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim();
