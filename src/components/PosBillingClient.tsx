@@ -130,7 +130,7 @@ interface PosBillingClientProps {
   initialCategoryCounts: CategoryCount[];
 }
 
-const PAGE_SIZE = 24;
+const PAGE_SIZE = 40;
 const PAYMENT_MODES: PaymentMode[] = ["CASH", "UPI", "CARD", "SPLIT", "CREDIT"];
 
 export function PosBillingClient({
@@ -161,7 +161,25 @@ export function PosBillingClient({
   const [search, setSearch] = useState("");
   const [activeCategory, setActiveCategory] = useState("ALL");
   const [activeSize, setActiveSize] = useState("ALL");
-  const [catalogLayout, setCatalogLayout] = useState<"GRID" | "LIST">("GRID");
+  const [catalogLayout, setCatalogLayout] = useState<"GRID" | "LIST">("LIST");
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem("vb_pos_catalog_layout");
+      if (saved === "GRID" || saved === "LIST") setCatalogLayout(saved);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  function switchCatalogLayout(next: "GRID" | "LIST") {
+    setCatalogLayout(next);
+    try {
+      window.localStorage.setItem("vb_pos_catalog_layout", next);
+    } catch {
+      // ignore
+    }
+  }
   const [docType, setDocType] = useState<"TAX_INVOICE" | "ESTIMATE">("TAX_INVOICE");
   const [cart, setCart] = useState<CartLine[]>([]);
   const [heldBills, setHeldBills] = useState<HeldBill[]>([]);
@@ -342,6 +360,16 @@ export function PosBillingClient({
         setHasMore(filtered.length > opts.pageNum * PAGE_SIZE);
         setPage(opts.pageNum);
       };
+
+      const cachedPool = offlineSync?.snapshot?.products ?? [];
+      if (
+        cachedPool.length > 0 &&
+        (!opts.append || cachedPool.length >= opts.pageNum * PAGE_SIZE)
+      ) {
+        filterOffline();
+        setLoadingCatalog(false);
+        return;
+      }
 
       setLoadingCatalog(true);
       try {
@@ -1661,8 +1689,8 @@ export function PosBillingClient({
         >
           {/* Search & Scanner Toolbar */}
           <div className="shrink-0 space-y-2 border-b border-slate-200 bg-white p-3">
-            <div className="relative flex flex-wrap items-center gap-2 sm:flex-nowrap">
-              <div className="relative min-w-[200px] flex-1">
+            <div className="relative flex flex-wrap items-center gap-2">
+              <div className="relative min-w-[230px] flex-1">
                 <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                 <input
                   ref={searchInputRef}
@@ -1686,7 +1714,7 @@ export function PosBillingClient({
                       ? "Scan barcode or search item, brand, pack size... [F2]"
                       : "Scan hang-tag barcode or search garment, size, color, SKU... [F2]"
                   }
-                  className="w-full rounded-xl border border-slate-300 bg-slate-50 py-2.5 pl-9 pr-8 text-sm text-slate-900 outline-none transition focus:border-emerald-600 focus:bg-white focus:ring-2 focus:ring-emerald-100"
+                  className="w-full rounded-xl border border-slate-300 bg-slate-50 py-2 pl-9 pr-8 text-sm text-slate-900 outline-none transition focus:border-emerald-600 focus:bg-white focus:ring-2 focus:ring-emerald-100"
                 />
                 {search && (
                   <button
@@ -1700,14 +1728,15 @@ export function PosBillingClient({
                 )}
               </div>
 
+              <div className="flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => setScannerOpen(true)}
-                className="flex shrink-0 items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-2.5 text-xs font-semibold text-white transition hover:bg-emerald-600 cursor-pointer"
+                className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl bg-slate-900 px-3 py-2 text-xs font-semibold text-white transition hover:bg-emerald-600 cursor-pointer"
                 title="Open Camera Barcode Scanner (F6)"
               >
                 <Camera className="h-4 w-4 text-emerald-400" />
-                <span className="hidden sm:inline">
+                <span>
                   {lookingUp ? "Looking up..." : "Scan [F6]"}
                 </span>
               </button>
@@ -1715,7 +1744,7 @@ export function PosBillingClient({
               <button
                 type="button"
                 onClick={() => setUsbModalOpen(true)}
-                className={`flex shrink-0 items-center gap-1.5 rounded-xl border px-3 py-2.5 text-xs font-semibold transition cursor-pointer ${
+                className={`flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border px-2.5 py-2 text-xs font-semibold transition cursor-pointer ${
                   usbPrinterReady
                     ? "border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
                     : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
@@ -1728,7 +1757,7 @@ export function PosBillingClient({
               >
                 <Printer className="h-4 w-4 text-emerald-600" />
                 <span className="hidden xl:inline">
-                  {usbPrinterReady ? "USB Ready" : "USB Printer"}
+                  {usbPrinterReady ? "USB Ready" : "USB"}
                 </span>
               </button>
 
@@ -1736,7 +1765,7 @@ export function PosBillingClient({
                 <button
                   type="button"
                   onClick={scannerSync.openPairModal}
-                  className={`flex shrink-0 items-center gap-1.5 rounded-xl border px-3 py-2.5 text-xs font-semibold transition cursor-pointer ${
+                  className={`flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border px-2.5 py-2 text-xs font-semibold transition cursor-pointer ${
                     scannerSync.station?.phoneConnected
                       ? "border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
                       : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
@@ -1753,11 +1782,11 @@ export function PosBillingClient({
                 <button
                   type="button"
                   onClick={() => setReturnModalOpen(true)}
-                  className="flex shrink-0 items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2.5 text-xs font-semibold text-indigo-800 transition hover:bg-indigo-100 cursor-pointer"
+                  className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-indigo-200 bg-indigo-50 px-2.5 py-2 text-xs font-semibold text-indigo-800 transition hover:bg-indigo-100 cursor-pointer"
                   title="Product Return & Exchange (With Bill QR / Barcode Scan)"
                 >
                   <ArrowLeftRight className="h-4 w-4 text-indigo-600" />
-                  <span className="hidden sm:inline">Return / Exch</span>
+                  <span className="hidden sm:inline">Return</span>
                 </button>
               )}
 
@@ -1765,7 +1794,7 @@ export function PosBillingClient({
                 <button
                   type="button"
                   onClick={() => setVoiceOpen((v) => !v)}
-                  className={`flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-2.5 text-xs font-bold transition cursor-pointer ${
+                  className={`flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-2.5 py-2 text-xs font-bold transition cursor-pointer ${
                     voiceOpen || voiceListening
                       ? "bg-rose-600 text-white"
                       : "border border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
@@ -1773,14 +1802,14 @@ export function PosBillingClient({
                   title="Voice Billing (Mic — Bol kar bill banayein)"
                 >
                   <Mic className="h-4 w-4" />
-                  <span className="hidden md:inline">Voice Bill</span>
+                  <span className="hidden md:inline">Voice</span>
                 </button>
               )}
 
               <button
                 type="button"
                 onClick={() => setLooseModalOpen(true)}
-                className="hidden shrink-0 items-center gap-1 rounded-xl border border-amber-300 bg-amber-50 px-2.5 py-2.5 text-xs font-bold text-amber-900 hover:bg-amber-100 sm:flex cursor-pointer"
+                className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border border-amber-300 bg-amber-50 px-2.5 py-2 text-xs font-bold text-amber-900 hover:bg-amber-100 cursor-pointer"
                 title={
                   feat.isServiceIndustry
                     ? "Add Custom Service / Charge directly to bill"
@@ -1791,31 +1820,32 @@ export function PosBillingClient({
                 {feat.isServiceIndustry ? "Custom" : "Loose"}
               </button>
 
-              <div className="hidden rounded-xl border border-slate-200 bg-slate-100 p-0.5 sm:flex">
+              <div className="flex rounded-xl border border-slate-200 bg-slate-100 p-0.5">
                 <button
                   type="button"
-                  onClick={() => setCatalogLayout("GRID")}
-                  className={`rounded-lg p-2 cursor-pointer ${
-                    catalogLayout === "GRID"
-                      ? "bg-white text-slate-900 shadow-xs"
-                      : "text-slate-500"
-                  }`}
-                  title="Grid View"
-                >
-                  <LayoutGrid className="h-4 w-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCatalogLayout("LIST")}
-                  className={`rounded-lg p-2 cursor-pointer ${
+                  onClick={() => switchCatalogLayout("LIST")}
+                  className={`rounded-lg p-1.5 cursor-pointer ${
                     catalogLayout === "LIST"
                       ? "bg-white text-slate-900 shadow-xs"
                       : "text-slate-500"
                   }`}
-                  title="Compact List View"
+                  title="Fast Table View (Best for Large Stock)"
                 >
                   <List className="h-4 w-4" />
                 </button>
+                <button
+                  type="button"
+                  onClick={() => switchCatalogLayout("GRID")}
+                  className={`rounded-lg p-1.5 cursor-pointer ${
+                    catalogLayout === "GRID"
+                      ? "bg-white text-slate-900 shadow-xs"
+                      : "text-slate-500"
+                  }`}
+                  title="Compact Tile Grid View"
+                >
+                  <LayoutGrid className="h-4 w-4" />
+                </button>
+              </div>
               </div>
 
               {searchFocused && searchSuggestions.length > 0 && (
@@ -2080,13 +2110,175 @@ export function PosBillingClient({
               </div>
             )}
 
-            <div
-              className={
-                catalogLayout === "LIST"
-                  ? "flex flex-col gap-1.5"
-                  : "grid grid-cols-2 gap-2.5 sm:grid-cols-3 xl:grid-cols-4"
-              }
-            >
+            {catalogLayout === "LIST" && displayedProducts.length > 0 && (
+              <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
+                <div className="grid grid-cols-12 items-center gap-2 border-b border-slate-200 bg-slate-50 px-3 py-2 text-[10.5px] font-extrabold uppercase tracking-wider text-slate-500">
+                  <div className="col-span-6 sm:col-span-6">
+                    Item / Variant / Barcode
+                  </div>
+                  <div className="col-span-2 text-center">Stock</div>
+                  <div className="col-span-2 text-right">Rate</div>
+                  <div className="col-span-2 text-right">Bill</div>
+                </div>
+                <div className="divide-y divide-slate-100">
+                  {displayedProducts.map((p) => {
+                    const inCart = cart.find((c) => c.product.id === p.id);
+                    const isSvc = isServiceUnit(p.unit);
+                    const lowStock = !isSvc && p.stockQty <= p.lowStockAt;
+                    const outOfStock = !isSvc && p.stockQty <= 0;
+                    const atMaxStock =
+                      !isSvc &&
+                      !outOfStock &&
+                      Boolean(inCart && inCart.qty >= p.stockQty);
+                    const isRowDisabled = outOfStock || atMaxStock;
+                    const offPct =
+                      p.mrp > p.sellingPrice
+                        ? Math.round(((p.mrp - p.sellingPrice) / p.mrp) * 100)
+                        : 0;
+                    const variantText = p.packSize || p.size || p.brand || "";
+                    const isWeightRow = isProductWeightSold(
+                      p.unit,
+                      p.allowDecimalQty
+                    );
+
+                    return (
+                      <div
+                        key={p.id}
+                        onClick={() => {
+                          if (!isRowDisabled) addToCart(p);
+                        }}
+                        className={`grid grid-cols-12 items-center gap-2 px-3 py-2 transition ${
+                          isRowDisabled
+                            ? "bg-slate-50/70 opacity-60"
+                            : "cursor-pointer hover:bg-emerald-50/60"
+                        } ${inCart ? "bg-emerald-50/40" : ""}`}
+                      >
+                        <div className="col-span-6 flex min-w-0 items-center gap-2.5">
+                          {p.imageUrl && (
+                            <ProductThumb
+                              src={p.imageUrl}
+                              alt={p.name}
+                              sizeClass="h-8 w-8 shrink-0"
+                              roundedClass="rounded-md"
+                            />
+                          )}
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5">
+                              {p.shortcode && (
+                                <span className="shrink-0 rounded bg-slate-900 px-1 py-0.2 font-mono text-[9px] font-bold text-amber-300">
+                                  #{p.shortcode}
+                                </span>
+                              )}
+                              <span className="truncate text-[12.5px] font-bold text-slate-900">
+                                {p.name}
+                              </span>
+                            </div>
+                            <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[10.5px] text-slate-500">
+                              <span className="truncate">{p.category}</span>
+                              {variantText && (
+                                <>
+                                  <span>·</span>
+                                  <span className="font-semibold text-slate-700">
+                                    {variantText}
+                                  </span>
+                                </>
+                              )}
+                              {p.barcode && (
+                                <>
+                                  <span className="hidden sm:inline">·</span>
+                                  <span className="hidden sm:inline font-mono text-[10px] text-slate-400">
+                                    {p.barcode}
+                                  </span>
+                                </>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="col-span-2 flex justify-center">
+                          <span
+                            className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-bold tabular-nums ${
+                              isSvc
+                                ? "bg-indigo-50 text-indigo-700"
+                                : outOfStock
+                                ? "bg-rose-100 text-rose-700"
+                                : lowStock
+                                ? "bg-amber-100 text-amber-800"
+                                : "bg-emerald-50 text-emerald-700"
+                            }`}
+                          >
+                            {isSvc
+                              ? "Service"
+                              : outOfStock
+                              ? "Out"
+                              : `${p.stockQty} ${p.unit}`}
+                          </span>
+                        </div>
+
+                        <div className="col-span-2 text-right">
+                          <div className="text-[12.5px] font-extrabold text-slate-900 tabular-nums whitespace-nowrap">
+                            {formatINR(p.sellingPrice)}
+                            <span className="text-[10px] font-medium text-slate-500">
+                              /{p.unit}
+                            </span>
+                          </div>
+                          {p.mrp > p.sellingPrice && (
+                            <div className="flex items-center justify-end gap-1 text-[9.5px]">
+                              <span className="text-slate-400 line-through tabular-nums">
+                                {formatINR(p.mrp)}
+                              </span>
+                              {offPct > 0 && (
+                                <span className="font-bold text-emerald-700">
+                                  -{offPct}%
+                                </span>
+                              )}
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="col-span-2 flex items-center justify-end gap-1">
+                          {!isRowDisabled && isWeightRow && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openWeightEditor(p);
+                              }}
+                              title="Sell by ₹ Amount, Grams or Custom Price"
+                              className="whitespace-nowrap rounded-md border border-amber-300 bg-amber-50 px-1.5 py-1 text-[10px] font-bold text-amber-900 hover:bg-amber-100 cursor-pointer"
+                            >
+                              ₹/g
+                            </button>
+                          )}
+                          <span
+                            className={`whitespace-nowrap rounded-lg px-2.5 py-1 text-[11px] font-bold tabular-nums ${
+                              atMaxStock
+                                ? "bg-amber-600 text-white"
+                                : outOfStock
+                                ? "bg-slate-200 text-slate-500"
+                                : inCart
+                                ? "bg-emerald-600 text-white"
+                                : "bg-slate-900 text-white"
+                            }`}
+                          >
+                            {outOfStock
+                              ? "Out"
+                              : atMaxStock
+                              ? `${inCart?.qty} MAX`
+                              : inCart
+                              ? `✓ ${inCart.qty}`
+                              : "+ Add"}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {catalogLayout === "GRID" && (
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 xl:grid-cols-4">
               {displayedProducts.map((p) => {
                 const inCart = cart.find((c) => c.product.id === p.id);
                 const isSvc = isServiceUnit(p.unit);
@@ -2099,46 +2291,7 @@ export function PosBillingClient({
                   p.mrp > p.sellingPrice
                     ? Math.round(((p.mrp - p.sellingPrice) / p.mrp) * 100)
                     : 0;
-
-                if (catalogLayout === "LIST") {
-                  return (
-                    <button
-                      key={p.id}
-                      type="button"
-                      disabled={isCardDisabled}
-                      onClick={() => addToCart(p)}
-                      className={`flex items-center justify-between gap-3 rounded-xl border bg-white px-3 py-2 text-left transition ${
-                        isCardDisabled
-                          ? "cursor-not-allowed opacity-55"
-                          : "cursor-pointer hover:border-emerald-400"
-                      } ${
-                        inCart ? "border-emerald-500 ring-1 ring-emerald-200" : "border-slate-200"
-                      }`}
-                    >
-                      <div className="flex min-w-0 items-center gap-2.5">
-                        <ProductThumb src={p.imageUrl} alt={p.name} sizeClass="h-9 w-9" />
-                        <div className="min-w-0">
-                          <div className="truncate text-xs font-bold text-slate-900">
-                            {p.name}
-                          </div>
-                          <div className="text-[10px] text-slate-500">
-                            {p.category} · {isSvc ? `Service (${p.unit})` : outOfStock ? "Out" : `${p.stockQty} ${p.unit}`} · GST {p.gstRate}%
-                          </div>
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-2 shrink-0">
-                        <span className="text-sm font-extrabold text-slate-900 tabular-nums">
-                          {formatINR(p.sellingPrice)}
-                        </span>
-                        {inCart && (
-                          <span className="rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-bold text-white">
-                            {inCart.qty}
-                          </span>
-                        )}
-                      </div>
-                    </button>
-                  );
-                }
+                const subtitleTag = p.packSize || p.size || "";
 
                 return (
                   <button
@@ -2153,7 +2306,7 @@ export function PosBillingClient({
                         ? `Max stock (${p.stockQty} ${p.unit}) already in bill`
                         : "Add to bill"
                     }
-                    className={`group relative flex flex-col justify-between rounded-xl border bg-white p-3 text-left transition ${
+                    className={`group relative flex flex-col justify-between rounded-xl border bg-white p-2.5 text-left transition ${
                       isCardDisabled
                         ? "cursor-not-allowed opacity-55"
                         : "cursor-pointer active:scale-[0.98]"
@@ -2167,11 +2320,11 @@ export function PosBillingClient({
                   >
                     <div>
                       <div className="flex items-center justify-between gap-1">
-                        <span className="truncate rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 max-w-[100px]">
+                        <span className="truncate rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 max-w-[110px]">
                           {p.category}
                         </span>
                         <span
-                          className={`rounded px-1.5 py-0.5 text-[10px] font-bold tabular-nums ${
+                          className={`whitespace-nowrap rounded px-1.5 py-0.5 text-[10px] font-bold tabular-nums ${
                             isSvc
                               ? "bg-indigo-50 text-indigo-700"
                               : outOfStock
@@ -2189,15 +2342,17 @@ export function PosBillingClient({
                         </span>
                       </div>
 
-                      <div className="mt-2 flex items-start gap-2.5">
-                        <ProductThumb
-                          src={p.imageUrl}
-                          alt={p.name}
-                          sizeClass="h-12 w-12"
-                          roundedClass="rounded-lg"
-                        />
+                      <div className="mt-2 flex items-start gap-2">
+                        {p.imageUrl && (
+                          <ProductThumb
+                            src={p.imageUrl}
+                            alt={p.name}
+                            sizeClass="h-10 w-10 shrink-0"
+                            roundedClass="rounded-lg"
+                          />
+                        )}
                         <div className="min-w-0 flex-1">
-                          <h3 className="line-clamp-2 text-xs font-bold leading-snug text-slate-900">
+                          <h3 className="line-clamp-2 text-[12.5px] font-bold leading-snug text-slate-900">
                             {p.shortcode && (
                               <span className="mr-1 rounded bg-slate-900 px-1 py-0.5 font-mono text-[9px] font-bold text-amber-300">
                                 #{p.shortcode}
@@ -2205,50 +2360,41 @@ export function PosBillingClient({
                             )}
                             {p.name}
                           </h3>
+                          {(subtitleTag || p.brand) && (
+                            <div className="mt-1 flex flex-wrap items-center gap-1">
+                              {subtitleTag && (
+                                <span className="rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-800 whitespace-nowrap">
+                                  {subtitleTag}
+                                </span>
+                              )}
+                              {p.brand && (
+                                <span className="truncate rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] text-slate-600 max-w-[95px]">
+                                  {p.brand}
+                                </span>
+                              )}
+                            </div>
+                          )}
                         </div>
-                      </div>
-
-                      <div className="mt-1.5 flex flex-wrap items-center gap-1">
-                        {p.packSize && (
-                          <span className="rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
-                            {p.packSize}
-                          </span>
-                        )}
-                        {p.brand && isGrocery && (
-                          <span className="truncate rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] text-slate-600 max-w-[90px]">
-                            {p.brand}
-                          </span>
-                        )}
-                        {p.size && (
-                          <span className="rounded border border-indigo-200 bg-indigo-50 px-1.5 py-0.5 text-[10px] font-bold text-indigo-700">
-                            {p.size}
-                          </span>
-                        )}
-                        {p.color && (
-                          <span className="truncate rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] text-slate-600 max-w-[90px]">
-                            {p.color}
-                          </span>
-                        )}
                       </div>
                     </div>
 
-                    <div className="mt-3 flex items-baseline justify-between border-t border-slate-100 pt-2">
-                      <div className="flex items-baseline gap-1.5 flex-wrap">
-                        <span className="text-sm font-extrabold text-slate-900 tabular-nums">
+                    <div className="mt-2.5 flex items-center justify-between gap-1.5 border-t border-slate-100 pt-2">
+                      <div className="flex items-baseline gap-1 min-w-0 flex-wrap">
+                        <span className="text-sm font-extrabold text-slate-900 tabular-nums whitespace-nowrap">
                           {formatINR(p.sellingPrice)}
                         </span>
                         {p.mrp > p.sellingPrice && (
-                          <span className="text-[10px] text-slate-400 line-through tabular-nums">
+                          <span className="text-[10px] text-slate-400 line-through tabular-nums whitespace-nowrap">
                             {formatINR(p.mrp)}
                           </span>
                         )}
                         {offPct > 0 && (
-                          <span className="rounded bg-emerald-50 px-1 py-0.5 text-[9px] font-bold text-emerald-700">
+                          <span className="rounded bg-emerald-50 px-1 py-0.5 text-[9px] font-bold text-emerald-700 whitespace-nowrap">
                             {offPct}% OFF
                           </span>
                         )}
                       </div>
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex shrink-0 items-center gap-1">
                         {!isCardDisabled &&
                           isProductWeightSold(p.unit, p.allowDecimalQty) && (
                             <span
@@ -2259,14 +2405,14 @@ export function PosBillingClient({
                                 openWeightEditor(p);
                               }}
                               title="Sell by ₹ Amount, Grams or Custom Price"
-                              className="rounded-md border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-900 hover:bg-amber-100"
+                              className="whitespace-nowrap rounded-md border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-900 hover:bg-amber-100"
                             >
-                              ₹ / g
+                              ₹/g
                             </span>
                           )}
                         {inCart && (
                           <span
-                            className={`flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[10px] font-bold text-white tabular-nums ${
+                            className={`flex h-5 min-w-5 whitespace-nowrap items-center justify-center rounded-full px-1.5 text-[10px] font-bold text-white tabular-nums ${
                               atMaxStock ? "bg-amber-600" : "bg-emerald-600"
                             }`}
                           >
@@ -2279,6 +2425,7 @@ export function PosBillingClient({
                 );
               })}
             </div>
+            )}
 
             {hasMore && (
               <div className="mt-4 flex justify-center">
