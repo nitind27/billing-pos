@@ -151,13 +151,13 @@ export default function LoginPage() {
           <div className="mb-6">
             <div className="inline-flex items-center gap-1.5 rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">
               <ShieldCheck className="h-4 w-4 text-emerald-600" />
-              Admin &amp; Store Sign In
+              Store Billing Sign In
             </div>
             <h2 className="mt-3 text-2xl font-bold tracking-tight text-slate-900">
               Welcome back
             </h2>
             <p className="mt-1 text-sm text-slate-500">
-              Sign in with Super Admin or Store credentials to open billing.
+              Sign in with your registered store email and password to open billing.
             </p>
           </div>
 
