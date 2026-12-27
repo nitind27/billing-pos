@@ -466,12 +466,12 @@ export function UsbPrinterSetupModal({
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <div className="text-xs font-extrabold text-emerald-950">
-                      Method 1: 1-Click Silent USB Auto-Print Bridge (Best for Clients)
+                      Method 1: 1-Time Install — Silent Auto-Start Bridge (Best for Clients)
                     </div>
                     <p className="mt-0.5 text-[11px] text-emerald-900">
-                      Makes live website print silently straight to your PeriPeri /{" "}
-                      {paperWidth === "THERMAL_58" ? "58mm" : "80mm"} USB printer
-                      with <strong>zero browser popups</strong>.
+                      Install only <strong>1 time</strong> on the laptop — after that, it auto-starts
+                      silently with Windows (no window, no daily steps) and prints straight to PeriPeri /{" "}
+                      {paperWidth === "THERMAL_58" ? "58mm" : "80mm"} with <strong>zero popups</strong>.
                     </p>
                   </div>
                 </div>
@@ -481,11 +481,10 @@ export function UsbPrinterSetupModal({
                     the client&apos;s Windows laptop.
                   </li>
                   <li>
-                    Double-click the downloaded file to start it (keep minimized).
+                    Double-click it once — it installs to Windows Startup &amp; runs silently in the background forever.
                   </li>
                   <li>
-                    Click <strong>Detect Connected Printer</strong> — your
-                    PeriPeri USB printer will appear automatically!
+                    Click <strong>Detect Connected Printer</strong> once to pick PeriPeri — never needed again!
                   </li>
                 </ol>
                 <div className="flex flex-wrap items-center gap-2 pt-1">

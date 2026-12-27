@@ -1,13 +1,65 @@
 @echo off
-title BillBadshah USB Printer Bridge (Silent Auto-Print)
-echo ========================================================
-echo   BillBadshah USB Thermal Printer Bridge
-echo   Keep this window minimized for automatic USB printing
-echo ========================================================
-powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "$lines = Get-Content -LiteralPath '%~f0' -Encoding UTF8; $idx = [Array]::IndexOf($lines, '#__PS_START__'); if ($idx -ge 0) { $code = ($lines[($idx + 1)..($lines.Length - 1)]) -join [Environment]::NewLine; Invoke-Expression $code }"
+set "BB_SRC=%~f0"
+if "%~1"=="--daemon" goto :run_daemon
+title BillBadshah USB Printer Setup (1-Time Installer)
+echo ============================================================
+echo   BillBadshah USB Thermal Printer - 1-Time Auto Setup
+echo ============================================================
+echo.
+powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "$src = $env:BB_SRC; $lines = Get-Content -LiteralPath $src -Encoding UTF8; $idx = [Array]::IndexOf($lines, '#__INSTALL_START__'); if ($idx -ge 0) { $endIdx = [Array]::IndexOf($lines, '#__DAEMON_START__'); $code = ($lines[($idx + 1)..($endIdx - 1)]) -join [Environment]::NewLine; Invoke-Expression $code }"
+echo.
 pause
 exit /b
-#__PS_START__
+
+:run_daemon
+powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -Command "$lines = Get-Content -LiteralPath $env:BB_SRC -Encoding UTF8; $idx = [Array]::IndexOf($lines, '#__DAEMON_START__'); if ($idx -ge 0) { $code = ($lines[($idx + 1)..($lines.Length - 1)]) -join [Environment]::NewLine; Invoke-Expression $code }"
+exit /b
+
+#__INSTALL_START__
+$ErrorActionPreference = 'Stop'
+$installDir = Join-Path $env:LOCALAPPDATA "BillBadshah"
+New-Item -ItemType Directory -Path $installDir -Force | Out-Null
+$batTarget = Join-Path $installDir "BillBadshah-USB-Bridge.bat"
+Copy-Item -LiteralPath $src -Destination $batTarget -Force
+
+$startupDir = [Environment]::GetFolderPath('Startup')
+$vbsPath = Join-Path $startupDir "BillBadshah-USB-Printer.vbs"
+$vbsContent = "Set WshShell = CreateObject(`"WScript.Shell`")`r`nWshShell.Run `"`"`"$batTarget`"`" --daemon`", 0, False`r`n"
+[System.IO.File]::WriteAllText($vbsPath, $vbsContent, [System.Text.Encoding]::ASCII)
+
+$alreadyRunning = $false
+try {
+  $ping = Invoke-WebRequest -Uri "http://127.0.0.1:9123/printers" -UseBasicParsing -TimeoutSec 1
+  if ($ping.StatusCode -eq 200) { $alreadyRunning = $true }
+} catch {}
+
+if (-not $alreadyRunning) {
+  Start-Process -FilePath "wscript.exe" -ArgumentList "`"$vbsPath`""
+  Start-Sleep -Seconds 2
+}
+
+$verified = $false
+try {
+  $chk = Invoke-WebRequest -Uri "http://127.0.0.1:9123/printers" -UseBasicParsing -TimeoutSec 3
+  if ($chk.StatusCode -eq 200) { $verified = $true }
+} catch {}
+
+if ($verified) {
+  Write-Host "[SUCCESS] BillBadshah USB Printer Bridge is RUNNING in background!" -ForegroundColor Green
+  Write-Host "[AUTO]    Added to Windows Startup ($vbsPath)" -ForegroundColor Cyan
+  Write-Host "          Next time laptop restarts, it starts silently automatically." -ForegroundColor Cyan
+  Write-Host ""
+  Write-Host "Next step (1-time only):" -ForegroundColor Yellow
+  Write-Host "  1. Go back to BillBadshah in Chrome/Edge."
+  Write-Host "  2. Click 'Detect Connected Printer', select your PeriPeri / USB printer, and test print."
+  Write-Host "  3. You can close this window now — you will NEVER need to run this file again!"
+} else {
+  Write-Host "[WARN] Bridge installed to Startup, starting background service..." -ForegroundColor Yellow
+  Start-Process -FilePath "wscript.exe" -ArgumentList "`"$vbsPath`""
+  Write-Host "Wait 3 seconds, then click 'Detect Connected Printer' in Chrome/Edge." -ForegroundColor Yellow
+}
+
+#__DAEMON_START__
 $ErrorActionPreference = 'Continue'
 Add-Type -AssemblyName System.Drawing
 
@@ -125,11 +177,12 @@ function Invoke-BridgePrint($job) {
 
 $listener = New-Object System.Net.HttpListener
 $listener.Prefixes.Add("http://127.0.0.1:9123/")
-$listener.Start()
-Write-Host ""
-Write-Host "[READY] BillBadshah USB Printer Bridge running at http://127.0.0.1:9123" -ForegroundColor Green
-Write-Host "[INFO]  Works with both live https://pos.codeatinfotech.com / billbadshah.in and localhost!" -ForegroundColor Cyan
-Write-Host "[TIP]   Minimize this window while billing. Press Ctrl+C to stop." -ForegroundColor Yellow
+try {
+  $listener.Start()
+} catch {
+  # Another background instance already owns port 9123
+  exit 0
+}
 
 while ($listener.IsListening) {
   try {
@@ -163,7 +216,6 @@ while ($listener.IsListening) {
         $bodyRaw = $reader.ReadToEnd()
         $job = $bodyRaw | ConvertFrom-Json
         Invoke-BridgePrint $job
-        Write-Host "[PRINTED] $(Get-Date -Format 'HH:mm:ss') -> $($job.printerName) ($($job.mode))" -ForegroundColor Green
         $outJson = (@{ ok = $true; printerName = $job.printerName } | ConvertTo-Json -Compress)
       } else {
         $status = 404
@@ -172,7 +224,6 @@ while ($listener.IsListening) {
     } catch {
       $status = 500
       $errMsg = $_.Exception.Message
-      Write-Host "[ERROR] $errMsg" -ForegroundColor Red
       $outJson = (@{ ok = $false; error = $errMsg } | ConvertTo-Json -Compress)
     }
 
