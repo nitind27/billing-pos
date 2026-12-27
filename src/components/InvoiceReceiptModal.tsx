@@ -1035,6 +1035,7 @@ export function InvoiceReceiptModal({
       <UsbPrinterSetupModal
         open={usbSetupOpen}
         store={invoice.store ?? store}
+        hasActiveInvoice
         onClose={() => setUsbSetupOpen(false)}
         onConnected={(label) => {
           setPrinterLabel(label);

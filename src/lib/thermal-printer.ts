@@ -514,6 +514,9 @@ export async function getAuthorizedUsbPrinters(): Promise<UsbDeviceLike[]> {
 }
 
 export async function isAnyThermalPortAuthorized(): Promise<boolean> {
+  if (isAutoPrintPrinterEnabled() && getSavedPrinterLabel()) {
+    return true;
+  }
   const [serials, usbs] = await Promise.all([
     getAuthorizedSerialPrinters(),
     getAuthorizedUsbPrinters(),
