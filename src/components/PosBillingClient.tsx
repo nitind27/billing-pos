@@ -22,6 +22,7 @@ import {
   PauseCircle,
   Play,
   Plus,
+  Printer,
   QrCode,
   RefreshCw,
   Scale,
@@ -56,6 +57,11 @@ import {
   phoneticMatchText,
 } from "@/lib/voice-billing-parser";
 import { buildUpiLink, formatINR } from "@/lib/format";
+import {
+  getAuthorizedSerialPrinters,
+  isWebSerialSupported,
+  pairSerialPrinter,
+} from "@/lib/thermal-printer";
 import { playScanBeep } from "@/lib/sound";
 import { MobileScannerModal } from "@/components/MobileScannerModal";
 import { InvoiceReceiptModal } from "@/components/InvoiceReceiptModal";
@@ -222,6 +228,22 @@ export function PosBillingClient({
   const [autoPrintInvoice, setAutoPrintInvoice] = useState(false);
   const [returnModalOpen, setReturnModalOpen] = useState(false);
   const [customerLookupOpen, setCustomerLookupOpen] = useState(false);
+  const [usbPrinterReady, setUsbPrinterReady] = useState(false);
+  const [serialSupported, setSerialSupported] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    const checkUsb = async () => {
+      if (!isWebSerialSupported()) return;
+      if (active) setSerialSupported(true);
+      const ports = await getAuthorizedSerialPrinters();
+      if (active) setUsbPrinterReady(ports.length > 0);
+    };
+    void checkUsb();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Petpooja multi-channel order, KOT, coupon, loyalty & service charge state
   const [orderType, setOrderType] = useState<
@@ -1679,6 +1701,36 @@ export function PosBillingClient({
                   {lookingUp ? "Looking up..." : "Scan [F6]"}
                 </span>
               </button>
+
+              {serialSupported && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const res = await pairSerialPrinter();
+                    if (res.ok) {
+                      setUsbPrinterReady(true);
+                      showToast(`USB Thermal Printer paired (${res.label}) — Auto-Print ON ✓`);
+                    } else if (res.error) {
+                      showToast(res.error);
+                    }
+                  }}
+                  className={`hidden sm:flex shrink-0 items-center gap-1.5 rounded-xl border px-3 py-2.5 text-xs font-semibold transition cursor-pointer ${
+                    usbPrinterReady
+                      ? "border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
+                      : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+                  }`}
+                  title={
+                    usbPrinterReady
+                      ? "USB Thermal Printer connected (Auto-Print Ready)"
+                      : "Connect USB Thermal Printer (PeriPage / 58mm / 80mm)"
+                  }
+                >
+                  <Printer className="h-4 w-4 text-emerald-600" />
+                  <span className="hidden xl:inline">
+                    {usbPrinterReady ? "USB Ready" : "USB Printer"}
+                  </span>
+                </button>
+              )}
 
               {scannerSync && (
                 <button

@@ -541,13 +541,20 @@ export function InvoiceReceiptModal({
         {/* Scrollable Preview Area */}
         <div className="flex-1 overflow-y-auto bg-slate-100 p-4 sm:p-6">
           <div id="printable-area">
+            <style>{`@media print { @page { size: ${
+              format === "THERMAL_58"
+                ? "58mm auto"
+                : format === "THERMAL_80"
+                ? "80mm auto"
+                : "A4"
+            }; margin: ${format === "A4" ? "10mm" : "1.5mm"}; } }`}</style>
             {format !== "A4" ? (
               /* 58mm / 80mm Thermal Receipt */
               <div
-                className={`mx-auto w-full rounded-md border border-slate-200 bg-white font-mono leading-relaxed text-slate-900 shadow-sm print:border-0 print:shadow-none ${
+                className={`mx-auto w-full rounded-md border border-slate-200 bg-white font-mono leading-relaxed text-slate-900 shadow-sm print:mx-0 print:border-0 print:p-1 print:shadow-none ${
                   format === "THERMAL_58"
-                    ? "max-w-[235px] p-3 text-[10px] print:max-w-[58mm]"
-                    : "max-w-[330px] p-4 text-[11px] print:max-w-[80mm]"
+                    ? "max-w-[235px] p-3 text-[10px] print:max-w-[55mm]"
+                    : "max-w-[330px] p-4 text-[11px] print:max-w-[76mm]"
                 }`}
               >
                 <div className="text-center border-b border-dashed border-slate-400 pb-2.5">
