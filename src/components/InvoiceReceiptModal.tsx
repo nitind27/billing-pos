@@ -1164,6 +1164,9 @@ export function InvoiceReceiptModal({
                 </div>
               </div>
             )}
+                </>
+              );
+            })()}
           </div>
         </div>
       </div>

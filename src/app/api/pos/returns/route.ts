@@ -45,6 +45,12 @@ export async function GET(request: Request) {
       >
     >;
 
+    const include = {
+      items: true,
+      cashier: { select: { name: true } },
+      store: true,
+    } as const;
+
     if (cleanInvNo) {
       matchedInvoices = await prisma.invoice.findMany({
         where: {
@@ -57,14 +63,11 @@ export async function GET(request: Request) {
         },
         orderBy: { createdAt: "desc" },
         take: 15,
-        include: {
-          items: true,
-          cashier: { select: { name: true } },
-          store: true,
-        },
+        include,
       });
-    } else if (barcode) {
-      matchedInvoices = await prisma.invoice.findMany({
+    }
+    if (barcode) {
+      const byItem = await prisma.invoice.findMany({
         where: {
           storeId,
           status: "PAID",
@@ -76,12 +79,10 @@ export async function GET(request: Request) {
         },
         orderBy: { createdAt: "desc" },
         take: 15,
-        include: {
-          items: true,
-          cashier: { select: { name: true } },
-          store: true,
-        },
+        include,
       });
+      const seen = new Set(matchedInvoices.map((i) => i.id));
+      matchedInvoices = [...matchedInvoices, ...byItem.filter((i) => !seen.has(i.id))];
     }
 
     return NextResponse.json({

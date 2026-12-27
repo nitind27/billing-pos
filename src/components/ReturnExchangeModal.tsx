@@ -63,6 +63,19 @@ function parseBillQrOrNo(raw: string): { invoiceNo?: string; barcode?: string } 
   return { invoiceNo: clean, barcode: clean };
 }
 
+function findInvoiceItemByCode(inv: InvoiceDTO, code: string) {
+  const clean = code.trim().toLowerCase();
+  if (!clean) return undefined;
+  return (
+    inv.items.find((it) => (it.barcode ?? "").toLowerCase() === clean) ??
+    inv.items.find((it) => it.productName.toLowerCase() === clean)
+  );
+}
+
+function itemKey(it: { productId: string | null; productName: string }) {
+  return it.productId || it.productName;
+}
+
 export function ReturnExchangeModal(props: ReturnExchangeModalProps) {
   if (!props.open) return null;
   return (
@@ -113,6 +126,9 @@ function ReturnExchangeModalInner({
   const [error, setError] = useState<string | null>(null);
   const [completedReturn, setCompletedReturn] =
     useState<ReturnExchangeDTO | null>(null);
+  /** Item barcode scanned while picking between several bills that contain it. */
+  const [pendingScanCode, setPendingScanCode] = useState<string | null>(null);
+  const [lastMarkedKey, setLastMarkedKey] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -138,29 +154,113 @@ function ReturnExchangeModalInner({
     return Array.from(map.values());
   }, [offlineSync?.snapshot?.products, allProducts]);
 
-  const previouslyReturnedMap = useMemo(() => {
-    const map = new Map<string, number>();
-    if (!selectedInvoice) return map;
-    const allRets = [
-      ...(offlineSync?.snapshot?.returns ?? []),
-      ...existingReturns,
-    ];
+  const allReturns = useMemo(() => {
     const seenIds = new Set<string>();
-    for (const ret of allRets) {
+    const list: ReturnExchangeDTO[] = [];
+    for (const ret of [...(offlineSync?.snapshot?.returns ?? []), ...existingReturns]) {
       if (seenIds.has(ret.id)) continue;
       seenIds.add(ret.id);
-      if (
-        ret.originalInvoiceId === selectedInvoice.id ||
-        ret.originalInvoiceNo === selectedInvoice.invoiceNo
-      ) {
+      list.push(ret);
+    }
+    return list;
+  }, [existingReturns, offlineSync?.snapshot?.returns]);
+
+  const returnedMapFor = useCallback(
+    (inv: InvoiceDTO) => {
+      const map = new Map<string, number>();
+      for (const ret of allReturns) {
+        if (ret.originalInvoiceId !== inv.id && ret.originalInvoiceNo !== inv.invoiceNo) {
+          continue;
+        }
         for (const item of ret.returnedItems) {
-          const key = item.productId || item.productName;
+          const key = itemKey(item);
           map.set(key, Number(((map.get(key) ?? 0) + item.qty).toFixed(3)));
         }
       }
-    }
-    return map;
-  }, [selectedInvoice, existingReturns, offlineSync?.snapshot?.returns]);
+      return map;
+    },
+    [allReturns]
+  );
+
+  const previouslyReturnedMap = useMemo(
+    () => (selectedInvoice ? returnedMapFor(selectedInvoice) : new Map<string, number>()),
+    [selectedInvoice, returnedMapFor]
+  );
+
+  /** Opens a bill; if it came from an item scan, that item is pre-added to the return list (not returned yet). */
+  const selectInvoice = useCallback(
+    (inv: InvoiceDTO, scannedCode?: string | null) => {
+      setSelectedInvoice(inv);
+      setCandidateInvoices([]);
+      setPendingScanCode(null);
+      setLastMarkedKey(null);
+      setReturnQtyMap({});
+      if (!scannedCode) return;
+      const item = findInvoiceItemByCode(inv, scannedCode);
+      if (!item) return;
+      const key = itemKey(item);
+      const maxRet = Math.max(
+        0,
+        Number((item.qty - (returnedMapFor(inv).get(key) ?? 0)).toFixed(3))
+      );
+      if (maxRet <= 0) {
+        playScanBeep("warn");
+        setError(`${item.productName} is bill #${inv.invoiceNo} se pehle hi poora return ho chuka hai.`);
+        return;
+      }
+      playScanBeep("success");
+      setError(null);
+      setReturnQtyMap({ [key]: Math.min(1, maxRet) });
+      setLastMarkedKey(key);
+      setLookupInput("");
+    },
+    [returnedMapFor]
+  );
+
+  /** Picks the bill from search results; an item-barcode match also pre-fills the return list. */
+  const applyBillMatches = useCallback(
+    (list: InvoiceDTO[], query: string) => {
+      const parsed = parseBillQrOrNo(query);
+      const billNo = (parsed.invoiceNo ?? "").replace(/^#/, "").toLowerCase();
+      const exact = billNo
+        ? list.find((inv) => inv.invoiceNo.toLowerCase() === billNo)
+        : undefined;
+      if (exact) {
+        playScanBeep("success");
+        selectInvoice(exact);
+        return;
+      }
+      const code = parsed.barcode;
+      const byItem = code ? list.filter((inv) => findInvoiceItemByCode(inv, code)) : [];
+      if (byItem.length === 1) {
+        selectInvoice(byItem[0], code);
+        return;
+      }
+      if (byItem.length > 1) {
+        setSelectedInvoice(null);
+        setReturnQtyMap({});
+        setCandidateInvoices(byItem.slice(0, 12));
+        setPendingScanCode(code ?? null);
+        return;
+      }
+      if (list.length === 1) {
+        playScanBeep("success");
+        selectInvoice(list[0]);
+        return;
+      }
+      if (list.length > 1) {
+        setSelectedInvoice(null);
+        setReturnQtyMap({});
+        setCandidateInvoices(list.slice(0, 12));
+        setPendingScanCode(null);
+        return;
+      }
+      playScanBeep("warn");
+      setCandidateInvoices([]);
+      setError(`"${query}" se koi bill nahi mila (bill no, phone ya item barcode check karein).`);
+    },
+    [selectInvoice]
+  );
 
   const searchBillOffline = useCallback(
     (query: string) => {
@@ -173,24 +273,38 @@ function ReturnExchangeModalInner({
           (inv.invoiceNo.toLowerCase().includes(qLower) ||
             inv.customerName.toLowerCase().includes(qLower) ||
             (inv.customerPhone ?? "").toLowerCase().includes(qLower) ||
-            (parsed.barcode &&
-              inv.items.some(
-                (it) =>
-                  (it.barcode ?? "").toLowerCase() ===
-                  parsed.barcode!.toLowerCase()
-              )))
+            (parsed.barcode && findInvoiceItemByCode(inv, parsed.barcode)))
       );
-      if (matches.length === 1) {
-        setSelectedInvoice(matches[0]);
-        setCandidateInvoices([]);
-      } else {
-        setCandidateInvoices(matches.slice(0, 12));
-        if (matches.length === 0) {
-          setError(`No matching bill found for "${query}".`);
-        }
-      }
+      applyBillMatches(matches, query);
     },
-    [offlineSync?.snapshot?.invoices]
+    [offlineSync?.snapshot?.invoices, applyBillMatches]
+  );
+
+  const incrementReturnByBarcode = useCallback(
+    (code: string) => {
+      if (!selectedInvoice) return;
+      const match = findInvoiceItemByCode(selectedInvoice, code);
+      if (!match) {
+        playScanBeep("warn");
+        setError(`Scanned barcode (${code}) bill #${selectedInvoice.invoiceNo} mein nahi hai.`);
+        return;
+      }
+      const key = itemKey(match);
+      const prevRet = previouslyReturnedMap.get(key) ?? 0;
+      const maxReturnable = Math.max(0, Number((match.qty - prevRet).toFixed(3)));
+      const cur = returnQtyMap[key] ?? 0;
+      if (cur >= maxReturnable) {
+        playScanBeep("warn");
+        setError(`${match.productName} ki max return qty ${maxReturnable} hai.`);
+        return;
+      }
+      playScanBeep("success");
+      setError(null);
+      const next = Number(Math.min(maxReturnable, cur + 1).toFixed(3));
+      setReturnQtyMap((prev) => ({ ...prev, [key]: next }));
+      setLastMarkedKey(key);
+    },
+    [selectedInvoice, previouslyReturnedMap, returnQtyMap]
   );
 
   const handleFindBill = useCallback(
@@ -198,6 +312,12 @@ function ReturnExchangeModalInner({
       const q = rawQuery.trim();
       if (!q) return;
       setError(null);
+      // Scanning another item of the open bill just adds it to the return list.
+      if (selectedInvoice && findInvoiceItemByCode(selectedInvoice, q)) {
+        incrementReturnByBarcode(q);
+        setLookupInput("");
+        return;
+      }
       setSearching(true);
       const parsed = parseBillQrOrNo(q);
 
@@ -220,14 +340,8 @@ function ReturnExchangeModalInner({
               (i) => i.status === "PAID"
             )
           : [];
-        if (list.length === 1) {
-          setSelectedInvoice(list[0]);
-          setCandidateInvoices([]);
-          setReturnQtyMap({});
-          playScanBeep("success");
-        } else if (list.length > 1) {
-          setCandidateInvoices(list);
-          setSelectedInvoice(null);
+        if (list.length > 0) {
+          applyBillMatches(list, q);
         } else {
           // Also check offline bills (e.g. OFF-...) not yet synced
           searchBillOffline(q);
@@ -238,37 +352,7 @@ function ReturnExchangeModalInner({
         setSearching(false);
       }
     },
-    [searchBillOffline]
-  );
-
-  const incrementReturnByBarcode = useCallback(
-    (code: string) => {
-      if (!selectedInvoice) return;
-      const clean = code.trim().toLowerCase();
-      const match = selectedInvoice.items.find(
-        (it) =>
-          (it.barcode ?? "").toLowerCase() === clean ||
-          it.productName.toLowerCase() === clean
-      );
-      if (!match) {
-        playScanBeep("warn");
-        setError(`Scanned barcode (${code}) is not in Bill #${selectedInvoice.invoiceNo}.`);
-        return;
-      }
-      const key = match.productId || match.productName;
-      const prevRet = previouslyReturnedMap.get(key) ?? 0;
-      const maxReturnable = Math.max(0, Number((match.qty - prevRet).toFixed(3)));
-      const cur = returnQtyMap[key] ?? 0;
-      if (cur + 1 > maxReturnable) {
-        playScanBeep("warn");
-        setError(`Max returnable qty for ${match.productName} is ${maxReturnable}.`);
-        return;
-      }
-      playScanBeep("success");
-      setError(null);
-      setReturnQtyMap((prev) => ({ ...prev, [key]: cur + 1 }));
-    },
-    [selectedInvoice, previouslyReturnedMap, returnQtyMap]
+    [searchBillOffline, applyBillMatches, selectedInvoice, incrementReturnByBarcode]
   );
 
   const addExchangeProduct = useCallback(
@@ -538,7 +622,7 @@ function ReturnExchangeModalInner({
                 Product Return &amp; Exchange Desk (With Scan)
               </h3>
               <p className="text-[11px] text-slate-300">
-                Scan receipt QR, bill no, or product barcode — auto-restores stock &amp; adjusts net amount
+                Item barcode / bill QR scan karein — item return list mein aayega, Confirm dabane par hi return hoga
               </p>
             </div>
           </div>
@@ -670,7 +754,8 @@ function ReturnExchangeModalInner({
                         handleFindBill(lookupInput);
                       }
                     }}
-                    placeholder="Enter Bill No (URB-0001), Phone, or scan Receipt QR / Item Barcode..."
+                    autoFocus
+                    placeholder="Item barcode scan karein, ya Bill No / Phone / Receipt QR..."
                     className="w-full rounded-lg border border-slate-300 bg-white py-2 pl-9 pr-3 text-xs text-slate-900 outline-none focus:border-emerald-600"
                   />
                 </div>
@@ -693,31 +778,48 @@ function ReturnExchangeModalInner({
               </div>
 
               {candidateInvoices.length > 0 && (
-                <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
-                  {candidateInvoices.map((inv) => (
-                    <button
-                      key={inv.id}
-                      type="button"
-                      onClick={() => {
-                        setSelectedInvoice(inv);
-                        setCandidateInvoices([]);
-                        setReturnQtyMap({});
-                      }}
-                      className="flex items-center justify-between rounded-lg border border-slate-200 bg-white px-3 py-2 text-left text-xs hover:border-emerald-500 cursor-pointer"
-                    >
-                      <div>
-                        <div className="font-mono font-bold text-slate-900">
-                          #{inv.invoiceNo}
-                        </div>
-                        <div className="text-[11px] text-slate-500">
-                          {inv.customerName} · {inv.items.length} items
-                        </div>
-                      </div>
-                      <div className="text-right font-bold text-emerald-700">
-                        {formatINR(inv.grandTotal)}
-                      </div>
-                    </button>
-                  ))}
+                <div className="space-y-1.5">
+                  {pendingScanCode && (
+                    <div className="text-[11px] font-bold text-slate-700">
+                      Scanned item ({pendingScanCode}) {candidateInvoices.length} bills mein
+                      hai — customer ka bill chuniye:
+                    </div>
+                  )}
+                  <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                    {candidateInvoices.map((inv) => {
+                      const scannedItem = pendingScanCode
+                        ? findInvoiceItemByCode(inv, pendingScanCode)
+                        : undefined;
+                      return (
+                        <button
+                          key={inv.id}
+                          type="button"
+                          onClick={() => selectInvoice(inv, pendingScanCode)}
+                          className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-left text-xs hover:border-emerald-500 cursor-pointer"
+                        >
+                          <div className="min-w-0">
+                            <div className="font-mono font-bold text-slate-900">
+                              #{inv.invoiceNo}
+                            </div>
+                            <div className="truncate text-[11px] text-slate-500">
+                              {inv.customerName}
+                              {inv.customerPhone ? ` · ${inv.customerPhone}` : ""} ·{" "}
+                              {formatDateTime(inv.createdAt)}
+                            </div>
+                            {scannedItem && (
+                              <div className="truncate text-[11px] font-semibold text-rose-700">
+                                {scannedItem.productName} ×{scannedItem.qty} ·{" "}
+                                {formatINR(scannedItem.unitPrice)}
+                              </div>
+                            )}
+                          </div>
+                          <div className="shrink-0 text-right font-bold text-emerald-700">
+                            {formatINR(inv.grandTotal)}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               )}
             </div>
@@ -749,9 +851,31 @@ function ReturnExchangeModalInner({
                     </button>
                   </div>
 
+                  {selectedReturnLines.length > 0 ? (
+                    <div className="rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[11px] text-rose-900">
+                      <span className="font-extrabold">
+                        Return list: {selectedReturnLines.length} item
+                        {selectedReturnLines.length > 1 ? "s" : ""} ·{" "}
+                        {formatINR(returnTotal)}
+                      </span>{" "}
+                      — abhi sirf list hai, neeche Confirm dabane par hi return hoga.
+                    </div>
+                  ) : (
+                    <div className="rounded-lg border border-dashed border-slate-300 px-2.5 py-1.5 text-[11px] text-slate-500">
+                      Item ka barcode scan karein (ya + dabayein) — woh return list mein aa
+                      jayega.
+                    </div>
+                  )}
+
                   <div className="divide-y divide-slate-100 max-h-60 overflow-y-auto">
-                    {selectedInvoice.items.map((item, idx) => {
-                      const key = item.productId || item.productName;
+                    {[...selectedInvoice.items]
+                      .sort(
+                        (a, b) =>
+                          Number((returnQtyMap[itemKey(b)] ?? 0) > 0) -
+                          Number((returnQtyMap[itemKey(a)] ?? 0) > 0)
+                      )
+                      .map((item, idx) => {
+                      const key = itemKey(item);
                       const prevRet = previouslyReturnedMap.get(key) ?? 0;
                       const maxRet = Math.max(
                         0,
@@ -761,14 +885,22 @@ function ReturnExchangeModalInner({
                       return (
                         <div
                           key={item.id || idx}
-                          className="flex items-center justify-between gap-2 py-2 text-xs"
+                          className={`flex items-center justify-between gap-2 px-1.5 py-2 text-xs ${
+                            selQty > 0 ? "bg-rose-50" : ""
+                          } ${lastMarkedKey === key ? "ring-2 ring-inset ring-rose-300" : ""}`}
                         >
                           <div className="min-w-0 flex-1">
                             <div className="truncate font-bold text-slate-900">
+                              {selQty > 0 && (
+                                <span className="mr-1 rounded bg-rose-600 px-1 py-0.5 text-[9px] font-extrabold text-white">
+                                  RETURN ×{selQty}
+                                </span>
+                              )}
                               {item.productName}
                             </div>
                             <div className="text-[10px] text-slate-500">
                               Billed: {item.qty} {item.unit}
+                              {item.barcode ? ` · ${item.barcode}` : ""}
                               {prevRet > 0 ? ` (${prevRet} prev returned)` : ""} ·{" "}
                               {formatINR(item.unitPrice)}
                             </div>
@@ -994,9 +1126,10 @@ function ReturnExchangeModalInner({
       </div>
 
       <MobileScannerModal
+        key={scannerTarget ?? "closed"}
         open={scannerTarget !== null}
         onClose={() => setScannerTarget(null)}
-        continuousDefault={false}
+        continuousDefault={scannerTarget !== "FIND_BILL"}
         onScan={(code) => {
           if (scannerTarget === "FIND_BILL") {
             setLookupInput(code);
@@ -1006,7 +1139,6 @@ function ReturnExchangeModalInner({
           } else if (scannerTarget === "ADD_EXCHANGE") {
             addExchangeByBarcode(code);
           }
-          setScannerTarget(null);
         }}
       />
     </div>
