@@ -2624,58 +2624,38 @@ export function PosBillingClient({
                     : "";
 
                 return (
-                  <div key={line.product.id} className="py-2.5 space-y-1.5">
-                    <div className="flex items-center justify-between gap-2">
+                  <div
+                    key={line.product.id}
+                    className="py-2.5 space-y-2 transition hover:bg-slate-50/50"
+                  >
+                    {/* Row 1: Full Product Name, Variant Tags & Line Total */}
+                    <div className="flex items-start justify-between gap-2.5">
                       <ProductThumb
                         src={line.product.imageUrl}
                         alt={line.product.name}
-                        sizeClass="h-9 w-9"
+                        sizeClass="h-9 w-9 shrink-0"
                         roundedClass="rounded-lg"
                       />
                       <div className="min-w-0 flex-1">
-                        <div className="truncate text-xs font-bold text-slate-900">
+                        <div className="line-clamp-2 text-[12.5px] font-bold leading-snug text-slate-900">
                           {line.product.name}
                         </div>
-                        <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-slate-500">
-                          <span className="inline-flex items-center gap-1">
-                            ₹
-                            <input
-                              type="number"
-                              min={0.5}
-                              step="0.5"
-                              value={effectiveUnitPrice}
-                              onChange={(e) => {
-                                const val = Math.max(
-                                  0.01,
-                                  Number(e.target.value) || 0.01
-                                );
-                                setCart((prev) =>
-                                  prev.map((c) =>
-                                    c.product.id === line.product.id
-                                      ? { ...c, customPrice: val }
-                                      : c
-                                  )
-                                );
-                              }}
-                              title="Edit unit rate manually"
-                              className="w-14 rounded border border-slate-200 bg-slate-50 px-1 py-0.2 text-[10px] font-bold text-slate-800 outline-none focus:border-emerald-600"
-                            />
-                            /{line.product.unit}
-                            {gramLabel}
-                          </span>
-                          {isWeightUnitLine && (
-                            <button
-                              type="button"
-                              onClick={() => openWeightEditor(line.product, line)}
-                              className="rounded border border-amber-300 bg-amber-50 px-1.5 py-0.2 text-[9.5px] font-bold text-amber-900 hover:bg-amber-100 cursor-pointer"
-                              title="Enter ₹ Amount, Grams, or Custom Rate"
-                            >
-                              ₹/g
-                            </button>
+                        <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px]">
+                          {line.product.packSize && (
+                            <span className="rounded bg-slate-100 px-1.5 py-0.2 font-semibold text-slate-600">
+                              {line.product.packSize}
+                            </span>
+                          )}
+                          {(line.product.size || line.product.color) && (
+                            <span className="rounded bg-indigo-50 px-1.5 py-0.2 font-semibold text-indigo-700">
+                              {[line.product.size, line.product.color]
+                                .filter(Boolean)
+                                .join(" · ")}
+                            </span>
                           )}
                           {(atMaxStock || exceedsStock) && (
                             <span
-                              className={`rounded px-1 font-semibold ${
+                              className={`rounded px-1.5 py-0.2 font-bold ${
                                 exceedsStock
                                   ? "bg-rose-100 text-rose-800"
                                   : "bg-amber-100 text-amber-800"
@@ -2689,154 +2669,218 @@ export function PosBillingClient({
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 p-0.5">
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <div className="text-right">
+                          <div className="text-[13px] font-extrabold text-slate-900 tabular-nums">
+                            {formatINR(netLine)}
+                          </div>
+                          {line.discountPct > 0 && (
+                            <div className="text-[9.5px] font-semibold text-emerald-700">
+                              -{line.discountPct}% off
+                            </div>
+                          )}
+                        </div>
                         <button
                           type="button"
                           onClick={() =>
                             setCart((prev) =>
-                              prev
-                                .map((c) =>
-                                  c.product.id === line.product.id
-                                    ? {
-                                        ...c,
-                                        qty: Number((c.qty - step).toFixed(3)),
-                                      }
-                                    : c
-                                )
-                                .filter((c) => c.qty > 0)
+                              prev.filter((c) => c.product.id !== line.product.id)
                             )
                           }
-                          className="rounded p-1 text-slate-600 hover:bg-white cursor-pointer"
+                          className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 cursor-pointer"
+                          title="Remove Item"
                         >
-                          <Minus className="h-3 w-3" />
+                          <Trash2 className="h-3.5 w-3.5" />
                         </button>
-                        {isWeightUnitLine ? (
+                      </div>
+                    </div>
+
+                    {/* Row 2: Clean Labeled Controls (Rate, Qty, Discount %, GST) */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-slate-50 px-2.5 py-1.5">
+                      {/* Rate / Unit */}
+                      <div className="flex items-center gap-1 text-[11px]">
+                        <span className="text-[10px] font-semibold text-slate-400">
+                          Rate
+                        </span>
+                        <div className="inline-flex items-center rounded-md border border-slate-200 bg-white px-1.5 py-0.5 focus-within:border-emerald-600">
+                          <span className="text-[10.5px] font-semibold text-slate-500">
+                            ₹
+                          </span>
                           <input
                             type="number"
-                            step="0.001"
-                            min="0.001"
-                            max={availableStock > 0 ? availableStock : 0.001}
-                            value={line.qty}
+                            min={0.5}
+                            step="0.5"
+                            value={effectiveUnitPrice}
                             onChange={(e) => {
-                              const rawVal = Math.max(
-                                0.001,
-                                Number(e.target.value) || 0.001
-                              );
-                              const val = Math.min(
-                                availableStock > 0 ? availableStock : 0.001,
-                                Number(rawVal.toFixed(3))
+                              const val = Math.max(
+                                0.01,
+                                Number(e.target.value) || 0.01
                               );
                               setCart((prev) =>
                                 prev.map((c) =>
                                   c.product.id === line.product.id
-                                    ? { ...c, qty: val }
+                                    ? { ...c, customPrice: val }
                                     : c
                                 )
                               );
                             }}
-                            className="w-14 bg-transparent text-center text-xs font-bold tabular-nums text-slate-900 outline-none"
+                            title="Edit unit rate manually"
+                            className="w-13 bg-transparent pl-0.5 text-[11px] font-bold tabular-nums text-slate-900 outline-none"
                           />
-                        ) : (
-                          <span className="w-6 text-center text-xs font-bold tabular-nums text-slate-900">
-                            {line.qty}
-                          </span>
+                        </div>
+                        <span className="whitespace-nowrap text-[10.5px] font-semibold text-slate-600">
+                          /{line.product.unit}
+                          {gramLabel}
+                        </span>
+                        {isWeightUnitLine && (
+                          <button
+                            type="button"
+                            onClick={() => openWeightEditor(line.product, line)}
+                            className="rounded border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[9.5px] font-bold text-amber-900 hover:bg-amber-100 cursor-pointer"
+                            title="Enter ₹ Amount, Grams, or Custom Rate"
+                          >
+                            ₹/g
+                          </button>
                         )}
-                        <button
-                          type="button"
-                          disabled={atMaxStock}
-                          title={
-                            atMaxStock
-                              ? `Max available stock reached (${availableStock})`
-                              : "Increase quantity"
-                          }
-                          onClick={() =>
-                            setCart((prev) =>
-                              prev.map((c) => {
-                                if (c.product.id !== line.product.id) return c;
-                                const nextQty = Number((c.qty + step).toFixed(3));
-                                if (nextQty > availableStock) return c;
-                                return { ...c, qty: nextQty };
-                              })
-                            )
-                          }
-                          className="rounded p-1 text-slate-600 hover:bg-white cursor-pointer disabled:cursor-not-allowed disabled:opacity-35"
-                        >
-                          <Plus className="h-3 w-3" />
-                        </button>
                       </div>
 
-                      {/* Item-level Discount % */}
-                      <div className="flex items-center gap-0.5 rounded border border-slate-200 bg-slate-50 px-1 py-0.5">
-                        <input
-                          type="number"
-                          min={0}
-                          max={100}
-                          value={line.discountPct || ""}
+                      {/* Qty Stepper + Disc + GST */}
+                      <div className="flex items-center gap-1.5">
+                        <div className="flex items-center gap-0.5 rounded-lg border border-slate-200 bg-white p-0.5 shadow-2xs">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setCart((prev) =>
+                                prev
+                                  .map((c) =>
+                                    c.product.id === line.product.id
+                                      ? {
+                                          ...c,
+                                          qty: Number((c.qty - step).toFixed(3)),
+                                        }
+                                      : c
+                                  )
+                                  .filter((c) => c.qty > 0)
+                              )
+                            }
+                            className="rounded p-1 text-slate-600 hover:bg-slate-100 cursor-pointer"
+                            title="Decrease quantity"
+                          >
+                            <Minus className="h-3 w-3" />
+                          </button>
+                          {isWeightUnitLine ? (
+                            <input
+                              type="number"
+                              step="0.001"
+                              min="0.001"
+                              max={availableStock > 0 ? availableStock : 0.001}
+                              value={line.qty}
+                              onChange={(e) => {
+                                const rawVal = Math.max(
+                                  0.001,
+                                  Number(e.target.value) || 0.001
+                                );
+                                const val = Math.min(
+                                  availableStock > 0 ? availableStock : 0.001,
+                                  Number(rawVal.toFixed(3))
+                                );
+                                setCart((prev) =>
+                                  prev.map((c) =>
+                                    c.product.id === line.product.id
+                                      ? { ...c, qty: val }
+                                      : c
+                                  )
+                                );
+                              }}
+                              className="w-14 bg-transparent text-center text-xs font-extrabold tabular-nums text-slate-900 outline-none"
+                            />
+                          ) : (
+                            <span className="min-w-7 px-1 text-center text-xs font-extrabold tabular-nums text-slate-900">
+                              {line.qty}
+                            </span>
+                          )}
+                          <button
+                            type="button"
+                            disabled={atMaxStock}
+                            title={
+                              atMaxStock
+                                ? `Max available stock reached (${availableStock})`
+                                : "Increase quantity"
+                            }
+                            onClick={() =>
+                              setCart((prev) =>
+                                prev.map((c) => {
+                                  if (c.product.id !== line.product.id) return c;
+                                  const nextQty = Number((c.qty + step).toFixed(3));
+                                  if (nextQty > availableStock) return c;
+                                  return { ...c, qty: nextQty };
+                                })
+                              )
+                            }
+                            className="rounded p-1 text-slate-600 hover:bg-slate-100 cursor-pointer disabled:cursor-not-allowed disabled:opacity-35"
+                          >
+                            <Plus className="h-3 w-3" />
+                          </button>
+                        </div>
+
+                        <div
+                          className="flex items-center gap-0.5 rounded-md border border-slate-200 bg-white px-1.5 py-1 text-[10.5px]"
+                          title="Item Discount %"
+                        >
+                          <span className="text-[9.5px] font-semibold text-slate-400">
+                            Disc
+                          </span>
+                          <input
+                            type="number"
+                            min={0}
+                            max={100}
+                            value={line.discountPct || ""}
+                            onChange={(e) => {
+                              const pct = Math.min(
+                                100,
+                                Math.max(0, Number(e.target.value) || 0)
+                              );
+                              setCart((prev) =>
+                                prev.map((c) =>
+                                  c.product.id === line.product.id
+                                    ? { ...c, discountPct: pct }
+                                    : c
+                                )
+                              );
+                            }}
+                            placeholder="0"
+                            className="w-6 bg-transparent text-right font-bold tabular-nums text-slate-800 outline-none"
+                          />
+                          <span className="text-[9.5px] font-semibold text-slate-400">
+                            %
+                          </span>
+                        </div>
+
+                        <select
+                          value={line.gstOverride ?? line.product.gstRate}
                           onChange={(e) => {
-                            const pct = Math.min(
-                              100,
-                              Math.max(0, Number(e.target.value) || 0)
-                            );
+                            const rate = Number(e.target.value);
                             setCart((prev) =>
                               prev.map((c) =>
                                 c.product.id === line.product.id
-                                  ? { ...c, discountPct: pct }
+                                  ? { ...c, gstOverride: rate }
                                   : c
                               )
                             );
                           }}
-                          placeholder="0"
-                          title="Item Discount %"
-                          className="w-7 bg-transparent text-right text-[10px] font-bold tabular-nums text-slate-700 outline-none"
-                        />
-                        <span className="text-[9px] font-semibold text-slate-400">
-                          %
-                        </span>
+                          title="Item GST Slab %"
+                          className="rounded-md border border-slate-200 bg-white px-1.5 py-1 text-[10.5px] font-bold text-slate-700 outline-none cursor-pointer"
+                        >
+                          {[0, 5, 12, 18, 28].map((r) => (
+                            <option key={r} value={r}>
+                              {r}% GST
+                            </option>
+                          ))}
+                        </select>
                       </div>
-
-                      <select
-                        value={line.gstOverride ?? line.product.gstRate}
-                        onChange={(e) => {
-                          const rate = Number(e.target.value);
-                          setCart((prev) =>
-                            prev.map((c) =>
-                              c.product.id === line.product.id
-                                ? { ...c, gstOverride: rate }
-                                : c
-                            )
-                          );
-                        }}
-                        title="Item GST Slab %"
-                        className="rounded border border-slate-200 bg-slate-50 px-1 py-0.5 text-[10px] font-bold text-slate-700"
-                      >
-                        {[0, 5, 12, 18, 28].map((r) => (
-                          <option key={r} value={r}>
-                            {r}% GST
-                          </option>
-                        ))}
-                      </select>
-
-                      <div className="w-18 text-right">
-                        <div className="text-xs font-bold text-slate-900 tabular-nums">
-                          {formatINR(netLine)}
-                        </div>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setCart((prev) =>
-                            prev.filter((c) => c.product.id !== line.product.id)
-                          )
-                        }
-                        className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 cursor-pointer"
-                        title="Remove Item"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
                     </div>
 
-                    {line.product.allowDecimalQty && (
+                    {isWeightUnitLine && (
                       <div className="flex items-center gap-1 text-[10px]">
                         <span className="text-slate-400">Quick weight:</span>
                         {[0.25, 0.5, 1, 2, 5].map((w) => (

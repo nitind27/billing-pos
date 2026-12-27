@@ -1,9 +1,11 @@
 import { NextResponse } from "next/server";
 import { StoreCategory, type SubscriptionStatus } from "@prisma/client";
-import { getSession } from "@/lib/auth";
+import { cookies } from "next/headers";
+import { ACTIVE_STORE_COOKIE_NAME, getSession } from "@/lib/auth";
 import { hydrateStoreCategoryFeatures } from "@/lib/business-categories-server";
 import { prisma } from "@/lib/prisma";
 import { serializeStore } from "@/lib/serializers";
+import { deleteStoreCompletely } from "@/lib/store-cleanup-server";
 
 export async function PATCH(
   request: Request,
@@ -110,6 +112,36 @@ export async function PATCH(
     console.error("Update store error:", error);
     return NextResponse.json(
       { error: "Failed to update store." },
+      { status: 500 }
+    );
+  }
+}
+
+export async function DELETE(
+  _request: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  const session = await getSession();
+  if (!session || session.role !== "SUPER_ADMIN") {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+
+  try {
+    const { id } = await context.params;
+    const existing = await prisma.store.findUnique({ where: { id } });
+    if (!existing) {
+      return NextResponse.json({ error: "Store not found." }, { status: 404 });
+    }
+    await deleteStoreCompletely(id);
+    const cookieStore = await cookies();
+    if (cookieStore.get(ACTIVE_STORE_COOKIE_NAME)?.value === id) {
+      cookieStore.delete(ACTIVE_STORE_COOKIE_NAME);
+    }
+    return NextResponse.json({ ok: true, deletedStoreId: id });
+  } catch (error) {
+    console.error("Delete store error:", error);
+    return NextResponse.json(
+      { error: "Failed to delete store." },
       { status: 500 }
     );
   }

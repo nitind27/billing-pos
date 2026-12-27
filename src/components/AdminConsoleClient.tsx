@@ -20,6 +20,8 @@ import {
   LogOut,
   Menu,
   MessageSquare,
+  PanelLeftClose,
+  PanelLeftOpen,
   PauseCircle,
   PlayCircle,
   Plus,
@@ -126,6 +128,7 @@ export function AdminConsoleClient({
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<AdminTab>(initialTab);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [desktopSidebarHidden, setDesktopSidebarHidden] = useState(false);
   const [refreshingAll, setRefreshingAll] = useState(false);
   const [stores, setStores] = useState<StoreDTO[]>(initialStores);
   const [plans, setPlans] = useState<SubscriptionPlanDTO[]>(initialPlans);
@@ -488,6 +491,45 @@ export function AdminConsoleClient({
     });
     if (res.ok) {
       await refreshAll();
+    }
+  }
+
+  async function handleDeleteStore(store: StoreDTO) {
+    if (
+      !confirm(
+        `Delete store "${store.name}" permanently?\n\nThis removes its staff, products, bills, and ledger records.`
+      )
+    ) {
+      return;
+    }
+    const res = await fetch(`/api/admin/stores/${store.id}`, {
+      method: "DELETE",
+    });
+    if (res.ok) {
+      await refreshAll();
+    } else {
+      const data = await res.json().catch(() => ({}));
+      alert(data.error || "Failed to delete store.");
+    }
+  }
+
+  async function handleClearAllDummyData() {
+    if (
+      !confirm(
+        "Remove ALL dummy stores, demo staff, demo products, bills, and customer accounts?\n\nONLY your Super Admin account, Subscription Plans, and Business Categories will be kept."
+      )
+    ) {
+      return;
+    }
+    const res = await fetch("/api/admin/cleanup-dummy", { method: "POST" });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok) {
+      await refreshAll();
+      alert(
+        `Cleaned ${data.deletedStores ?? 0} store(s) and ${data.deletedUsers ?? 0} store user(s). Only Super Admin remains!`
+      );
+    } else {
+      alert(data.error || "Failed to remove dummy data.");
     }
   }
 
@@ -1019,6 +1061,18 @@ export function AdminConsoleClient({
           <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
+              onClick={() => setDesktopSidebarHidden((v) => !v)}
+              className="hidden lg:inline-flex items-center gap-1.5 rounded-lg border border-slate-800 bg-slate-900 px-2 py-1.5 text-[11px] font-semibold text-slate-200 hover:bg-slate-800 hover:text-white cursor-pointer"
+              title={desktopSidebarHidden ? "Show Sidebar" : "Hide Sidebar"}
+            >
+              {desktopSidebarHidden ? (
+                <PanelLeftOpen className="h-4 w-4 text-emerald-400" />
+              ) : (
+                <PanelLeftClose className="h-4 w-4 text-slate-300" />
+              )}
+            </button>
+            <button
+              type="button"
               onClick={() => setMobileNavOpen(true)}
               className="rounded-lg border border-slate-800 bg-slate-900 p-2 text-slate-200 hover:bg-slate-800 lg:hidden cursor-pointer"
               aria-label="Open admin menu"
@@ -1091,6 +1145,7 @@ export function AdminConsoleClient({
 
       <div className="flex flex-1 min-h-0 overflow-hidden">
         {/* Desktop Persistent Admin Sidebar */}
+        {!desktopSidebarHidden && (
         <aside className="hidden w-60 shrink-0 flex-col justify-between overflow-y-auto border-r border-slate-800 bg-slate-950 px-3 py-5 text-slate-200 lg:flex">
           {renderSidebarLinks()}
 
@@ -1105,6 +1160,7 @@ export function AdminConsoleClient({
             </div>
           </div>
         </aside>
+        )}
 
         {/* Mobile Drawer Sidebar */}
         {mobileNavOpen && (
@@ -1333,6 +1389,17 @@ export function AdminConsoleClient({
                 <span>
                   Showing <strong>{filteredStores.length}</strong> stores
                 </span>
+                {stores.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => void handleClearAllDummyData()}
+                    className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[11px] font-bold text-rose-700 hover:bg-rose-100 cursor-pointer"
+                    title="Delete all dummy/demo stores & keep only Super Admin"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Remove All Dummy Data
+                  </button>
+                )}
               </div>
             </div>
 
@@ -1557,6 +1624,14 @@ export function AdminConsoleClient({
                             className="rounded-xl border border-slate-200 bg-white p-2 text-slate-600 hover:bg-slate-50 cursor-pointer"
                           >
                             <Bell className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleDeleteStore(store)}
+                            title="Delete Store Permanently"
+                            className="rounded-xl border border-rose-200 bg-rose-50 p-2 text-rose-600 hover:bg-rose-100 cursor-pointer"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
                           </button>
                           <button
                             type="button"

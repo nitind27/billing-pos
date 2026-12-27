@@ -118,7 +118,6 @@ export function ProductsManagerClient({
   const [manualUrlDraft, setManualUrlDraft] = useState("");
   const [imageCandidates, setImageCandidates] = useState<string[]>([]);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const nameImageTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Stock Movement / Inward-Adjustment Modal
   const [stockProduct, setStockProduct] = useState<ProductDTO | null>(null);
@@ -376,13 +375,6 @@ export function ProductsManagerClient({
           : `Phone scanned new barcode "${newBarcode}". Enter name & price to add to stock.`
       );
       setModalOpen(true);
-      if (!sug?.imageUrl) {
-        void autoFindProductImage({
-          barcode: newBarcode,
-          name: sug?.name || "",
-          brand: sug?.brand || "",
-        });
-      }
     }
   });
 
@@ -763,20 +755,13 @@ export function ProductsManagerClient({
         }
         setLookupBanner(
           data.source === "OPENFOODFACTS"
-            ? `Auto-filled "${sug.name || clean}" + image from OpenFoodFacts!`
+            ? `Auto-filled "${sug.name || clean}" from OpenFoodFacts!`
             : data.source === "OPENBEAUTYFACTS"
-            ? `Auto-filled "${sug.name || clean}" + image from OpenBeautyFacts!`
+            ? `Auto-filled "${sug.name || clean}" from OpenBeautyFacts!`
             : sug.name
             ? `Auto-filled "${sug.name}" from Master Catalog!`
-            : `Scanned barcode ${clean}${sugImg ? " & auto-loaded photo!" : " — enter details."}`
+            : `Scanned barcode ${clean} — enter product details.`
         );
-        if (!sugImg) {
-          void autoFindProductImage({
-            barcode: clean,
-            name: sug.name || "",
-            brand: sug.brand || "",
-          });
-        }
       } else {
         setForm((f) => ({
           ...f,
@@ -784,9 +769,8 @@ export function ProductsManagerClient({
           sku: `SKU-${clean.slice(-6)}`,
         }));
         setLookupBanner(
-          `Barcode ${clean} scanned. Searching image or enter product details.`
+          `Barcode ${clean} scanned. Enter product details & Save (photo optional).`
         );
-        void autoFindProductImage({ barcode: clean });
       }
     } catch {
       setLookupBanner("Lookup failed; enter details manually.");
@@ -859,16 +843,9 @@ export function ProductsManagerClient({
       setLookupBanner(
         sug?.name
           ? `Scanned "${clean}" — auto-filled "${sug.name}". Confirm price & Save!`
-          : `Scanned new barcode "${clean}". Enter product details & Save.`
+          : `Scanned new barcode "${clean}". Enter product details & Save (photo optional).`
       );
       setModalOpen(true);
-      if (!sugImg) {
-        void autoFindProductImage({
-          barcode: clean,
-          name: sug?.name || "",
-          brand: sug?.brand || "",
-        });
-      }
     } catch {
       openCreateModal();
       setForm((f) => ({
@@ -1836,12 +1813,12 @@ export function ProductsManagerClient({
                 )}
               </div>
 
-              {/* Auto-Fetched or Manual Product Image (Choose File / Paste URL) */}
+              {/* Optional Product Image (Auto-Find / Choose File / Paste URL) */}
               <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
                   <label className="flex items-center gap-1.5 font-bold text-slate-700">
                     <ImageIcon className="h-3.5 w-3.5 text-emerald-600" />
-                    Product Image (Auto-Fetched on Scan / Manual File or URL)
+                    Product Image (Optional — Choose File, URL or Auto Find)
                   </label>
                   {form.imageUrl && (
                     <button
@@ -1978,18 +1955,6 @@ export function ProductsManagerClient({
                     onChange={(e) => {
                       const nextName = e.target.value;
                       setForm((f) => ({ ...f, name: nextName }));
-                      if (nameImageTimerRef.current) {
-                        clearTimeout(nameImageTimerRef.current);
-                      }
-                      if (!editingProduct && !form.imageUrl && nextName.trim().length >= 3) {
-                        nameImageTimerRef.current = setTimeout(() => {
-                          void autoFindProductImage({
-                            barcode: form.barcode,
-                            name: nextName,
-                            brand: form.brand,
-                          });
-                        }, 650);
-                      }
                     }}
                     placeholder={
                       isGrocery

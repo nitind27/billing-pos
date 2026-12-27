@@ -4,10 +4,7 @@ import { getEffectiveStoreId, getSession } from "@/lib/auth";
 import { generateBarcodeValue } from "@/lib/format";
 import { ensureOfflineSyncTable } from "@/lib/offline-sync-server";
 import { prisma } from "@/lib/prisma";
-import {
-  findAndStoreProductImage,
-  normalizeAndCacheImageUrl,
-} from "@/lib/product-image-service";
+import { normalizeAndCacheImageUrl } from "@/lib/product-image-service";
 import { serializeProduct } from "@/lib/serializers";
 
 export async function GET(request: Request) {
@@ -211,17 +208,12 @@ export async function POST(request: Request) {
       String(body?.sku ?? "").trim().toUpperCase() ||
       `SKU-${barcode.slice(-6)}`;
 
-    let imageUrl = await normalizeAndCacheImageUrl(body?.imageUrl, barcode).catch(
-      () => null
-    );
-    if (!imageUrl) {
-      const autoImg = await findAndStoreProductImage({
-        barcode,
-        name,
-        brand,
-      }).catch(() => ({ imageUrl: null, source: "NONE", candidates: [] }));
-      imageUrl = autoImg.imageUrl;
-    }
+    const imageUrl =
+      typeof body?.imageUrl === "string" && body.imageUrl.trim()
+        ? await normalizeAndCacheImageUrl(body.imageUrl, barcode).catch(
+            () => null
+          )
+        : null;
 
     const existing = await prisma.product.findFirst({
       where: {

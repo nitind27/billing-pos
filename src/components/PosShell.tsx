@@ -19,6 +19,8 @@ import {
   Mail,
   Menu,
   Package,
+  PanelLeftClose,
+  PanelLeftOpen,
   Phone,
   ReceiptText,
   RefreshCw,
@@ -35,7 +37,7 @@ import {
 } from "lucide-react";
 import { BRAND_CONFIG } from "@/lib/brand";
 import { BrandLogo } from "@/components/BrandLogo";
-import { useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import type { AuthUserDTO, BusinessCategoryDTO, StoreDTO } from "@/types/pos";
 import {
   getVerticalTerminology,
@@ -231,6 +233,28 @@ export function PosShell({
   const pathname = usePathname();
   const router = useRouter();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [sidebarHidden, setSidebarHidden] = useState(false);
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem("vb_pos_sidebar_hidden");
+      if (saved === "1") setSidebarHidden(true);
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
+
+  function toggleSidebar() {
+    setSidebarHidden((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem("vb_pos_sidebar_hidden", next ? "1" : "0");
+      } catch {
+        // Ignore
+      }
+      return next;
+    });
+  }
   const online = useSyncExternalStore(
     subscribeOnline,
     () => navigator.onLine,
@@ -260,8 +284,23 @@ export function PosShell({
       <ScannerSyncProvider store={store}>
         <div className="flex h-screen w-full flex-col overflow-hidden bg-[#F4F6F9]">
       {/* Slim Desktop Software Titlebar */}
-      <header className="no-print flex h-12 shrink-0 items-center justify-between border-b border-slate-800 bg-slate-900 px-3 text-white sm:px-4">
+      <header className="no-print flex h-13 shrink-0 items-center justify-between border-b border-slate-800 bg-slate-950 px-3 text-white sm:px-4 shadow-xs">
         <div className="flex items-center gap-2.5 min-w-0">
+          <button
+            type="button"
+            onClick={toggleSidebar}
+            title={sidebarHidden ? "Show Navigation Sidebar" : "Hide Navigation Sidebar (Full Billing Width)"}
+            className="hidden md:inline-flex items-center gap-1.5 rounded-lg border border-slate-800 bg-slate-900 px-2 py-1.5 text-[11px] font-semibold text-slate-200 transition hover:border-slate-700 hover:bg-slate-800 hover:text-white cursor-pointer"
+          >
+            {sidebarHidden ? (
+              <PanelLeftOpen className="h-4 w-4 text-emerald-400" />
+            ) : (
+              <PanelLeftClose className="h-4 w-4 text-slate-300" />
+            )}
+            <span className="hidden xl:inline">
+              {sidebarHidden ? "Show Menu" : "Hide Menu"}
+            </span>
+          </button>
           {store.logoUrl ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img
@@ -334,7 +373,8 @@ export function PosShell({
       {/* Main Software Workspace: Left Rail + Content */}
       <div className="flex flex-1 overflow-hidden">
         {/* Desktop Left Navigation Sidebar tailored strictly to vertical permissions */}
-        <aside className="no-print hidden w-44 shrink-0 flex-col gap-3 overflow-y-auto border-r border-slate-800 bg-slate-900 px-2.5 py-3 md:flex">
+        {!sidebarHidden && (
+        <aside className="no-print hidden w-48 shrink-0 flex-col gap-3 overflow-y-auto border-r border-slate-800 bg-slate-900 px-2.5 py-3 md:flex">
           {navSections.map((section) => (
             <div key={section.title} className="space-y-1">
               <div className="px-2.5 text-[10px] font-bold uppercase tracking-wider text-slate-500">
@@ -393,6 +433,7 @@ export function PosShell({
             </a>
           </div>
         </aside>
+        )}
 
         {/* Active View */}
         <main className="flex-1 overflow-hidden">{children}</main>
