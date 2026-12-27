@@ -327,6 +327,201 @@ export function formatPaperWidthLabel(mm: number): string {
   return preset ? `${preset.label} (${preset.hint})` : `Custom ${mm}mm`;
 }
 
+export interface BridgePrintResult {
+  ok: boolean;
+  error?: string;
+  /** Printer did not report its mode; ask the user and retry with `confirmMode`. */
+  needsModeConfirm?: boolean;
+}
+
+export interface LabelPrintSettings {
+  widthMm: number;
+  heightMm: number;
+  /** Gap between labels down the roll; 0 = continuous paper. */
+  gapMm: number;
+  /** Labels side by side on the roll (1-up, 2-up, 3-up). */
+  across: 1 | 2 | 3;
+  /** Gap between side-by-side labels. */
+  acrossGapMm: number;
+  /** 1–15 print darkness. */
+  density: number;
+}
+
+const STORAGE_LABEL_SETTINGS = "vb_label_settings";
+export const LABEL_SETTINGS_CHANGE_EVENT = "vb-label-settings-change";
+/** 3 inch label head prints at most 72mm (576 dots) across. */
+export const LABEL_MAX_ROLL_WIDTH_MM = 72;
+export const DEFAULT_LABEL_SETTINGS: LabelPrintSettings = {
+  widthMm: 50,
+  heightMm: 25,
+  gapMm: 2,
+  across: 1,
+  acrossGapMm: 2,
+  density: 10,
+};
+export const LABEL_SIZE_PRESETS: Array<
+  Pick<LabelPrintSettings, "widthMm" | "heightMm" | "across"> & { label: string }
+> = [
+  { label: "50 x 25 mm", widthMm: 50, heightMm: 25, across: 1 },
+  { label: "38 x 25 mm", widthMm: 38, heightMm: 25, across: 1 },
+  { label: "40 x 30 mm", widthMm: 40, heightMm: 30, across: 1 },
+  { label: "50 x 30 mm", widthMm: 50, heightMm: 30, across: 1 },
+  { label: "60 x 40 mm", widthMm: 60, heightMm: 40, across: 1 },
+  { label: "2-up 33 x 22 mm", widthMm: 33, heightMm: 22, across: 2 },
+  { label: "2-up 35 x 25 mm", widthMm: 35, heightMm: 25, across: 2 },
+];
+
+export function normalizeLabelSettings(
+  input: Partial<LabelPrintSettings>
+): LabelPrintSettings {
+  const num = (v: unknown, fallback: number) =>
+    typeof v === "number" && Number.isFinite(v) ? v : fallback;
+  const across = ([1, 2, 3] as const).includes(input.across as 1 | 2 | 3)
+    ? (input.across as 1 | 2 | 3)
+    : DEFAULT_LABEL_SETTINGS.across;
+  const acrossGapMm = Math.min(10, Math.max(0, num(input.acrossGapMm, 2)));
+  const maxLabelWidth =
+    (LABEL_MAX_ROLL_WIDTH_MM - acrossGapMm * (across - 1)) / across;
+  return {
+    widthMm: Math.round(
+      Math.min(maxLabelWidth, Math.max(15, num(input.widthMm, 50))) * 10
+    ) / 10,
+    heightMm:
+      Math.round(Math.min(150, Math.max(10, num(input.heightMm, 25))) * 10) / 10,
+    gapMm: Math.round(Math.min(10, Math.max(0, num(input.gapMm, 2))) * 10) / 10,
+    across,
+    acrossGapMm,
+    density: Math.round(Math.min(15, Math.max(1, num(input.density, 10)))),
+  };
+}
+
+export function getSavedLabelSettings(): LabelPrintSettings {
+  if (typeof window === "undefined") return DEFAULT_LABEL_SETTINGS;
+  try {
+    const raw = window.localStorage.getItem(STORAGE_LABEL_SETTINGS);
+    if (raw) return normalizeLabelSettings(JSON.parse(raw));
+  } catch {
+    // Corrupt value — fall back to defaults
+  }
+  return DEFAULT_LABEL_SETTINGS;
+}
+
+export function setSavedLabelSettings(
+  input: Partial<LabelPrintSettings>
+): LabelPrintSettings {
+  const next = normalizeLabelSettings(input);
+  if (typeof window === "undefined") return next;
+  window.localStorage.setItem(STORAGE_LABEL_SETTINGS, JSON.stringify(next));
+  window.dispatchEvent(
+    new CustomEvent(LABEL_SETTINGS_CHANGE_EVENT, { detail: next })
+  );
+  return next;
+}
+
+export function labelRollWidthMm(settings: LabelPrintSettings): number {
+  return (
+    settings.widthMm * settings.across +
+    settings.acrossGapMm * (settings.across - 1)
+  );
+}
+
+async function resolveLabelPrinterName(): Promise<
+  { ok: true; name: string } | { ok: false; error: string }
+> {
+  let name = getSavedWindowsPrinter()?.name || "";
+  if (!name) {
+    const connected = await autoConnectUsbThermalPrinter({ allowPrompt: true });
+    if (!connected.connected || !connected.printerName) {
+      return {
+        ok: false,
+        error:
+          connected.error ||
+          "Label printer connected nahi hai. Printer ON karke USB lagaiye aur USB Bridge chalu rakhiye.",
+      };
+    }
+    name = connected.printerName;
+  }
+  if (!isTsplLabelWindowsPrinter(name)) {
+    return {
+      ok: false,
+      error: `"${name}" label printer nahi hai. Label ke liye PeriPeri / 4BARCODE printer select karein, ya A4 sheet print use karein.`,
+    };
+  }
+  return { ok: true, name };
+}
+
+async function postLabelJob(
+  body: Record<string, unknown>
+): Promise<BridgePrintResult> {
+  const health = await fetchLocalPrintBridge("/health", { timeoutMs: 4000 })
+    .then((r) => (r.ok ? r.json() : null))
+    .catch(() => null);
+  if (!health) {
+    return {
+      ok: false,
+      error:
+        "USB Printer Bridge chalu nahi hai. Printer Setup se USB Bridge download karke ek baar chalaiye.",
+    };
+  }
+  if (!health.labels || !health.zpl) {
+    return {
+      ok: false,
+      error:
+        "Purana USB Bridge chal raha hai. Printer Setup se naya USB Bridge download karke ek baar chalaiye.",
+    };
+  }
+  try {
+    const res = await fetchLocalPrintBridge("/print-labels", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      timeoutMs: 30000,
+      body: JSON.stringify(body),
+    });
+    const data = await res.json().catch(() => null);
+    if (res.ok && data?.ok) return { ok: true };
+    return {
+      ok: false,
+      needsModeConfirm: Boolean(data?.needsModeConfirm),
+      error: data?.error || "Label print failed.",
+    };
+  } catch {
+    return { ok: false, error: "USB Printer Bridge se connection toot gaya." };
+  }
+}
+
+/** Each row is a PNG rendered at 8 dots/mm spanning the full roll width. */
+export async function printLabelsViaBridge(opts: {
+  rows: Array<{ pngBase64: string; copies: number }>;
+  settings?: LabelPrintSettings;
+  confirmMode?: boolean;
+}): Promise<BridgePrintResult> {
+  const printer = await resolveLabelPrinterName();
+  if (!printer.ok) return printer;
+  const settings = opts.settings ?? getSavedLabelSettings();
+  return postLabelJob({
+    printerName: printer.name,
+    widthMm: labelRollWidthMm(settings),
+    heightMm: settings.heightMm,
+    gapMm: settings.gapMm,
+    density: settings.density,
+    rows: opts.rows,
+    confirmMode: Boolean(opts.confirmMode),
+  });
+}
+
+/** Feeds a few labels so the printer learns the label + gap length. */
+export async function calibrateLabelPrinter(opts?: {
+  confirmMode?: boolean;
+}): Promise<BridgePrintResult> {
+  const printer = await resolveLabelPrinterName();
+  if (!printer.ok) return printer;
+  return postLabelJob({
+    printerName: printer.name,
+    calibrateOnly: true,
+    confirmMode: Boolean(opts?.confirmMode),
+  });
+}
+
 export function getSavedPrinterLabel(): string | null {
   if (typeof window === "undefined") return null;
   return (
@@ -506,7 +701,72 @@ export async function listLocalWindowsPrinters(opts?: {
   };
 }
 
+export interface UsbPrinterStatus {
+  connected: boolean;
+  printerName: string | null;
+  source: "BRIDGE" | "LOCAL_SERVER" | "NONE";
+  error?: string;
+  checkedAt: number;
+}
+
+export const USB_PRINTER_STATUS_EVENT = "vb-usb-printer-status";
+let lastUsbPrinterStatus: UsbPrinterStatus | null = null;
+
+export function getLastUsbPrinterStatus(): UsbPrinterStatus | null {
+  return lastUsbPrinterStatus;
+}
+
+/** Calls `listener` immediately with the last known status, then on every change. */
+export function subscribeUsbPrinterStatus(
+  listener: (status: UsbPrinterStatus) => void
+): () => void {
+  if (typeof window === "undefined") return () => {};
+  if (lastUsbPrinterStatus) listener(lastUsbPrinterStatus);
+  const handler = (e: Event) =>
+    listener((e as CustomEvent<UsbPrinterStatus>).detail);
+  window.addEventListener(USB_PRINTER_STATUS_EVENT, handler);
+  return () => window.removeEventListener(USB_PRINTER_STATUS_EVENT, handler);
+}
+
+function publishUsbPrinterStatus(status: Omit<UsbPrinterStatus, "checkedAt">) {
+  const prev = lastUsbPrinterStatus;
+  lastUsbPrinterStatus = { ...status, checkedAt: Date.now() };
+  if (typeof window === "undefined") return;
+  if (
+    prev &&
+    prev.connected === status.connected &&
+    prev.printerName === status.printerName &&
+    prev.source === status.source &&
+    prev.error === status.error
+  ) {
+    return;
+  }
+  window.dispatchEvent(
+    new CustomEvent(USB_PRINTER_STATUS_EVENT, { detail: lastUsbPrinterStatus })
+  );
+}
+
 export async function autoConnectUsbThermalPrinter(opts?: {
+  allowPrompt?: boolean;
+}): Promise<{
+  connected: boolean;
+  printerName: string | null;
+  printers: WindowsPrinterEntry[];
+  source: "BRIDGE" | "LOCAL_SERVER" | "NONE";
+  permission: LoopbackPermissionState;
+  error?: string;
+}> {
+  const result = await detectUsbThermalPrinter(opts);
+  publishUsbPrinterStatus({
+    connected: result.connected,
+    printerName: result.printerName,
+    source: result.source,
+    error: result.error,
+  });
+  return result;
+}
+
+async function detectUsbThermalPrinter(opts?: {
   allowPrompt?: boolean;
 }): Promise<{
   connected: boolean;
@@ -703,7 +963,9 @@ export async function printViaWindowsLocalSpooler(opts: {
   invoice?: InvoiceDTO;
   store?: StoreDTO | null;
   testPrint?: boolean;
-}): Promise<{ ok: boolean; error?: string }> {
+  /** User confirmed the printer mode after the bridge could not detect it. */
+  confirmMode?: boolean;
+}): Promise<BridgePrintResult> {
   const paperWidthMm = clampPaperWidthMm(
     opts.paperWidthMm ?? getSavedPaperWidthMm()
   );
@@ -780,7 +1042,7 @@ export async function printViaWindowsLocalSpooler(opts: {
       const health = await fetchLocalPrintBridge("/health", { timeoutMs: 4000 })
         .then((r) => (r.ok ? r.json() : null))
         .catch(() => null);
-      if (health && !health.modeDetect) {
+      if (health && !health.zpl) {
         return {
           ok: false,
           error:
@@ -833,12 +1095,17 @@ export async function printViaWindowsLocalSpooler(opts: {
         qrModules,
         invoice: sampleInvoice,
         store: opts.store ?? sampleInvoice.store ?? null,
+        confirmMode: Boolean(opts.confirmMode),
       }),
     });
-    if (bRes.ok) {
-      const bData = await bRes.json();
-      if (bData.ok) return { ok: true };
-      return { ok: false, error: bData.error || "USB Bridge print failed." };
+    const bData = await bRes.json().catch(() => null);
+    if (bData?.ok) return { ok: true };
+    if (bData) {
+      return {
+        ok: false,
+        needsModeConfirm: Boolean(bData.needsModeConfirm),
+        error: bData.error || "USB Bridge print failed.",
+      };
     }
   } catch {
     // Bridge not running — try Next.js localhost spooler API

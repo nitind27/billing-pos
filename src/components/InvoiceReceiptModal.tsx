@@ -233,13 +233,24 @@ export function InvoiceReceiptModal({
       await autoConnectUsbThermalPrinter({ allowPrompt: true });
       const winPrinter = getSavedWindowsPrinter();
       if (winPrinter) {
-        const winRes = await printViaWindowsLocalSpooler({
-          printerName: winPrinter.name,
-          mode: winPrinter.mode,
-          paperWidthMm,
-          invoice,
-          store,
-        });
+        const send = (confirmMode: boolean) =>
+          printViaWindowsLocalSpooler({
+            printerName: winPrinter.name,
+            mode: winPrinter.mode,
+            paperWidthMm,
+            invoice,
+            store,
+            confirmMode,
+          });
+        let winRes = await send(false);
+        if (
+          winRes.needsModeConfirm &&
+          window.confirm(
+            `${winRes.error}\n\nOK = Haan, Receipt mode me hai — print karo\nCancel = Print mat karo`
+          )
+        ) {
+          winRes = await send(true);
+        }
         if (winRes.ok) {
           setHasPairedPort(true);
           setSendFeedback({

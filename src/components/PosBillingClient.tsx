@@ -58,8 +58,8 @@ import {
 } from "@/lib/voice-billing-parser";
 import { buildUpiLink, formatINR } from "@/lib/format";
 import {
-  autoConnectUsbThermalPrinter,
   isAutoPrintPrinterEnabled,
+  subscribeUsbPrinterStatus,
 } from "@/lib/thermal-printer";
 import { playScanBeep } from "@/lib/sound";
 import { MobileScannerModal } from "@/components/MobileScannerModal";
@@ -249,26 +249,11 @@ export function PosBillingClient({
   const [usbPrinterReady, setUsbPrinterReady] = useState(false);
   const [usbModalOpen, setUsbModalOpen] = useState(false);
 
-  useEffect(() => {
-    let active = true;
-    const checkUsb = async (allowPrompt: boolean) => {
-      const result = await autoConnectUsbThermalPrinter({ allowPrompt });
-      if (active) setUsbPrinterReady(result.connected);
-    };
-    void checkUsb(false);
-    const timer = window.setInterval(() => {
-      void checkUsb(false);
-    }, 4000);
-    const onFocus = () => {
-      void checkUsb(false);
-    };
-    window.addEventListener("focus", onFocus);
-    return () => {
-      active = false;
-      window.clearInterval(timer);
-      window.removeEventListener("focus", onFocus);
-    };
-  }, []);
+  // HeaderPrinterButton (PosShell) polls the USB bridge on every POS page.
+  useEffect(
+    () => subscribeUsbPrinterStatus((s) => setUsbPrinterReady(s.connected)),
+    []
+  );
 
   // Petpooja multi-channel order, KOT, coupon, loyalty & service charge state
   const [orderType, setOrderType] = useState<

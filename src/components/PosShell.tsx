@@ -37,6 +37,7 @@ import {
 } from "lucide-react";
 import { BRAND_CONFIG } from "@/lib/brand";
 import { BrandLogo } from "@/components/BrandLogo";
+import { HeaderPrinterButton } from "@/components/HeaderPrinterButton";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { AuthUserDTO, BusinessCategoryDTO, StoreDTO } from "@/types/pos";
 import {
@@ -336,6 +337,7 @@ export function PosShell({
         </div>
 
         <div className="flex items-center gap-2">
+          <HeaderPrinterButton store={store} />
           <HeaderScannerButton />
           <HeaderSyncButton fallbackOnline={online} />
 

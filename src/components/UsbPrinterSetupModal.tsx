@@ -188,13 +188,24 @@ export function UsbPrinterSetupModal({
     setStatusMsg(null);
     try {
       saveSelectedWindowsPrinter(selectedPrinter, printMode);
-      const res = await printViaWindowsLocalSpooler({
-        printerName: selectedPrinter,
-        mode: printMode,
-        paperWidthMm,
-        store,
-        testPrint: true,
-      });
+      const send = (confirmMode: boolean) =>
+        printViaWindowsLocalSpooler({
+          printerName: selectedPrinter,
+          mode: printMode,
+          paperWidthMm,
+          store,
+          testPrint: true,
+          confirmMode,
+        });
+      let res = await send(false);
+      if (
+        res.needsModeConfirm &&
+        window.confirm(
+          `${res.error}\n\nOK = Haan, Receipt mode me hai — test print karo\nCancel = Print mat karo`
+        )
+      ) {
+        res = await send(true);
+      }
       if (res.ok) {
         setStatusMsg({
           ok: true,

@@ -1,4 +1,4 @@
-const CACHE_NAME = "billbadshah-pos-v25";
+const CACHE_NAME = "billbadshah-pos-v26";
 const STATIC_SHELL = [
   "/",
   "/user-panel",

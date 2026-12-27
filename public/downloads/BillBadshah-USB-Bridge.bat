@@ -122,18 +122,43 @@ using Microsoft.Win32.SafeHandles;
 public static class BbUsbProbe {
   [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
   static extern SafeFileHandle CreateFile(string name, uint access, uint share, IntPtr sa, uint disposition, uint flags, IntPtr template);
+  static byte[] ReadSome(FileStream fs, int timeoutMs) {
+    byte[] buf = new byte[512];
+    var t = fs.ReadAsync(buf, 0, buf.Length);
+    try {
+      if (!t.Wait(timeoutMs)) return null;
+    } catch {
+      return null;
+    }
+    byte[] r = new byte[t.Result];
+    Array.Copy(buf, r, t.Result);
+    return r;
+  }
+  // Late replies from an earlier query stay in the printer's IN buffer, so drain before asking.
   public static byte[] Query(string devicePath, byte[] command, int timeoutMs) {
     SafeFileHandle h = CreateFile(devicePath, 0xC0000000, 3, IntPtr.Zero, 3, 0x40000000, IntPtr.Zero);
     if (h.IsInvalid) throw new Exception("USB open failed (" + Marshal.GetLastWin32Error() + ")");
     using (FileStream fs = new FileStream(h, FileAccess.ReadWrite, 1, true)) {
+      for (int i = 0; i < 8; i++) {
+        byte[] stale = ReadSome(fs, 250);
+        if (stale == null || stale.Length == 0) break;
+      }
+    }
+    h = CreateFile(devicePath, 0xC0000000, 3, IntPtr.Zero, 3, 0x40000000, IntPtr.Zero);
+    if (h.IsInvalid) throw new Exception("USB open failed (" + Marshal.GetLastWin32Error() + ")");
+    using (FileStream fs = new FileStream(h, FileAccess.ReadWrite, 1, true)) {
       fs.Write(command, 0, command.Length);
       fs.Flush();
-      byte[] buf = new byte[64];
-      var t = fs.ReadAsync(buf, 0, buf.Length);
-      if (!t.Wait(timeoutMs)) return new byte[0];
-      byte[] r = new byte[t.Result];
-      Array.Copy(buf, r, t.Result);
-      return r;
+      byte[] first = ReadSome(fs, timeoutMs);
+      if (first == null) return new byte[0];
+      var all = new MemoryStream();
+      all.Write(first, 0, first.Length);
+      for (int i = 0; i < 4; i++) {
+        byte[] more = ReadSome(fs, 200);
+        if (more == null || more.Length == 0) break;
+        all.Write(more, 0, more.Length);
+      }
+      return all.ToArray();
     }
   }
 }
@@ -188,17 +213,141 @@ function Get-PrinterLanguage([string]$printerName) {
   $path = Get-PrinterUsbDevicePath $printerName
   if (-not $path) { return 'UNKNOWN' }
   try {
-    $reply = [BbUsbProbe]::Query($path, [byte[]](0x10, 0x04, 0x01), 1500)
+    # ESC/POS real-time status: exactly 1 byte shaped 0xx1xx10.
+    $reply = [BbUsbProbe]::Query($path, [byte[]](0x10, 0x04, 0x01), 2000)
     if ($reply.Length -gt 0) {
-      if (($reply[0] -band 0x93) -eq 0x12) { return 'ESCPOS' }
+      if ($reply.Length -eq 1 -and (($reply[0] -band 0x93) -eq 0x12)) { return 'ESCPOS' }
+      if ($reply[0] -eq 0x02) { return 'ZPL' }
       return 'UNKNOWN'
     }
-    $reply = [BbUsbProbe]::Query($path, [byte[]](0x0D, 0x0A, 0x1B, 0x21, 0x3F), 1500)
-    if ($reply.Length -gt 0) { return 'TSPL' }
+    # TSPL status: exactly 1 byte. Harmless in ESC/POS (it is a print-mode select).
+    $reply = [BbUsbProbe]::Query($path, [byte[]](0x1B, 0x21, 0x3F), 2000)
+    if ($reply.Length -eq 1) { return 'TSPL' }
+    if ($reply.Length -gt 0 -and $reply[0] -eq 0x02) { return 'ZPL' }
+    if ($reply.Length -gt 0) { return 'UNKNOWN' }
+    # ZPL host status answers as STX ... ETX CRLF blocks.
+    $reply = [BbUsbProbe]::Query($path, [Text.Encoding]::ASCII.GetBytes("~HS`r`n"), 2500)
+    if ($reply.Length -gt 0 -and $reply[0] -eq 0x02) { return 'ZPL' }
+    if ($reply.Length -gt 0) { return 'UNKNOWN' }
   } catch {
     return 'UNKNOWN'
   }
-  return 'UNKNOWN'
+  # USB opened fine but neither ESC/POS nor TSPL status answered (some label firmwares stay silent).
+  return 'NO_REPLY'
+}
+
+$script:LabelModeHelp = "Printer abhi Receipt (ESC) mode me hai. Label ke liye: printer ON -> Setting 3 baar -> Feed 3 baar -> Setting dabate rahein jab tak EZD (Label) mode aaye -> Setting dabakar confirm. Label roll lagakar phir Print karein."
+
+function New-TsplLabelBytes($job) {
+  $widthMm = [double]$job.widthMm
+  $heightMm = [double]$job.heightMm
+  $gapMm = if ($null -ne $job.gapMm) { [double]$job.gapMm } else { 2 }
+  if ($widthMm -lt 10 -or $widthMm -gt 110 -or $heightMm -lt 8 -or $heightMm -gt 300) {
+    throw "Label size galat hai ($widthMm x $heightMm mm)."
+  }
+  $inv = [Globalization.CultureInfo]::InvariantCulture
+  $ms = New-Object System.IO.MemoryStream
+  $header = @(
+    'SET CUTTER OFF',
+    'SET TEAR ON',
+    'DIRECTION 0,0',
+    'REFERENCE 0,0',
+    'OFFSET 0.00 mm',
+    ('GAP {0} mm,0 mm' -f $gapMm.ToString('0.##', $inv)),
+    ('SIZE {0} mm,{1} mm' -f $widthMm.ToString('0.##', $inv), $heightMm.ToString('0.##', $inv))
+  )
+  if ($job.density) { $header += ('DENSITY {0}' -f [Math]::Min(15, [Math]::Max(1, [int]$job.density))) }
+  $headerBytes = [Text.Encoding]::ASCII.GetBytes(($header -join "`r`n") + "`r`n")
+  $ms.Write($headerBytes, 0, $headerBytes.Length)
+  $total = 0
+  foreach ($row in @($job.rows)) {
+    $copies = [Math]::Max(1, [Math]::Min(500, [int]$row.copies))
+    $total += $copies
+    if ($total -gt 1000) { throw "Ek baar me 1000 se zyada label nahi." }
+    $pngText = ([string]$row.pngBase64) -replace '^data:image/\w+;base64,', ''
+    $png = [Convert]::FromBase64String($pngText)
+    $stream = New-Object System.IO.MemoryStream (, $png)
+    $bmp = New-Object System.Drawing.Bitmap $stream
+    try {
+      $mono = Convert-BitmapToMonoBytes $bmp $false
+    } finally {
+      $bmp.Dispose(); $stream.Dispose()
+    }
+    $cmd = [Text.Encoding]::ASCII.GetBytes(("CLS`r`nBITMAP 0,0,{0},{1},0," -f $mono.WidthBytes, $mono.Height))
+    $ms.Write($cmd, 0, $cmd.Length)
+    $ms.Write($mono.Data, 0, $mono.Data.Length)
+    $tail = [Text.Encoding]::ASCII.GetBytes(("`r`nPRINT 1,{0}`r`n" -f $copies))
+    $ms.Write($tail, 0, $tail.Length)
+  }
+  return $ms.ToArray()
+}
+
+function New-ZplLabelBytes($job) {
+  $widthMm = [double]$job.widthMm
+  $heightMm = [double]$job.heightMm
+  if ($widthMm -lt 10 -or $widthMm -gt 110 -or $heightMm -lt 8 -or $heightMm -gt 300) {
+    throw "Label size galat hai ($widthMm x $heightMm mm)."
+  }
+  $gapMm = if ($null -ne $job.gapMm) { [double]$job.gapMm } else { 2 }
+  $media = if ($gapMm -gt 0) { 'Y' } else { 'N' }
+  $darkness = if ($job.density) { [Math]::Min(30, [Math]::Max(0, [int]$job.density * 2)) } else { 20 }
+  $sb = New-Object System.Text.StringBuilder
+  $total = 0
+  foreach ($row in @($job.rows)) {
+    $copies = [Math]::Max(1, [Math]::Min(500, [int]$row.copies))
+    $total += $copies
+    if ($total -gt 1000) { throw "Ek baar me 1000 se zyada label nahi." }
+    $pngText = ([string]$row.pngBase64) -replace '^data:image/\w+;base64,', ''
+    $png = [Convert]::FromBase64String($pngText)
+    $stream = New-Object System.IO.MemoryStream (, $png)
+    $bmp = New-Object System.Drawing.Bitmap $stream
+    try {
+      $mono = Convert-BitmapToMonoBytes $bmp $true
+    } finally {
+      $bmp.Dispose(); $stream.Dispose()
+    }
+    $hex = [BitConverter]::ToString($mono.Data).Replace('-', '')
+    $len = $mono.Data.Length
+    [void]$sb.Append("~SD$darkness`r`n")
+    [void]$sb.Append("^XA^MTD^MN$media^PW$($mono.WidthBytes * 8)^LL$($mono.Height)^LH0,0`r`n")
+    [void]$sb.Append("^FO0,0^GFA,$len,$len,$($mono.WidthBytes),$hex^FS`r`n")
+    [void]$sb.Append("^PQ$copies^XZ`r`n")
+  }
+  return [Text.Encoding]::ASCII.GetBytes($sb.ToString())
+}
+
+function Invoke-BridgeLabelPrint($job) {
+  $printerName = [string]$job.printerName
+  if ([string]::IsNullOrWhiteSpace($printerName)) { throw "No printerName provided." }
+  if (-not (Test-IsTsplPrinter $printerName)) {
+    throw "Label print sirf TSPL label printer (4BARCODE / PeriPeri) par hota hai. A4 sheet ke liye browser print use karein."
+  }
+  $language = if ($job.previewOnly -and $job.forceLanguage) { [string]$job.forceLanguage } else { Get-PrinterLanguage $printerName }
+  $script:LastPrinterLanguage = $language
+  if ($language -eq 'ESCPOS') { throw $script:LabelModeHelp }
+  if ($language -eq 'NO_REPLY') {
+    if (-not $job.confirmMode) {
+      throw "MODE_CONFIRM|Printer ne apna mode nahi bataya. Kya printer Label (EZD) mode me hai aur label roll laga hai?"
+    }
+    # The PeriPeri label mode is EZD (ZPL).
+    $language = 'ZPL'
+    $script:LastPrinterLanguage = 'ZPL'
+  }
+  if ($language -ne 'TSPL' -and $language -ne 'ZPL') {
+    throw "Printer se connection check nahi ho paya. USB cable aur printer ON check karke dobara try karein."
+  }
+  if ($job.calibrateOnly) {
+    $cmd = if ($language -eq 'ZPL') { "~JC`r`n" } else { "GAPDETECT`r`n" }
+    $payload = [Text.Encoding]::ASCII.GetBytes($cmd)
+  } else {
+    if (@($job.rows).Count -eq 0) { throw "Print karne ke liye koi label nahi." }
+    $payload = if ($language -eq 'ZPL') { New-ZplLabelBytes $job } else { New-TsplLabelBytes $job }
+  }
+  if ($job.previewOnly) {
+    [IO.File]::WriteAllBytes((Join-Path $env:TEMP 'billbadshah-last-labels.prn'), $payload)
+    return
+  }
+  [BbRawSpoolPrinter]::SendBytes($printerName, $payload)
 }
 
 function ConvertTo-TsplSafe([string]$text) {
@@ -447,8 +596,17 @@ function Invoke-BridgePrint($job) {
   # Label-driver printers (4BARCODE/TSPL): never go through the Windows driver for bills,
   # its default media is gap labels and it feeds a plain roll looking for the gap.
   if ((Test-IsTsplPrinter $printerName) -and @($job.lines).Count -gt 0) {
-    $language = if ($job.forceLanguage) { [string]$job.forceLanguage } else { Get-PrinterLanguage $printerName }
+    $language = if ($job.previewOnly -and $job.forceLanguage) { [string]$job.forceLanguage } else { Get-PrinterLanguage $printerName }
     $script:LastPrinterLanguage = $language
+    if ($language -eq 'NO_REPLY') {
+      if (-not $job.confirmMode) {
+        throw "MODE_CONFIRM|Printer ne apna mode nahi bataya. Kya printer Receipt (ESC) mode me hai aur plain bill roll laga hai?"
+      }
+      $language = 'ESCPOS'
+    }
+    if ($language -eq 'ZPL') {
+      throw "Printer abhi Label (EZD) mode me hai. Bill ke liye: plain bill roll lagaiye aur printer ko Receipt (ESC) mode me karein (Setting 3 baar -> Feed 3 baar -> Setting jab tak ESC aaye -> Setting se confirm)."
+    }
     if ($language -eq 'ESCPOS') { $payload = New-EscPosRasterReceiptBytes $job }
     elseif ($language -eq 'TSPL') { $payload = New-TsplBitmapReceiptBytes $job }
     else {
@@ -545,7 +703,7 @@ while ($listener.IsListening) {
 
     try {
       if ($req.HttpMethod -eq "GET" -and $path -eq "/health") {
-        $outJson = '{"ok":true,"bridge":true,"version":3,"modeDetect":true}'
+        $outJson = '{"ok":true,"bridge":true,"version":6,"modeDetect":true,"labels":true,"modeConfirm":true,"zpl":true}'
       } elseif ($req.HttpMethod -eq "GET" -and ($path -eq "/printers" -or $path -eq "")) {
         $outJson = Get-PrintersPayload
       } elseif ($req.HttpMethod -eq "POST" -and $path -eq "/print") {
@@ -554,6 +712,12 @@ while ($listener.IsListening) {
         $job = $bodyRaw | ConvertFrom-Json
         $script:LastPrinterLanguage = $null
         Invoke-BridgePrint $job
+        $outJson = (@{ ok = $true; printerName = $job.printerName; language = $script:LastPrinterLanguage } | ConvertTo-Json -Compress)
+      } elseif ($req.HttpMethod -eq "POST" -and $path -eq "/print-labels") {
+        $reader = New-Object System.IO.StreamReader($req.InputStream, [System.Text.Encoding]::UTF8)
+        $job = $reader.ReadToEnd() | ConvertFrom-Json
+        $script:LastPrinterLanguage = $null
+        Invoke-BridgeLabelPrint $job
         $outJson = (@{ ok = $true; printerName = $job.printerName; language = $script:LastPrinterLanguage } | ConvertTo-Json -Compress)
       } elseif ($req.HttpMethod -eq "GET" -and $path -eq "/mode") {
         $probeName = [string]$req.QueryString["printer"]
@@ -565,7 +729,12 @@ while ($listener.IsListening) {
     } catch {
       $status = 500
       $errMsg = $_.Exception.Message
-      $outJson = (@{ ok = $false; error = $errMsg } | ConvertTo-Json -Compress)
+      if ($errMsg.StartsWith('MODE_CONFIRM|')) {
+        $status = 409
+        $outJson = (@{ ok = $false; needsModeConfirm = $true; error = $errMsg.Substring(13) } | ConvertTo-Json -Compress)
+      } else {
+        $outJson = (@{ ok = $false; error = $errMsg } | ConvertTo-Json -Compress)
+      }
     }
 
     $buf = [System.Text.Encoding]::UTF8.GetBytes($outJson)
