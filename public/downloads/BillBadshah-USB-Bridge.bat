@@ -114,6 +114,31 @@ public class BbRawSpoolPrinter {
 }
 "@
 
+Add-Type -TypeDefinition @"
+using System;
+using System.IO;
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
+public static class BbUsbProbe {
+  [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+  static extern SafeFileHandle CreateFile(string name, uint access, uint share, IntPtr sa, uint disposition, uint flags, IntPtr template);
+  public static byte[] Query(string devicePath, byte[] command, int timeoutMs) {
+    SafeFileHandle h = CreateFile(devicePath, 0xC0000000, 3, IntPtr.Zero, 3, 0x40000000, IntPtr.Zero);
+    if (h.IsInvalid) throw new Exception("USB open failed (" + Marshal.GetLastWin32Error() + ")");
+    using (FileStream fs = new FileStream(h, FileAccess.ReadWrite, 1, true)) {
+      fs.Write(command, 0, command.Length);
+      fs.Flush();
+      byte[] buf = new byte[64];
+      var t = fs.ReadAsync(buf, 0, buf.Length);
+      if (!t.Wait(timeoutMs)) return new byte[0];
+      byte[] r = new byte[t.Result];
+      Array.Copy(buf, r, t.Result);
+      return r;
+    }
+  }
+}
+"@
+
 function Get-PrintersPayload {
   $defaultName = ''
   try {
@@ -138,11 +163,305 @@ function Get-PrintersPayload {
   return @{ supported = $true; bridge = $true; printers = $printers; usbDevices = @() } | ConvertTo-Json -Depth 4 -Compress
 }
 
+function Test-IsTsplPrinter([string]$printerName) {
+  return $printerName -match '4BARCODE|4B-\d{4}|TSPL|\bTSC\b'
+}
+
+function Get-PrinterUsbDevicePath([string]$printerName) {
+  $printer = Get-Printer -Name $printerName -ErrorAction SilentlyContinue
+  if (-not $printer -or $printer.PortName -notmatch '^USB(\d+)$') { return $null }
+  $portNumber = [int]$Matches[1]
+  $classKey = 'HKLM:\SYSTEM\CurrentControlSet\Control\DeviceClasses\{28d78fad-5a12-11d1-ae5b-0000f803a8c2}'
+  foreach ($iface in @(Get-ChildItem -LiteralPath $classKey -ErrorAction SilentlyContinue)) {
+    $params = Get-ItemProperty -LiteralPath (Join-Path $iface.PSPath '#\Device Parameters') -ErrorAction SilentlyContinue
+    if (-not $params -or $params.'Base Name' -ne 'USB' -or [int]$params.'Port Number' -ne $portNumber) { continue }
+    $instanceId = ($iface.PSChildName -replace '^##\?#', '' -replace '#\{[^}]+\}$', '') -replace '#', '\'
+    $dev = Get-PnpDevice -InstanceId $instanceId -ErrorAction SilentlyContinue
+    if ($dev -and -not $dev.Present) { throw "Printer USB se connected nahi hai ya OFF hai. Printer ON karke USB lagaiye." }
+    return ('\\?\' + ($iface.PSChildName -replace '^##\?#', ''))
+  }
+  return $null
+}
+
+# Dual-mode label/receipt printers switch language by paper type, so ask the printer itself.
+function Get-PrinterLanguage([string]$printerName) {
+  $path = Get-PrinterUsbDevicePath $printerName
+  if (-not $path) { return 'UNKNOWN' }
+  try {
+    $reply = [BbUsbProbe]::Query($path, [byte[]](0x10, 0x04, 0x01), 1500)
+    if ($reply.Length -gt 0) {
+      if (($reply[0] -band 0x93) -eq 0x12) { return 'ESCPOS' }
+      return 'UNKNOWN'
+    }
+    $reply = [BbUsbProbe]::Query($path, [byte[]](0x0D, 0x0A, 0x1B, 0x21, 0x3F), 1500)
+    if ($reply.Length -gt 0) { return 'TSPL' }
+  } catch {
+    return 'UNKNOWN'
+  }
+  return 'UNKNOWN'
+}
+
+function ConvertTo-TsplSafe([string]$text) {
+  if ($null -eq $text) { return ' ' }
+  $t = $text.Replace([string][char]0x20B9, 'Rs.')
+  $t = [regex]::Replace($t, '[^\x20-\x7E]', ' ')
+  $t = $t.Replace('\', '/').Replace('"', "'").Trim()
+  if ([string]::IsNullOrWhiteSpace($t)) { return ' ' }
+  return $t
+}
+
+function ConvertTo-ReceiptText([string]$text) {
+  if ($null -eq $text) { return '' }
+  $t = $text.Replace([string][char]0x20B9, 'Rs.')
+  $t = $t.Replace([string][char]0x20A8, 'Rs.')
+  return $t
+}
+
+function Get-ReceiptPaperWidthMm($job) {
+  # Printable width in mm, as saved once in the POS printer settings. 3 inch heads max out at 72mm (576 dots).
+  $requested = 0
+  if ($job.paperWidthMm) { $requested = [int][Math]::Round([double]$job.paperWidthMm) }
+  elseif ($job.widthHundredths) { $requested = [int][Math]::Round([double]$job.widthHundredths * 0.254) }
+  if ($requested -le 0) { return 72 }
+  return [Math]::Min(72, [Math]::Max(40, $requested))
+}
+
+function New-ReceiptBitmap($job) {
+  $paperWidthMm = Get-ReceiptPaperWidthMm $job
+  $width = $paperWidthMm * 8
+  $lines = @($job.lines)
+  if ($lines.Count -eq 0) {
+    $lines = @([pscustomobject]@{ text = 'BillBadshah Receipt'; bold = $true; center = $true; large = $true })
+  }
+
+  # 203 dpi: 1 px = 1 dot (0.125 mm). Text must be >= ~20 dots tall to be readable.
+  # Keep in sync with receiptColumnsForPaperMm() in src/lib/thermal-printer.ts.
+  if ($paperWidthMm -ge 64) {
+    $titleSize = 32; $bodySize = 22; $lineHeight = 30; $qrCell = 6
+  } elseif ($paperWidthMm -ge 50) {
+    $titleSize = 28; $bodySize = 20; $lineHeight = 27; $qrCell = 5
+  } else {
+    $titleSize = 24; $bodySize = 18; $lineHeight = 24; $qrCell = 4
+  }
+  $titleFont = New-Object System.Drawing.Font('Consolas', $titleSize, [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel)
+  $boldFont = New-Object System.Drawing.Font('Consolas', $bodySize, [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel)
+  $regularFont = New-Object System.Drawing.Font('Consolas', $bodySize, [System.Drawing.FontStyle]::Regular, [System.Drawing.GraphicsUnit]::Pixel)
+  $maxTextWidth = $width - 16
+
+  $qrRows = @($job.qrModules | Where-Object { $_ })
+  $qrSizeDots = 0
+  if ($qrRows.Count -gt 0) {
+    $qrSizeDots = $qrRows.Count * $qrCell
+    if ($qrSizeDots -gt ($width - 32)) {
+      $qrCell = [Math]::Max(3, [int][Math]::Floor(($width - 32) / $qrRows.Count))
+      $qrSizeDots = $qrRows.Count * $qrCell
+    }
+  }
+  $hasQrMarker = $false
+  $measureBmp = New-Object System.Drawing.Bitmap 8, 8
+  $measureG = [System.Drawing.Graphics]::FromImage($measureBmp)
+  $wrapped = New-Object System.Collections.Generic.List[object]
+  foreach ($ln in $lines) {
+    if ($ln.qr) {
+      if ($qrSizeDots -gt 0 -and -not $hasQrMarker) {
+        $wrapped.Add([pscustomobject]@{ qr = $true })
+        $hasQrMarker = $true
+      }
+      continue
+    }
+    $text = ConvertTo-ReceiptText ([string]$ln.text)
+    $font = $regularFont
+    if ($ln.large) { $font = $titleFont }
+    elseif ($ln.bold) { $font = $boldFont }
+    if ($ln.large -and $measureG.MeasureString($text, $font).Width -gt $maxTextWidth) { $font = $boldFont }
+    if ($measureG.MeasureString($text, $font).Width -gt $maxTextWidth) { $font = $regularFont }
+    if ($text -match '\s{2,}') {
+      $wrapped.Add([pscustomobject]@{ text = $text; bold = [bool]$ln.bold; center = [bool]$ln.center; large = [bool]$ln.large; font = $font })
+      continue
+    }
+    $words = @($text -split '\s+')
+    $current = ''
+    foreach ($word in $words) {
+      $trial = if ([string]::IsNullOrWhiteSpace($current)) { $word } else { "$current $word" }
+      if ($measureG.MeasureString($trial, $font).Width -le $maxTextWidth -or [string]::IsNullOrWhiteSpace($current)) {
+        $current = $trial
+      } else {
+        $wrapped.Add([pscustomobject]@{ text = $current; bold = [bool]$ln.bold; center = [bool]$ln.center; large = [bool]$ln.large; font = $font })
+        $current = $word
+      }
+    }
+    if (-not [string]::IsNullOrWhiteSpace($current)) {
+      $wrapped.Add([pscustomobject]@{ text = $current; bold = [bool]$ln.bold; center = [bool]$ln.center; large = [bool]$ln.large; font = $font })
+    }
+  }
+  $measureG.Dispose()
+  $measureBmp.Dispose()
+  if ($qrSizeDots -gt 0 -and -not $hasQrMarker) { $wrapped.Add([pscustomobject]@{ qr = $true }) }
+
+  $qrBlock = $qrSizeDots + 24
+  $height = 16
+  foreach ($ln in $wrapped) {
+    if ($ln.qr) { $height += $qrBlock }
+    elseif ($ln.font -eq $titleFont) { $height += $lineHeight + 8 }
+    else { $height += $lineHeight }
+  }
+  $height += 24
+  $bmp = New-Object System.Drawing.Bitmap $width, $height
+  $g = [System.Drawing.Graphics]::FromImage($bmp)
+  $g.Clear([System.Drawing.Color]::White)
+  $g.TextRenderingHint = [System.Drawing.Text.TextRenderingHint]::SingleBitPerPixelGridFit
+  $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::None
+
+  $qrX = 0; $qrY = -1
+  $y = 12
+  foreach ($ln in $wrapped) {
+    if ($ln.qr) {
+      $qrX = [int][Math]::Floor(($width - $qrSizeDots) / 2)
+      $qrY = $y + 12
+      for ($r = 0; $r -lt $qrRows.Count; $r++) {
+        $row = [string]$qrRows[$r]
+        for ($c = 0; $c -lt $row.Length; $c++) {
+          if ($row[$c] -eq '1') {
+            $g.FillRectangle([System.Drawing.Brushes]::Black, ($qrX + ($c * $qrCell)), ($qrY + ($r * $qrCell)), $qrCell, $qrCell)
+          }
+        }
+      }
+      $y += $qrBlock
+      continue
+    }
+    $rowH = if ($ln.font -eq $titleFont) { $lineHeight + 8 } else { $lineHeight }
+    $sf = New-Object System.Drawing.StringFormat
+    $sf.FormatFlags = [System.Drawing.StringFormatFlags]::NoWrap
+    if ($ln.center) { $sf.Alignment = [System.Drawing.StringAlignment]::Center }
+    else { $sf.Alignment = [System.Drawing.StringAlignment]::Near }
+    $rect = New-Object System.Drawing.RectangleF 8, $y, ($width - 16), ($rowH + 4)
+    $g.DrawString([string]$ln.text, $ln.font, [System.Drawing.Brushes]::Black, $rect, $sf)
+    $y += $rowH
+  }
+
+  $g.Dispose()
+  $titleFont.Dispose()
+  $boldFont.Dispose()
+  $regularFont.Dispose()
+
+  $previewPath = Join-Path $env:TEMP 'billbadshah-last-receipt.png'
+  try { $bmp.Save($previewPath, [System.Drawing.Imaging.ImageFormat]::Png) } catch {}
+  return $bmp
+}
+
+function Convert-BitmapToMonoBytes($bmp, [bool]$blackIsOne) {
+  $width = $bmp.Width
+  $height = $bmp.Height
+  $widthBytes = [int][Math]::Ceiling($width / 8.0)
+  $mono = New-Object byte[] ($widthBytes * $height)
+  # TSPL BITMAP: 0 = black dot. ESC/POS raster: 1 = black dot.
+  if (-not $blackIsOne) {
+    for ($i = 0; $i -lt $mono.Length; $i++) { $mono[$i] = 255 }
+  }
+  $rect = New-Object System.Drawing.Rectangle 0, 0, $width, $height
+  $bits = $bmp.LockBits($rect, [System.Drawing.Imaging.ImageLockMode]::ReadOnly, [System.Drawing.Imaging.PixelFormat]::Format24bppRgb)
+  try {
+    $stride = $bits.Stride
+    $raw = New-Object byte[] ($stride * $height)
+    [Runtime.InteropServices.Marshal]::Copy($bits.Scan0, $raw, 0, $raw.Length)
+    for ($y = 0; $y -lt $height; $y++) {
+      for ($x = 0; $x -lt $width; $x++) {
+        $i = ($y * $stride) + ($x * 3)
+        $sum = [int]$raw[$i] + [int]$raw[$i + 1] + [int]$raw[$i + 2]
+        if ($sum -lt 500) {
+          $byteIndex = ($y * $widthBytes) + [int][Math]::Floor($x / 8)
+          $bit = 7 - ($x % 8)
+          if ($blackIsOne) {
+            $mono[$byteIndex] = $mono[$byteIndex] -bor (1 -shl $bit)
+          } else {
+            $mask = 255 -bxor (1 -shl $bit)
+            $mono[$byteIndex] = $mono[$byteIndex] -band $mask
+          }
+        }
+      }
+    }
+  } finally {
+    $bmp.UnlockBits($bits)
+  }
+  return @{ WidthBytes = $widthBytes; Height = $height; Data = $mono }
+}
+
+function New-TsplBitmapReceiptBytes($job) {
+  $bmp = New-ReceiptBitmap $job
+  try {
+    $mono = Convert-BitmapToMonoBytes $bmp $false
+    $widthMm = Get-ReceiptPaperWidthMm $job
+    $heightMm = [Math]::Max(30, [int][Math]::Ceiling($bmp.Height / 8.0))
+    # Same command layout the official 4BARCODE driver emits, but GAP 0 = continuous (plain) roll.
+    $header = @(
+      'SET CUTTER OFF',
+      'SET TEAR ON',
+      'DIRECTION 0,0',
+      'REFERENCE 0,0',
+      'OFFSET 0.00 mm',
+      'GAP 0 mm,0 mm',
+      "SIZE $widthMm mm,$heightMm mm",
+      'CLS',
+      ("BITMAP 0,0,{0},{1},0," -f $mono.WidthBytes, $mono.Height)
+    ) -join "`r`n"
+    $footer = "`r`nPRINT 1,1`r`n"
+    $headerBytes = [Text.Encoding]::ASCII.GetBytes($header)
+    $footerBytes = [Text.Encoding]::ASCII.GetBytes($footer)
+    $payload = New-Object byte[] ($headerBytes.Length + $mono.Data.Length + $footerBytes.Length)
+    [Buffer]::BlockCopy($headerBytes, 0, $payload, 0, $headerBytes.Length)
+    [Buffer]::BlockCopy($mono.Data, 0, $payload, $headerBytes.Length, $mono.Data.Length)
+    [Buffer]::BlockCopy($footerBytes, 0, $payload, $headerBytes.Length + $mono.Data.Length, $footerBytes.Length)
+    return $payload
+  } finally {
+    $bmp.Dispose()
+  }
+}
+
+function New-EscPosRasterReceiptBytes($job) {
+  $bmp = New-ReceiptBitmap $job
+  try {
+    $mono = Convert-BitmapToMonoBytes $bmp $true
+    $ms = New-Object System.IO.MemoryStream
+    $init = [byte[]](0x1B, 0x40, 0x1B, 0x61, 0x00)
+    $ms.Write($init, 0, $init.Length)
+    $band = 128
+    for ($row = 0; $row -lt $mono.Height; $row += $band) {
+      $rows = [Math]::Min($band, $mono.Height - $row)
+      $hdr = [byte[]](0x1D, 0x76, 0x30, 0x00, ($mono.WidthBytes -band 0xFF), (($mono.WidthBytes -shr 8) -band 0xFF), ($rows -band 0xFF), (($rows -shr 8) -band 0xFF))
+      $ms.Write($hdr, 0, $hdr.Length)
+      $ms.Write($mono.Data, $row * $mono.WidthBytes, $rows * $mono.WidthBytes)
+    }
+    $tail = [byte[]](0x1B, 0x64, 0x04)
+    $ms.Write($tail, 0, $tail.Length)
+    return $ms.ToArray()
+  } finally {
+    $bmp.Dispose()
+  }
+}
+
 function Invoke-BridgePrint($job) {
   $printerName = [string]$job.printerName
   if ([string]::IsNullOrWhiteSpace($printerName)) {
     throw "No printerName provided."
   }
+  # Label-driver printers (4BARCODE/TSPL): never go through the Windows driver for bills,
+  # its default media is gap labels and it feeds a plain roll looking for the gap.
+  if ((Test-IsTsplPrinter $printerName) -and @($job.lines).Count -gt 0) {
+    $language = if ($job.forceLanguage) { [string]$job.forceLanguage } else { Get-PrinterLanguage $printerName }
+    $script:LastPrinterLanguage = $language
+    if ($language -eq 'ESCPOS') { $payload = New-EscPosRasterReceiptBytes $job }
+    elseif ($language -eq 'TSPL') { $payload = New-TsplBitmapReceiptBytes $job }
+    else {
+      throw "Printer mode detect nahi hua. Printer ON karke USB check kijiye, phir dobara print kijiye. (Paper bachane ke liye print roka gaya.)"
+    }
+    if ($job.previewOnly) {
+      [IO.File]::WriteAllBytes((Join-Path $env:TEMP 'billbadshah-last-receipt.prn'), $payload)
+      return
+    }
+    [BbRawSpoolPrinter]::SendBytes($printerName, $payload)
+    return
+  }
+  if ($job.previewOnly) { return }
   if ($job.mode -eq 'RAW' -and -not [string]::IsNullOrWhiteSpace($job.rawBase64)) {
     $raw = [Convert]::FromBase64String([string]$job.rawBase64)
     [BbRawSpoolPrinter]::SendBytes($printerName, $raw)
@@ -226,15 +545,19 @@ while ($listener.IsListening) {
 
     try {
       if ($req.HttpMethod -eq "GET" -and $path -eq "/health") {
-        $outJson = '{"ok":true,"bridge":true}'
+        $outJson = '{"ok":true,"bridge":true,"version":3,"modeDetect":true}'
       } elseif ($req.HttpMethod -eq "GET" -and ($path -eq "/printers" -or $path -eq "")) {
         $outJson = Get-PrintersPayload
       } elseif ($req.HttpMethod -eq "POST" -and $path -eq "/print") {
         $reader = New-Object System.IO.StreamReader($req.InputStream, [System.Text.Encoding]::UTF8)
         $bodyRaw = $reader.ReadToEnd()
         $job = $bodyRaw | ConvertFrom-Json
+        $script:LastPrinterLanguage = $null
         Invoke-BridgePrint $job
-        $outJson = (@{ ok = $true; printerName = $job.printerName } | ConvertTo-Json -Compress)
+        $outJson = (@{ ok = $true; printerName = $job.printerName; language = $script:LastPrinterLanguage } | ConvertTo-Json -Compress)
+      } elseif ($req.HttpMethod -eq "GET" -and $path -eq "/mode") {
+        $probeName = [string]$req.QueryString["printer"]
+        $outJson = (@{ ok = $true; printerName = $probeName; language = (Get-PrinterLanguage $probeName) } | ConvertTo-Json -Compress)
       } else {
         $status = 404
         $outJson = '{"error":"Not found"}'

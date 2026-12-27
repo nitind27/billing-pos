@@ -6,7 +6,10 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { randomUUID } from "node:crypto";
 import { getEffectiveStoreId, getSession } from "@/lib/auth";
-import { buildEscPosReceiptBytes } from "@/lib/thermal-printer";
+import {
+  buildEscPosReceiptBytes,
+  isTsplLabelWindowsPrinter,
+} from "@/lib/thermal-printer";
 import type { InvoiceDTO, StoreDTO } from "@/types/pos";
 
 const execFileAsync = promisify(execFile);
@@ -237,6 +240,7 @@ export async function POST(request: Request) {
     const body = (await request.json()) as {
       printerName?: string;
       format?: "THERMAL_58" | "THERMAL_80";
+      paperWidthMm?: number;
       mode?: "GDI" | "RAW";
       testPrint?: boolean;
       invoice?: InvoiceDTO;
@@ -306,12 +310,38 @@ export async function POST(request: Request) {
       ],
     };
 
-    const escBytes = buildEscPosReceiptBytes(
+    const tsplPrinter = isTsplLabelWindowsPrinter(
+      matched.Name,
+      matched.DriverName
+    );
+    if (tsplPrinter) {
+      // Label+receipt printers switch language with the paper mode; sending the
+      // wrong one prints garbage over the whole roll. Only the bridge probes the mode.
+      return NextResponse.json(
+        {
+          error:
+            "Is printer ke liye BillBadshah USB Bridge chalu rakhiye — woh printer ka Receipt/Label mode check karke hi print karta hai.",
+        },
+        { status: 409 }
+      );
+    }
+    const paperWidthMm =
+      typeof body.paperWidthMm === "number" && body.paperWidthMm > 0
+        ? Math.min(80, Math.max(40, Math.round(body.paperWidthMm)))
+        : is58mm
+        ? 56
+        : 72;
+    const printIs58mm = paperWidthMm < 64;
+    const lines = buildReadableTextLines(
       testInvoice,
       body.store ?? null,
-      is58mm ? "THERMAL_58" : "THERMAL_80"
+      printIs58mm
     );
-    const lines = buildReadableTextLines(testInvoice, body.store ?? null, is58mm);
+    const rawBytes = buildEscPosReceiptBytes(
+      testInvoice,
+      body.store ?? null,
+      printIs58mm ? "THERMAL_58" : "THERMAL_80"
+    );
 
     const id = randomUUID();
     jobFile = path.join(os.tmpdir(), `bb-job-${id}.json`);
@@ -322,9 +352,9 @@ export async function POST(request: Request) {
       JSON.stringify({
         printerName: matched.Name,
         mode,
-        widthHundredths: is58mm ? 216 : 300,
-        fontSize: is58mm ? 8.2 : 9.0,
-        rawBase64: Buffer.from(escBytes).toString("base64"),
+        widthHundredths: Math.round(paperWidthMm / 0.254),
+        fontSize: printIs58mm ? 8.2 : 9.0,
+        rawBase64: Buffer.from(rawBytes).toString("base64"),
         lines,
       }),
       "utf8"

@@ -6,6 +6,7 @@ import {
   MessageSquare,
   Printer,
   Receipt,
+  Ruler,
   Smartphone,
   X,
 } from "lucide-react";
@@ -25,9 +26,11 @@ import {
   pairWebUsbPrinter,
   printViaWindowsLocalSpooler,
   setAutoPrintPrinterEnabled,
+  widthModeForPaperMm,
 } from "@/lib/thermal-printer";
 import { QrCodeImage } from "@/components/QrCodeImage";
 import { UsbPrinterSetupModal } from "@/components/UsbPrinterSetupModal";
+import { PaperSizeSetting, usePaperWidthMm } from "@/components/PaperSizeSetting";
 
 interface InvoiceReceiptModalProps {
   invoice: InvoiceDTO | null;
@@ -44,17 +47,14 @@ export function InvoiceReceiptModal({
   onAutoPrintComplete,
   onClose,
 }: InvoiceReceiptModalProps) {
-  const [format, setFormat] = useState<"THERMAL_58" | "THERMAL_80" | "A4">(
-    () => {
-      if (typeof window !== "undefined") {
-        const saved = window.localStorage.getItem("vb_printer_format");
-        if (saved === "THERMAL_58" || saved === "THERMAL_80" || saved === "A4") {
-          return saved;
-        }
-      }
-      return "THERMAL_58";
+  const [format, setFormat] = useState<"THERMAL" | "A4">(() => {
+    if (typeof window !== "undefined") {
+      if (window.localStorage.getItem("vb_printer_format") === "A4") return "A4";
     }
-  );
+    return "THERMAL";
+  });
+  const paperWidthMm = usePaperWidthMm();
+  const [paperSizeOpen, setPaperSizeOpen] = useState(false);
   const [printingUsb, setPrintingUsb] = useState(false);
   const [printerLabel, setPrinterLabel] = useState<string | null>(() =>
     getSavedPrinterLabel()
@@ -106,14 +106,14 @@ export function InvoiceReceiptModal({
       printedInvoiceIdRef.current = invoiceId;
 
       if (isAutoPrintPrinterEnabled()) {
-        const widthMode = format === "THERMAL_58" ? "THERMAL_58" : "THERMAL_80";
+        const widthMode = widthModeForPaperMm(paperWidthMm);
         await autoConnectUsbThermalPrinter({ allowPrompt: false });
         const winPrinter = getSavedWindowsPrinter();
         if (winPrinter) {
           const res = await printViaWindowsLocalSpooler({
             printerName: winPrinter.name,
             mode: winPrinter.mode,
-            format: widthMode,
+            paperWidthMm,
             invoice,
             store,
           });
@@ -148,7 +148,7 @@ export function InvoiceReceiptModal({
       onAutoPrintCompleteRef.current?.();
     }, 350);
     return () => window.clearTimeout(timer);
-  }, [invoice, autoPrint, format, store]);
+  }, [invoice, autoPrint, paperWidthMm, store]);
 
   if (!invoice) return null;
 
@@ -206,11 +206,22 @@ export function InvoiceReceiptModal({
     }
   }
 
-  function changeFormat(next: "THERMAL_58" | "THERMAL_80" | "A4") {
+  function changeFormat(next: "THERMAL" | "A4", widthMm = paperWidthMm) {
     setFormat(next);
     if (typeof window !== "undefined") {
-      window.localStorage.setItem("vb_printer_format", next);
+      window.localStorage.setItem(
+        "vb_printer_format",
+        next === "A4" ? "A4" : widthModeForPaperMm(widthMm)
+      );
     }
+  }
+
+  function handlePrintBill() {
+    if (format === "THERMAL" && getSavedWindowsPrinter()) {
+      void handleUsbSerialPrint();
+      return;
+    }
+    window.print();
   }
 
   async function handleUsbSerialPrint() {
@@ -218,14 +229,14 @@ export function InvoiceReceiptModal({
     setPrintingUsb(true);
     setSendFeedback(null);
     try {
-      const widthMode = format === "THERMAL_58" ? "THERMAL_58" : "THERMAL_80";
+      const widthMode = widthModeForPaperMm(paperWidthMm);
       await autoConnectUsbThermalPrinter({ allowPrompt: true });
       const winPrinter = getSavedWindowsPrinter();
       if (winPrinter) {
         const winRes = await printViaWindowsLocalSpooler({
           printerName: winPrinter.name,
           mode: winPrinter.mode,
-          format: widthMode,
+          paperWidthMm,
           invoice,
           store,
         });
@@ -233,8 +244,12 @@ export function InvoiceReceiptModal({
           setHasPairedPort(true);
           setSendFeedback({
             ok: true,
-            text: `Printed directly to "${winPrinter.name}" ✓`,
+            text: `Printed ${paperWidthMm}mm bill on "${winPrinter.name}" ✓`,
           });
+          return;
+        }
+        if (winRes.error) {
+          setSendFeedback({ ok: false, text: winRes.error });
           return;
         }
       }
@@ -274,7 +289,7 @@ export function InvoiceReceiptModal({
       setHasPairedPort(true);
       setAutoThermalOn(true);
       if (invoice) {
-        const widthMode = format === "THERMAL_58" ? "THERMAL_58" : "THERMAL_80";
+        const widthMode = widthModeForPaperMm(paperWidthMm);
         const bytes = buildEscPosReceiptBytes(invoice, store, widthMode);
         const printed = await autoPrintToPairedThermalPrinter(bytes);
         setSendFeedback(
@@ -344,26 +359,15 @@ export function InvoiceReceiptModal({
             <div className="flex rounded-lg bg-slate-800 p-0.5 text-xs">
               <button
                 type="button"
-                onClick={() => changeFormat("THERMAL_58")}
-                className={`flex items-center gap-1 rounded-md px-2 py-1.5 font-medium transition ${
-                  format === "THERMAL_58"
-                    ? "bg-emerald-600 text-white"
-                    : "text-slate-300 hover:text-white"
-                }`}
-              >
-                58mm
-              </button>
-              <button
-                type="button"
-                onClick={() => changeFormat("THERMAL_80")}
+                onClick={() => changeFormat("THERMAL")}
                 className={`flex items-center gap-1 rounded-md px-2.5 py-1.5 font-medium transition ${
-                  format === "THERMAL_80"
+                  format === "THERMAL"
                     ? "bg-emerald-600 text-white"
                     : "text-slate-300 hover:text-white"
                 }`}
               >
                 <Receipt className="h-3.5 w-3.5" />
-                80mm
+                Bill {paperWidthMm}mm
               </button>
               <button
                 type="button"
@@ -378,6 +382,20 @@ export function InvoiceReceiptModal({
                 A4
               </button>
             </div>
+
+            <button
+              type="button"
+              onClick={() => setPaperSizeOpen((v) => !v)}
+              title="Bill paper size — ek baar set karein, har print isi size me"
+              className={`flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-semibold cursor-pointer ${
+                paperSizeOpen
+                  ? "border-emerald-500 bg-emerald-900/60 text-emerald-100"
+                  : "border-slate-600 bg-slate-800 text-slate-100 hover:bg-slate-700"
+              }`}
+            >
+              <Ruler className="h-3.5 w-3.5 text-emerald-400" />
+              Paper Size
+            </button>
 
             <button
               type="button"
@@ -421,11 +439,12 @@ export function InvoiceReceiptModal({
 
             <button
               type="button"
-              onClick={() => window.print()}
-              className="flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 cursor-pointer"
+              onClick={handlePrintBill}
+              disabled={printingUsb}
+              className="flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-60 cursor-pointer"
             >
               <Printer className="h-4 w-4" />
-              Print Bill
+              {printingUsb ? "Printing..." : "Print Bill"}
             </button>
 
             <button
@@ -437,6 +456,20 @@ export function InvoiceReceiptModal({
             </button>
           </div>
         </div>
+
+        {paperSizeOpen && (
+          <div className="no-print border-b border-slate-200 bg-white px-4 py-2.5">
+            <PaperSizeSetting
+              onSaved={(mm) => {
+                changeFormat("THERMAL", mm);
+                setSendFeedback({
+                  ok: true,
+                  text: `Paper size ${mm}mm saved — ab har bill isi size me print hoga ✓`,
+                });
+              }}
+            />
+          </div>
+        )}
 
         {/* WhatsApp & SMS Receipt Share Strip */}
         <div className="no-print flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-4 py-2 text-xs">
@@ -570,21 +603,18 @@ export function InvoiceReceiptModal({
         {/* Scrollable Preview Area */}
         <div className="flex-1 overflow-y-auto bg-slate-100 p-4 sm:p-6">
           <div id="printable-area">
-            <style>{`@media print { @page { size: ${
-              format === "THERMAL_58"
-                ? "58mm auto"
-                : format === "THERMAL_80"
-                ? "80mm auto"
-                : "A4"
-            }; margin: ${format === "A4" ? "10mm" : "1.5mm"}; } }`}</style>
+            <style>{
+              format === "A4"
+                ? `@media print { @page { size: A4; margin: 10mm; } }`
+                : `@media print { @page { size: ${paperWidthMm}mm auto; margin: 0; } .bb-thermal-receipt { width: ${paperWidthMm}mm !important; max-width: ${paperWidthMm}mm !important; } }`
+            }</style>
             {format !== "A4" ? (
-              /* 58mm / 80mm Thermal Receipt */
+              /* Thermal receipt at the saved paper width */
               <div
-                className={`mx-auto w-full rounded-md border border-slate-200 bg-white font-mono leading-relaxed text-slate-900 shadow-sm print:mx-0 print:border-0 print:p-1 print:shadow-none ${
-                  format === "THERMAL_58"
-                    ? "max-w-[235px] p-3 text-[10px] print:max-w-[55mm]"
-                    : "max-w-[330px] p-4 text-[11px] print:max-w-[76mm]"
+                className={`bb-thermal-receipt mx-auto w-full rounded-md border border-slate-200 bg-white font-mono leading-relaxed text-slate-900 shadow-sm print:mx-0 print:border-0 print:p-1 print:shadow-none ${
+                  paperWidthMm >= 64 ? "p-4 text-[11px]" : "p-3 text-[10px]"
                 }`}
+                style={{ maxWidth: `${Math.round(paperWidthMm * 4.6)}px` }}
               >
                 <div className="text-center border-b border-dashed border-slate-400 pb-2.5">
                   {activeStore?.logoUrl && (

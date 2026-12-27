@@ -1,5 +1,6 @@
+import QRCode from "qrcode";
 import type { InvoiceDTO, StoreDTO } from "@/types/pos";
-import { formatDateTime } from "@/lib/format";
+import { buildUpiLink, formatDateTime } from "@/lib/format";
 
 export type ThermalWidthMode = "THERMAL_58" | "THERMAL_80";
 
@@ -101,6 +102,16 @@ const STORAGE_BAUD = "vb_thermal_baud";
 const STORAGE_PRINTER_LABEL = "vb_thermal_label";
 const STORAGE_WIN_PRINTER_NAME = "vb_win_printer_name";
 const STORAGE_WIN_PRINTER_MODE = "vb_win_printer_mode";
+const STORAGE_PRINTER_FORMAT = "vb_printer_format";
+const STORAGE_PAPER_WIDTH_MM = "vb_paper_width_mm";
+export const PAPER_WIDTH_MIN_MM = 40;
+/** 3 inch / 80mm heads print at most 576 dots = 72mm. */
+export const PAPER_WIDTH_MAX_MM = 72;
+export const PAPER_WIDTH_PRESETS = [
+  { widthMm: 72, label: "3 inch roll", hint: "72mm" },
+  { widthMm: 56, label: "2 inch roll", hint: "56mm" },
+] as const;
+export const PAPER_WIDTH_CHANGE_EVENT = "vb-paper-width-change";
 export const LOCAL_PRINT_BRIDGE_URL = "http://127.0.0.1:9123";
 export const USB_BRIDGE_DOWNLOAD_URL = "/downloads/BillBadshah-USB-Bridge.bat";
 
@@ -155,6 +166,15 @@ function padTwoCol(left: string, right: string, width: number): string {
   }
   const maxLeft = Math.max(8, width - r.length - 1);
   return `${l.slice(0, maxLeft)} ${r}`;
+}
+
+export function isTsplLabelWindowsPrinter(
+  name: string,
+  driverName?: string
+): boolean {
+  return /4barcode|4b-\d{4}|tspl|\btsc\b|label printer/i.test(
+    `${name} ${driverName || ""}`
+  );
 }
 
 export function buildEscPosReceiptBytes(
@@ -259,6 +279,52 @@ export function getSavedBaudRate(): number {
 export function setSavedBaudRate(baud: number) {
   if (typeof window === "undefined") return;
   window.localStorage.setItem(STORAGE_BAUD, String(baud));
+}
+
+export function clampPaperWidthMm(mm: number): number {
+  if (!Number.isFinite(mm)) return 72;
+  return Math.min(
+    PAPER_WIDTH_MAX_MM,
+    Math.max(PAPER_WIDTH_MIN_MM, Math.round(mm))
+  );
+}
+
+export function getSavedPaperWidthMm(): number {
+  if (typeof window === "undefined") return 72;
+  const saved = Number(window.localStorage.getItem(STORAGE_PAPER_WIDTH_MM));
+  if (Number.isFinite(saved) && saved > 0) return clampPaperWidthMm(saved);
+  const legacy = window.localStorage.getItem(STORAGE_PRINTER_FORMAT);
+  if (legacy === "THERMAL_58") return 56;
+  return 72;
+}
+
+export function setSavedPaperWidthMm(mm: number): number {
+  const next = clampPaperWidthMm(mm);
+  if (typeof window === "undefined") return next;
+  window.localStorage.setItem(STORAGE_PAPER_WIDTH_MM, String(next));
+  if (window.localStorage.getItem(STORAGE_PRINTER_FORMAT) !== "A4") {
+    window.localStorage.setItem(STORAGE_PRINTER_FORMAT, widthModeForPaperMm(next));
+  }
+  window.dispatchEvent(
+    new CustomEvent(PAPER_WIDTH_CHANGE_EVENT, { detail: next })
+  );
+  return next;
+}
+
+export function widthModeForPaperMm(mm: number): ThermalWidthMode {
+  return mm >= 64 ? "THERMAL_80" : "THERMAL_58";
+}
+
+/** Must match the bridge font steps (22/20/18 px Consolas at 8 dots per mm). */
+export function receiptColumnsForPaperMm(mm: number): number {
+  const widthMm = clampPaperWidthMm(mm);
+  const charDots = widthMm >= 64 ? 12.45 : widthMm >= 50 ? 11.32 : 10.19;
+  return Math.min(48, Math.floor((widthMm * 8 - 24) / charDots));
+}
+
+export function formatPaperWidthLabel(mm: number): string {
+  const preset = PAPER_WIDTH_PRESETS.find((p) => p.widthMm === mm);
+  return preset ? `${preset.label} (${preset.hint})` : `Custom ${mm}mm`;
 }
 
 export function getSavedPrinterLabel(): string | null {
@@ -458,9 +524,12 @@ export async function autoConnectUsbThermalPrinter(opts?: {
     setSavedWindowsPrinter(best.Name, mode);
     if (
       typeof window !== "undefined" &&
-      !window.localStorage.getItem("vb_printer_format")
+      !window.localStorage.getItem(STORAGE_PAPER_WIDTH_MM) &&
+      !window.localStorage.getItem(STORAGE_PRINTER_FORMAT)
     ) {
-      window.localStorage.setItem("vb_printer_format", "THERMAL_58");
+      setSavedPaperWidthMm(
+        isTsplLabelWindowsPrinter(best.Name, best.DriverName) ? 72 : 56
+      );
     }
     return {
       connected: true,
@@ -503,10 +572,21 @@ export function setSavedWindowsPrinter(
 export function buildPrintReadableLines(
   invoice: InvoiceDTO,
   store: StoreDTO | null,
-  widthMode: ThermalWidthMode = "THERMAL_58"
-): Array<{ text: string; bold?: boolean; center?: boolean; large?: boolean }> {
+  widthMode: ThermalWidthMode = "THERMAL_58",
+  paperWidthMm?: number
+): Array<{
+  text: string;
+  bold?: boolean;
+  center?: boolean;
+  large?: boolean;
+  qr?: boolean;
+}> {
   const activeSt = invoice.store ?? store;
-  const cols = widthMode === "THERMAL_58" ? 30 : 44;
+  const cols = paperWidthMm
+    ? receiptColumnsForPaperMm(paperWidthMm)
+    : widthMode === "THERMAL_58"
+    ? 30
+    : 44;
   const sep = "-".repeat(cols);
   const storeName = (activeSt?.name || "BillBadshah Store").toUpperCase();
 
@@ -524,52 +604,66 @@ export function buildPrintReadableLines(
     bold?: boolean;
     center?: boolean;
     large?: boolean;
+    qr?: boolean;
   }> = [];
 
   lines.push({ text: storeName, bold: true, center: true, large: true });
   if (invoice.docType === "ESTIMATE") {
     lines.push({ text: "** ESTIMATE / QUOTATION **", bold: true, center: true });
   }
-  if (activeSt?.address) lines.push({ text: activeSt.address, center: true });
+  if (activeSt?.tagline) lines.push({ text: activeSt.tagline, center: true });
+  if (activeSt?.address) {
+    const city = activeSt.city ? `, ${activeSt.city}` : "";
+    lines.push({ text: `${activeSt.address}${city}`, center: true });
+  }
   if (activeSt?.phone) lines.push({ text: `Ph: ${activeSt.phone}`, center: true });
   if (activeSt?.gstin) {
     lines.push({ text: `GSTIN: ${activeSt.gstin}`, bold: true, center: true });
   }
   lines.push({ text: sep });
   lines.push({
-    text: padLine(`Bill: ${invoice.invoiceNo}`, invoice.paymentMode),
+    text: padLine(`Bill No: ${invoice.invoiceNo}`, invoice.paymentMode),
     bold: true,
   });
-  lines.push({ text: formatDateTime(invoice.createdAt) });
+  lines.push({ text: `Date: ${formatDateTime(invoice.createdAt)}` });
   lines.push({
-    text: `Cust: ${invoice.customerName}${
+    text: `Customer: ${invoice.customerName}${
       invoice.customerPhone ? ` (${invoice.customerPhone})` : ""
     }`,
   });
   if (invoice.tableName) lines.push({ text: `Table: ${invoice.tableName}` });
   lines.push({ text: sep });
+  lines.push({ text: padLine("Item", "Qty  Rate   Amt"), bold: true });
 
   for (const it of invoice.items) {
     lines.push({ text: it.productName.slice(0, cols), bold: true });
     lines.push({
       text: padLine(
-        ` ${it.qty} ${it.unit || "pcs"} x ₹${it.unitPrice.toFixed(2)}`,
-        `₹${it.lineTotal.toFixed(2)}`
+        ` ${it.qty} ${it.unit || "pcs"}`,
+        `${it.unitPrice.toFixed(0)}  ${it.lineTotal.toFixed(2)}`
       ),
     });
   }
 
+  const totalQty = invoice.items.reduce((sum, it) => sum + it.qty, 0);
   lines.push({ text: sep });
-  lines.push({ text: padLine("Subtotal", `₹${invoice.subtotal.toFixed(2)}`) });
+  lines.push({
+    text: padLine(
+      `Items: ${invoice.items.length} (Qty: ${totalQty})`,
+      `Rs.${invoice.subtotal.toFixed(2)}`
+    ),
+  });
   if (invoice.discountAmount > 0) {
-    lines.push({ text: padLine("Discount", `-₹${invoice.discountAmount.toFixed(2)}`) });
+    lines.push({
+      text: padLine("Discount", `-Rs.${invoice.discountAmount.toFixed(2)}`),
+    });
   }
   if (invoice.taxAmount > 0) {
     const half = (invoice.taxAmount / 2).toFixed(2);
-    lines.push({ text: padLine("CGST + SGST", `₹${half} + ₹${half}`) });
+    lines.push({ text: padLine("CGST + SGST", `Rs.${half} + Rs.${half}`) });
   }
   lines.push({
-    text: padLine("GRAND TOTAL", `₹${invoice.grandTotal.toFixed(2)}`),
+    text: padLine("NET PAYABLE", `Rs.${invoice.grandTotal.toFixed(2)}`),
     bold: true,
     large: true,
   });
@@ -581,7 +675,11 @@ export function buildPrintReadableLines(
     });
   }
   lines.push({ text: sep });
-  if (activeSt?.upiId) lines.push({ text: `UPI: ${activeSt.upiId}`, center: true });
+  if (activeSt?.upiId) {
+    lines.push({ text: "Scan & Pay via UPI", bold: true, center: true });
+    lines.push({ text: "", qr: true });
+    lines.push({ text: `UPI: ${activeSt.upiId}`, center: true });
+  }
   lines.push({
     text: activeSt?.footerNote || "Thank You! Visit Again",
     center: true,
@@ -600,13 +698,16 @@ function uint8ToBase64(bytes: Uint8Array): string {
 export async function printViaWindowsLocalSpooler(opts: {
   printerName: string;
   mode?: "GDI" | "RAW";
-  format?: ThermalWidthMode;
+  /** Defaults to the one-time saved paper width setting. */
+  paperWidthMm?: number;
   invoice?: InvoiceDTO;
   store?: StoreDTO | null;
   testPrint?: boolean;
 }): Promise<{ ok: boolean; error?: string }> {
-  const is58mm = opts.format !== "THERMAL_80";
-  const widthMode: ThermalWidthMode = is58mm ? "THERMAL_58" : "THERMAL_80";
+  const paperWidthMm = clampPaperWidthMm(
+    opts.paperWidthMm ?? getSavedPaperWidthMm()
+  );
+  const widthMode = widthModeForPaperMm(paperWidthMm);
   const sampleInvoice: InvoiceDTO = opts.invoice ?? {
     id: "test",
     storeId: opts.store?.id || "store",
@@ -638,7 +739,7 @@ export async function printViaWindowsLocalSpooler(opts: {
       {
         id: "t1",
         productId: "t1",
-        productName: "Sample Item (58mm Test)",
+        productName: `Sample Item (${paperWidthMm}mm Test)`,
         barcode: null,
         size: null,
         color: null,
@@ -674,8 +775,48 @@ export async function printViaWindowsLocalSpooler(opts: {
 
   // 1. Try local BillBadshah USB Bridge on client laptop (127.0.0.1:9123 — works even from live HTTPS!)
   try {
-    const escBytes = buildEscPosReceiptBytes(sampleInvoice, opts.store ?? null, widthMode);
-    const lines = buildPrintReadableLines(sampleInvoice, opts.store ?? null, widthMode);
+    const tsplPrinter = isTsplLabelWindowsPrinter(resolvedName);
+    if (tsplPrinter) {
+      const health = await fetchLocalPrintBridge("/health", { timeoutMs: 4000 })
+        .then((r) => (r.ok ? r.json() : null))
+        .catch(() => null);
+      if (health && !health.modeDetect) {
+        return {
+          ok: false,
+          error:
+            "Purana USB Bridge chal raha hai. Printer Setup se naya USB Bridge download karke ek baar chalaiye — paper bachane ke liye print roka gaya.",
+        };
+      }
+    }
+    const printWidth: ThermalWidthMode = widthMode;
+    const lines = buildPrintReadableLines(
+      sampleInvoice,
+      opts.store ?? null,
+      printWidth,
+      paperWidthMm
+    );
+    const rawBytes = tsplPrinter
+      ? new Uint8Array(0)
+      : buildEscPosReceiptBytes(sampleInvoice, opts.store ?? null, printWidth);
+    const qrStore = sampleInvoice.store ?? opts.store ?? null;
+    const qrData = qrStore?.upiId
+      ? buildUpiLink({
+          upiId: qrStore.upiId,
+          upiName: qrStore.upiName || qrStore.name || "Store",
+          amount: sampleInvoice.grandTotal,
+          invoiceNo: sampleInvoice.invoiceNo,
+        })
+      : "";
+    const qrModules: string[] = [];
+    if (qrData) {
+      const qr = QRCode.create(qrData, { errorCorrectionLevel: "M" });
+      const size = qr.modules.size;
+      for (let r = 0; r < size; r++) {
+        let row = "";
+        for (let c = 0; c < size; c++) row += qr.modules.get(r, c) ? "1" : "0";
+        qrModules.push(row);
+      }
+    }
     const bRes = await fetchLocalPrintBridge("/print", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -683,10 +824,15 @@ export async function printViaWindowsLocalSpooler(opts: {
       body: JSON.stringify({
         printerName: resolvedName,
         mode: opts.mode === "GDI" ? "GDI" : "RAW",
-        widthHundredths: is58mm ? 216 : 300,
-        fontSize: is58mm ? 8.2 : 9.0,
-        rawBase64: uint8ToBase64(escBytes),
+        paperWidthMm,
+        widthHundredths: Math.round(paperWidthMm / 0.254),
+        fontSize: printWidth === "THERMAL_58" ? 8.2 : 9.0,
+        rawBase64: uint8ToBase64(rawBytes),
         lines,
+        qrData,
+        qrModules,
+        invoice: sampleInvoice,
+        store: opts.store ?? sampleInvoice.store ?? null,
       }),
     });
     if (bRes.ok) {
@@ -704,7 +850,12 @@ export async function printViaWindowsLocalSpooler(opts: {
       const res = await fetch("/api/pos/print/local", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...opts, printerName: resolvedName }),
+        body: JSON.stringify({
+          ...opts,
+          printerName: resolvedName,
+          paperWidthMm,
+          format: widthMode,
+        }),
       });
       const data = await res.json();
       if (!res.ok || !data.ok) {

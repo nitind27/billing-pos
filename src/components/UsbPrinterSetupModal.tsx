@@ -30,8 +30,10 @@ import {
   setAutoPrintPrinterEnabled,
   setSavedWindowsPrinter,
   USB_BRIDGE_DOWNLOAD_URL,
+  formatPaperWidthLabel,
   type WindowsPrinterEntry,
 } from "@/lib/thermal-printer";
+import { PaperSizeSetting, usePaperWidthMm } from "@/components/PaperSizeSetting";
 
 interface UsbPrinterSetupModalProps {
   open: boolean;
@@ -59,15 +61,8 @@ export function UsbPrinterSetupModal({
   const [printMode, setPrintMode] = useState<"GDI" | "RAW">(
     () => getSavedWindowsPrinter()?.mode ?? "RAW"
   );
-  const [paperWidth, setPaperWidth] = useState<"THERMAL_58" | "THERMAL_80">(
-    () => {
-      if (typeof window !== "undefined") {
-        const saved = window.localStorage.getItem("vb_printer_format");
-        if (saved === "THERMAL_80") return "THERMAL_80";
-      }
-      return "THERMAL_58";
-    }
-  );
+  const paperWidthMm = usePaperWidthMm();
+  const paperLabel = formatPaperWidthLabel(paperWidthMm);
   const [autoPrint, setAutoPrint] = useState(() =>
     isAutoPrintPrinterEnabled()
   );
@@ -175,9 +170,6 @@ export function UsbPrinterSetupModal({
     setPrintMode(mode);
     setSavedWindowsPrinter(name, mode);
     setAutoPrint(true);
-    if (typeof window !== "undefined") {
-      window.localStorage.setItem("vb_printer_format", paperWidth);
-    }
     setStatusMsg({
       ok: true,
       text: `Connected "${name}" (${
@@ -199,7 +191,7 @@ export function UsbPrinterSetupModal({
       const res = await printViaWindowsLocalSpooler({
         printerName: selectedPrinter,
         mode: printMode,
-        format: paperWidth,
+        paperWidthMm,
         store,
         testPrint: true,
       });
@@ -223,15 +215,14 @@ export function UsbPrinterSetupModal({
 
   function handleOfficialBrowserTestPrint() {
     if (typeof window !== "undefined") {
-      window.localStorage.setItem("vb_printer_format", paperWidth);
-      window.localStorage.setItem("vb_thermal_label", `Windows USB (${paperWidth === "THERMAL_58" ? "58mm" : "80mm"})`);
+      window.localStorage.setItem("vb_thermal_label", `Windows USB (${paperWidthMm}mm)`);
     }
     setAutoPrint(true);
     setAutoPrintPrinterEnabled(true);
-    onConnected?.(`Windows USB (${paperWidth === "THERMAL_58" ? "58mm" : "80mm"})`);
+    onConnected?.(`Windows USB (${paperWidthMm}mm)`);
     setStatusMsg({
       ok: true,
-      text: `Saved ${paperWidth === "THERMAL_58" ? "58mm" : "80mm"} format & Auto-Print ON! Opening print...`,
+      text: `Saved ${paperLabel} & Auto-Print ON! Opening print...`,
     });
     window.setTimeout(() => {
       window.print();
@@ -287,32 +278,7 @@ export function UsbPrinterSetupModal({
 
           {/* Roll Size & Auto-Print Preference */}
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            <div className="rounded-xl border border-slate-200 bg-slate-50 p-2.5">
-              <div className="mb-1 text-[10.5px] font-bold text-slate-600">
-                Roll Paper Width
-              </div>
-              <div className="grid grid-cols-2 gap-1">
-                {(["THERMAL_58", "THERMAL_80"] as const).map((sz) => (
-                  <button
-                    key={sz}
-                    type="button"
-                    onClick={() => {
-                      setPaperWidth(sz);
-                      if (typeof window !== "undefined") {
-                        window.localStorage.setItem("vb_printer_format", sz);
-                      }
-                    }}
-                    className={`rounded-lg py-1.5 font-bold cursor-pointer ${
-                      paperWidth === sz
-                        ? "bg-slate-900 text-white"
-                        : "bg-white text-slate-700 border border-slate-200"
-                    }`}
-                  >
-                    {sz === "THERMAL_58" ? "58mm (PeriPeri)" : "80mm (Wide)"}
-                  </button>
-                ))}
-              </div>
-            </div>
+            <PaperSizeSetting />
 
             <div className="rounded-xl border border-slate-200 bg-slate-50 p-2.5 flex flex-col justify-between">
               <div className="text-[10.5px] font-bold text-slate-600">
@@ -507,9 +473,9 @@ export function UsbPrinterSetupModal({
                   <li>
                     Open Windows <strong>Settings &rarr; Bluetooth &amp; devices &rarr; Printers &amp; scanners</strong>,
                     click your <strong>PeriPeri Printer</strong> &rarr;{" "}
-                    <strong>Set as default</strong> (choose{" "}
-                    <strong>{paperWidth === "THERMAL_58" ? "58mm" : "80mm"}</strong>{" "}
-                    paper size in Printing Preferences).
+                    <strong>Set as default</strong> (Printing Preferences me
+                    paper width <strong>{paperWidthMm}mm</strong>, height{" "}
+                    <strong>300mm</strong>, mode <strong>ESC/POS</strong>).
                   </li>
                   <li>
                     <strong>For Silent Zero-Click Auto-Print (Optional):</strong>{" "}
@@ -547,7 +513,7 @@ export function UsbPrinterSetupModal({
                     className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-2 font-bold text-white hover:bg-emerald-700 cursor-pointer"
                   >
                     <Printer className="h-3.5 w-3.5" />
-                    Test {paperWidth === "THERMAL_58" ? "58mm" : "80mm"} Print &amp; Save Setup
+                    Test {paperWidthMm}mm Print &amp; Save Setup
                   </button>
                 </div>
               </div>
@@ -649,25 +615,22 @@ export function UsbPrinterSetupModal({
         </div>
       </div>
 
-      {/* Printable 58mm / 80mm Test Slip when no invoice modal is open */}
+      {/* Printable test slip at the saved paper width when no invoice modal is open */}
       {!hasActiveInvoice && connectionSource === "BROWSER_OFFICIAL" && (
         <div id="printable-area" className="hidden print:block">
-          <style>{`@media print { @page { size: ${
-            paperWidth === "THERMAL_58" ? "58mm auto" : "80mm auto"
-          }; margin: 1.5mm; } }`}</style>
+          <style>{`@media print { @page { size: ${paperWidthMm}mm auto; margin: 0; } }`}</style>
           <div
             className={`bg-white font-mono text-black p-1 ${
-              paperWidth === "THERMAL_58"
-                ? "w-[55mm] text-[10px]"
-                : "w-[76mm] text-[11px]"
+              paperWidthMm >= 64 ? "text-[11px]" : "text-[10px]"
             }`}
+            style={{ width: `${paperWidthMm}mm` }}
           >
             <div className="border-b border-dashed border-black pb-2 text-center">
               <div className="text-sm font-bold uppercase">
                 {store?.name || "BillBadshah POS"}
               </div>
               <div className="text-[9px]">
-                {paperWidth === "THERMAL_58" ? "58mm" : "80mm"} USB Printer Test
+                {paperWidthMm}mm USB Printer Test
               </div>
             </div>
             <div className="py-2 space-y-1">
@@ -677,7 +640,7 @@ export function UsbPrinterSetupModal({
               </div>
               <div className="flex justify-between">
                 <span>Paper Width:</span>
-                <span>{paperWidth === "THERMAL_58" ? "58mm" : "80mm"}</span>
+                <span>{paperWidthMm}mm</span>
               </div>
               <div className="flex justify-between">
                 <span>Sample Item x1</span>
