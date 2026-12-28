@@ -5,8 +5,10 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   ArrowRight,
+  Download,
   LayoutDashboard,
   LogOut,
+  MessageCircle,
   Phone,
   Printer,
   Users,
@@ -197,14 +199,34 @@ export function LandingAuthButtons({
             href="/login"
             className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-5 py-3.5 text-sm font-extrabold text-slate-950 shadow-lg transition hover:bg-emerald-400"
           >
-            Open Store POS / Login
+            Start Free Trial Now
             <ArrowRight className="h-4 w-4" />
           </Link>
         )}
 
+        <a
+          href={BRAND_CONFIG.playStoreUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center gap-2 rounded-xl border border-emerald-400/50 bg-slate-900 px-4 py-3.5 text-sm font-extrabold text-white shadow-sm transition hover:border-emerald-400 hover:bg-slate-800"
+        >
+          <Download className="h-4 w-4 text-emerald-400" />
+          Get it on Google Play
+        </a>
+
+        <a
+          href={BRAND_CONFIG.whatsappDemoUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center gap-2 rounded-xl border border-[#25D366]/50 bg-[#25D366]/15 px-4 py-3.5 text-sm font-extrabold text-emerald-200 transition hover:bg-[#25D366]/25"
+        >
+          <MessageCircle className="h-4 w-4 text-[#25D366]" />
+          Book Live WhatsApp Demo
+        </a>
+
         <Link
           href="/user-panel"
-          className="inline-flex items-center gap-2 rounded-xl border border-indigo-400/50 bg-indigo-600/25 px-5 py-3.5 text-sm font-extrabold text-white transition hover:bg-indigo-600/40"
+          className="inline-flex items-center gap-2 rounded-xl border border-indigo-400/50 bg-indigo-600/25 px-4 py-3.5 text-sm font-extrabold text-white transition hover:bg-indigo-600/40"
         >
           <Users className="h-4 w-4 text-indigo-300" />
           {isCustomer
@@ -218,14 +240,6 @@ export function LandingAuthButtons({
         >
           <Printer className="h-4 w-4" />
           POS Machine &amp; Printer Quote
-        </a>
-
-        <a
-          href={`tel:${BRAND_CONFIG.supportPhoneTel}`}
-          className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-900 px-4 py-3.5 text-sm font-bold text-emerald-300 hover:bg-slate-800"
-        >
-          <Phone className="h-4 w-4" />
-          {BRAND_CONFIG.supportPhone}
         </a>
       </div>
     </div>

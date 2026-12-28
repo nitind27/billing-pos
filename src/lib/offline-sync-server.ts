@@ -312,6 +312,22 @@ export async function ensureOfflineSyncTable(): Promise<void> {
         INDEX \`customeraccount_email_idx\`(\`email\`)
       ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci
     `);
+    // Safely add altPhone and defaultHsn columns on store if not yet pushed
+    const storeCols = await prisma.$queryRawUnsafe<Array<{ COLUMN_NAME: string }>>(
+      `SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'store' AND COLUMN_NAME IN ('altPhone', 'defaultHsn')`
+    );
+    const existingColSet = new Set(storeCols.map((c) => c.COLUMN_NAME));
+    if (!existingColSet.has("altPhone")) {
+      await prisma.$executeRawUnsafe(
+        `ALTER TABLE \`store\` ADD COLUMN \`altPhone\` VARCHAR(64) NULL`
+      );
+    }
+    if (!existingColSet.has("defaultHsn")) {
+      await prisma.$executeRawUnsafe(
+        `ALTER TABLE \`store\` ADD COLUMN \`defaultHsn\` VARCHAR(64) NULL`
+      );
+    }
+
     syncTableEnsured = true;
   } catch {
     // Ignore if already exists or lacking DDL privileges

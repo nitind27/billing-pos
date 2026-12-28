@@ -106,11 +106,13 @@ model Store {
   category      StoreCategory @default(CLOTH_RETAIL)
   ownerName     String
   phone         String
+  altPhone      String?
   email         String?
   address       String?       @db.Text
   city          String?
   state         String?
   gstin         String?
+  defaultHsn    String?
   upiId              String?
   upiName            String?
   showUpiQrOnScanner Boolean             @default(false)

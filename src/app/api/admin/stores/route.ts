@@ -89,6 +89,7 @@ export async function POST(request: Request) {
   }
 
   try {
+    await ensureOfflineSyncTable();
     const body = await request.json();
     const name = String(body?.name ?? "").trim();
     const ownerName = String(body?.ownerName ?? "").trim();

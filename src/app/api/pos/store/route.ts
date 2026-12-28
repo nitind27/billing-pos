@@ -13,6 +13,7 @@ export async function GET() {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
+  await ensureOfflineSyncTable();
   const [store, businessCategories] = await Promise.all([
     prisma.store.findUnique({
       where: { id: storeId },
@@ -66,6 +67,9 @@ export async function PATCH(request: Request) {
         ...(typeof body.phone === "string" && body.phone.trim()
           ? { phone: body.phone.trim() }
           : {}),
+        ...(typeof body.altPhone === "string"
+          ? { altPhone: body.altPhone.trim() || null }
+          : {}),
         ...(typeof body.address === "string"
           ? { address: body.address.trim() || null }
           : {}),
@@ -77,6 +81,9 @@ export async function PATCH(request: Request) {
           : {}),
         ...(typeof body.gstin === "string"
           ? { gstin: body.gstin.trim().toUpperCase() || null }
+          : {}),
+        ...(typeof body.defaultHsn === "string"
+          ? { defaultHsn: body.defaultHsn.trim().toUpperCase().slice(0, 16) || null }
           : {}),
         ...(typeof body.upiId === "string"
           ? { upiId: body.upiId.trim() || null }

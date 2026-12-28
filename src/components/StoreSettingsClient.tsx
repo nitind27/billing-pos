@@ -53,10 +53,12 @@ export function StoreSettingsClient({
   const [form, setForm] = useState({
     name: initialStore.name,
     phone: initialStore.phone,
+    altPhone: initialStore.altPhone ?? "",
     address: initialStore.address ?? "",
     city: initialStore.city ?? "",
     state: initialStore.state ?? "",
     gstin: initialStore.gstin ?? "",
+    defaultHsn: initialStore.defaultHsn ?? "",
     upiId: initialStore.upiId ?? "",
     upiName: initialStore.upiName ?? initialStore.name,
     footerNote: initialStore.footerNote ?? "",
@@ -308,7 +310,7 @@ export function StoreSettingsClient({
 
               <div>
                 <label className="mb-1 block font-semibold text-slate-700">
-                  Store Phone
+                  Store Phone (Primary)
                 </label>
                 <input
                   required
@@ -317,6 +319,37 @@ export function StoreSettingsClient({
                     setForm((f) => ({ ...f, phone: e.target.value }))
                   }
                   className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-emerald-600"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block font-semibold text-slate-700">
+                  Alternative Phone Number (Printed on Bills)
+                </label>
+                <input
+                  value={form.altPhone}
+                  onChange={(e) =>
+                    setForm((f) => ({ ...f, altPhone: e.target.value }))
+                  }
+                  placeholder="Optional second helpline / WhatsApp no."
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-emerald-600"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block font-semibold text-slate-700">
+                  Default Store HSN / SAC Code (Printed on Bills)
+                </label>
+                <input
+                  value={form.defaultHsn}
+                  onChange={(e) =>
+                    setForm((f) => ({
+                      ...f,
+                      defaultHsn: e.target.value.toUpperCase(),
+                    }))
+                  }
+                  placeholder="e.g. 6204, 2106, 9963"
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm uppercase outline-none focus:border-emerald-600"
                 />
               </div>
 

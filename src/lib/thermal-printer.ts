@@ -202,10 +202,19 @@ export function buildEscPosReceiptBytes(
     out.push(`${cleanAscii(activeSt.address)}\n`);
   }
   if (activeSt?.phone) {
-    out.push(`Ph: ${cleanAscii(activeSt.phone)}\n`);
+    out.push(
+      `Ph: ${cleanAscii(activeSt.phone)}${
+        activeSt.altPhone ? ` / ${cleanAscii(activeSt.altPhone)}` : ""
+      }\n`
+    );
+  } else if (activeSt?.altPhone) {
+    out.push(`Ph: ${cleanAscii(activeSt.altPhone)}\n`);
   }
   if (activeSt?.gstin) {
     out.push(`GSTIN: ${cleanAscii(activeSt.gstin)}\n`);
+  }
+  if (activeSt?.defaultHsn) {
+    out.push(`HSN/SAC: ${cleanAscii(activeSt.defaultHsn)}\n`);
   }
 
   out.push("\x1B\x61\x00"); // Left align
@@ -892,9 +901,19 @@ export function buildPrintReadableLines(
     const city = activeSt.city ? `, ${activeSt.city}` : "";
     lines.push({ text: `${activeSt.address}${city}`, center: true });
   }
-  if (activeSt?.phone) lines.push({ text: `Ph: ${activeSt.phone}`, center: true });
+  if (activeSt?.phone) {
+    lines.push({
+      text: `Ph: ${activeSt.phone}${activeSt.altPhone ? ` / ${activeSt.altPhone}` : ""}`,
+      center: true,
+    });
+  } else if (activeSt?.altPhone) {
+    lines.push({ text: `Ph: ${activeSt.altPhone}`, center: true });
+  }
   if (activeSt?.gstin) {
     lines.push({ text: `GSTIN: ${activeSt.gstin}`, bold: true, center: true });
+  }
+  if (activeSt?.defaultHsn) {
+    lines.push({ text: `HSN/SAC: ${activeSt.defaultHsn}`, center: true });
   }
   lines.push({ text: sep });
   lines.push({

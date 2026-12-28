@@ -8,4 +8,8 @@ export const BRAND_CONFIG = {
   supportPhoneTel: "+918735995467",
   logoSrc: "/icons/icon-192.png",
   androidPackage: "com.billinpos.scanner.billin_pos_scanner",
+  playStoreUrl:
+    "https://play.google.com/store/apps/details?id=com.billinpos.scanner.billin_pos_scanner",
+  whatsappDemoUrl:
+    "https://wa.me/918735995467?text=Hi%2C%20I%20want%20a%20demo%20of%20BillBadshah%20POS",
 } as const;

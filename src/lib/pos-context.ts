@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { getEffectiveStoreId, getSession } from "@/lib/auth";
 import { ensureAndListBusinessCategories, hydrateStoreCategoryFeatures } from "@/lib/business-categories-server";
+import { ensureOfflineSyncTable } from "@/lib/offline-sync-server";
 import { prisma } from "@/lib/prisma";
 import { serializeStore } from "@/lib/serializers";
 
@@ -13,6 +14,8 @@ export async function requirePosContext() {
     if (session.role === "SUPER_ADMIN") redirect("/admin");
     redirect("/login");
   }
+
+  await ensureOfflineSyncTable();
 
   const [store, businessCategories] = await Promise.all([
     prisma.store.findUnique({

@@ -40,11 +40,13 @@ export interface StoreDTO {
   category: StoreCategory;
   ownerName: string;
   phone: string;
+  altPhone: string | null;
   email: string | null;
   address: string | null;
   city: string | null;
   state: string | null;
   gstin: string | null;
+  defaultHsn: string | null;
   upiId: string | null;
   upiName: string | null;
   showUpiQrOnScanner: boolean;

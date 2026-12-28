@@ -216,7 +216,7 @@ export function buildLocalOfflineInvoice(params: {
       color: product.color,
       unit: product.unit,
       packSize: product.packSize,
-      hsnCode: product.hsnCode,
+      hsnCode: product.hsnCode ?? store.defaultHsn ?? null,
       qty,
       mrp: Number(product.mrp),
       unitPrice,

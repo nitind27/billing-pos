@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { normalizePhone10 } from "@/lib/auth";
+import { sendInquiryAlertEmail } from "@/lib/inquiry-mailer";
 import { createSalesInquiry } from "@/lib/inquiry-server";
 
 export async function POST(request: Request) {
@@ -58,7 +59,23 @@ export async function POST(request: Request) {
       sourcePage,
     });
 
-    return NextResponse.json({ inquiry }, { status: 201 });
+    const reqUrl = new URL(request.url);
+    const forwardedProto = request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim();
+    const forwardedHost = request.headers.get("x-forwarded-host")?.split(",")[0]?.trim();
+    const baseUrl =
+      process.env.NEXT_PUBLIC_APP_URL?.trim() ||
+      (forwardedHost
+        ? `${forwardedProto || reqUrl.protocol.replace(":", "")}://${forwardedHost}`
+        : `${reqUrl.protocol}//${reqUrl.host}`);
+
+    const emailAlert = await sendInquiryAlertEmail(inquiry, baseUrl).catch(
+      () => ({ ok: false, recipient: null, error: "Email dispatch failed" })
+    );
+
+    return NextResponse.json(
+      { inquiry, emailNotified: emailAlert.ok },
+      { status: 201 }
+    );
   } catch (err) {
     console.error("Create sales inquiry error:", err);
     return NextResponse.json(

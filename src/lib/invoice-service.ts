@@ -235,7 +235,7 @@ export async function executeInvoiceCreation(params: {
         color: product?.color ?? null,
         unit: product?.unit ?? (item.unit?.trim() || "pcs"),
         packSize: product?.packSize ?? null,
-        hsnCode: product?.hsnCode ?? (item.hsnCode?.trim() || null),
+        hsnCode: product?.hsnCode ?? (item.hsnCode?.trim() || store.defaultHsn || null),
         qty,
         costPrice,
         mrp,

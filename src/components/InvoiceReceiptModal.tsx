@@ -676,10 +676,16 @@ export function InvoiceReceiptModal({
                         )}
                         <div className="text-[9.5px] text-slate-700">
                           Ph: {activeStore?.phone || "-"}
+                          {activeStore?.altPhone ? ` / ${activeStore.altPhone}` : ""}
                         </div>
                         {activeStore?.gstin && (
                           <div className="text-[9.5px] font-semibold">
                             GSTIN: {activeStore.gstin}
+                          </div>
+                        )}
+                        {activeStore?.defaultHsn && (
+                          <div className="text-[9px] font-semibold text-slate-700">
+                            HSN/SAC: {activeStore.defaultHsn}
                           </div>
                         )}
                       </div>
@@ -946,10 +952,16 @@ export function InvoiceReceiptModal({
                               </p>
                             )}
                             <p className="mt-0.5 text-slate-700">
-                              Phone: {activeStore?.phone || "-"}{" "}
+                              Phone: {activeStore?.phone || "-"}
+                              {activeStore?.altPhone ? ` / ${activeStore.altPhone}` : ""}
                               {activeStore?.gstin && (
                                 <span className="ml-3 font-semibold">
                                   GSTIN: {activeStore.gstin}
+                                </span>
+                              )}
+                              {activeStore?.defaultHsn && (
+                                <span className="ml-3 text-slate-600">
+                                  Default HSN: <strong>{activeStore.defaultHsn}</strong>
                                 </span>
                               )}
                             </p>
@@ -1055,7 +1067,7 @@ export function InvoiceReceiptModal({
                                   </div>
                                 </td>
                                 <td className="border border-slate-200 px-2.5 py-2 text-center">
-                                  {item.hsnCode || "-"}
+                                  {item.hsnCode || activeStore?.defaultHsn || "-"}
                                 </td>
                                 <td className="border border-slate-200 px-2.5 py-2 text-center font-medium whitespace-nowrap tabular-nums">
                                   {item.qty} {item.unit && item.unit !== "pcs" ? item.unit : ""}
