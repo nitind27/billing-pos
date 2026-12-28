@@ -7,8 +7,10 @@ import {
   CheckCircle2,
   ChefHat,
   Clock,
+  Download,
   Layers,
   Mic,
+  Monitor,
   Phone,
   PlayCircle,
   Printer,
@@ -204,6 +206,14 @@ export default function HomePage() {
               >
                 Open Merchant POS <ArrowRight className="h-3.5 w-3.5" />
               </Link>
+              <a
+                href={BRAND_CONFIG.desktopSetupUrl}
+                download={BRAND_CONFIG.desktopSetupFileName}
+                className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-3 text-xs font-extrabold text-white hover:bg-emerald-700"
+              >
+                <Monitor className="h-3.5 w-3.5" />
+                Download PC Setup (.exe)
+              </a>
               <Link
                 href="/billing-software"
                 className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-4 py-3 text-xs font-bold text-slate-700 hover:bg-slate-50"
@@ -531,6 +541,14 @@ export default function HomePage() {
                 >
                   <PlayCircle className="h-4 w-4" />
                   Watch 2-Min Live Demo on WhatsApp
+                </a>
+                <a
+                  href={BRAND_CONFIG.desktopSetupUrl}
+                  download={BRAND_CONFIG.desktopSetupFileName}
+                  className="inline-flex items-center gap-2 rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-2.5 text-xs font-extrabold text-emerald-900 hover:bg-emerald-100"
+                >
+                  <Download className="h-4 w-4 text-emerald-700" />
+                  Download Windows PC Setup ({BRAND_CONFIG.desktopSetupSizeLabel})
                 </a>
                 <a
                   href={BRAND_CONFIG.playStoreUrl}

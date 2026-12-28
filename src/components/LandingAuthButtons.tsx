@@ -8,6 +8,7 @@ import {
   Download,
   LayoutDashboard,
   LogOut,
+  Monitor,
   Phone,
   Printer,
   Users,
@@ -203,6 +204,15 @@ export function LandingAuthButtons({
             <ArrowRight className="h-4 w-4" />
           </Link>
         )}
+
+        <a
+          href={BRAND_CONFIG.desktopSetupUrl}
+          download={BRAND_CONFIG.desktopSetupFileName}
+          className="inline-flex items-center gap-2 rounded-xl border border-sky-400/50 bg-sky-500/15 px-4 py-3.5 text-sm font-extrabold text-sky-100 shadow-sm transition hover:border-sky-300 hover:bg-sky-500/25"
+        >
+          <Monitor className="h-4 w-4 text-sky-300" />
+          Download PC Setup (.exe)
+        </a>
 
         <a
           href={BRAND_CONFIG.playStoreUrl}

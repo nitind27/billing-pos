@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ChevronDown, Download, Globe, Mail, MapPin, Phone, ShieldCheck } from "lucide-react";
+import { ChevronDown, Download, Globe, Mail, MapPin, Monitor, Phone, ShieldCheck } from "lucide-react";
 import { BrandLogo } from "@/components/BrandLogo";
 import { FloatingWhatsAppButton } from "@/components/FloatingWhatsAppButton";
 import { LandingAuthButtons } from "@/components/LandingAuthButtons";
@@ -104,15 +104,25 @@ export function SeoFooter() {
               <p className="text-xs leading-relaxed text-slate-400">
                 Pan-India GST billing, barcode scanner, offline POS, restaurant KOT, medical batch expiry, and all-service invoicing software across 28 States &amp; 8 Union Territories.
               </p>
-              <a
-                href={BRAND_CONFIG.playStoreUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3.5 py-2 text-xs font-extrabold text-emerald-200 transition hover:bg-emerald-500/25"
-              >
-                <Download className="h-4 w-4 text-emerald-400" />
-                <span>Get it on Google Play</span>
-              </a>
+              <div className="flex flex-wrap gap-2">
+                <a
+                  href={BRAND_CONFIG.desktopSetupUrl}
+                  download={BRAND_CONFIG.desktopSetupFileName}
+                  className="inline-flex items-center gap-2 rounded-xl border border-sky-500/40 bg-sky-500/15 px-3.5 py-2 text-xs font-extrabold text-sky-200 transition hover:bg-sky-500/25"
+                >
+                  <Monitor className="h-4 w-4 text-sky-300" />
+                  <span>Windows PC Setup (.exe)</span>
+                </a>
+                <a
+                  href={BRAND_CONFIG.playStoreUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3.5 py-2 text-xs font-extrabold text-emerald-200 transition hover:bg-emerald-500/25"
+                >
+                  <Download className="h-4 w-4 text-emerald-400" />
+                  <span>Get it on Google Play</span>
+                </a>
+              </div>
               <div className="space-y-1.5 pt-1 text-xs">
                 <a
                   href={`tel:${BRAND_CONFIG.supportPhoneTel}`}

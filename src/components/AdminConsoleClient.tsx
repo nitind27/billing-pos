@@ -16,6 +16,7 @@ import {
   ExternalLink,
   Globe,
   Inbox,
+  KeyRound,
   Layers,
   LogOut,
   Menu,
@@ -41,6 +42,7 @@ import { BRAND_CONFIG } from "@/lib/brand";
 import { BrandLogo } from "@/components/BrandLogo";
 import { AdminInquiriesPanel } from "@/components/AdminInquiriesPanel";
 import { AdminAccountSettingsPanel } from "@/components/AdminAccountSettingsPanel";
+import { AdminLicensesPanel } from "@/components/AdminLicensesPanel";
 import type {
   PlanInterval,
   StoreCategory,
@@ -78,6 +80,7 @@ export type AdminTab =
   | "REMINDERS"
   | "CATEGORIES"
   | "PLANS"
+  | "LICENSES"
   | "SETTINGS";
 
 interface AdminConsoleClientProps {
@@ -945,6 +948,13 @@ export function AdminConsoleClient({
       shortLabel: "Plans",
       icon: Crown,
       count: plans.length,
+      section: "CONFIG",
+    },
+    {
+      id: "LICENSES",
+      label: "1-Year Activation Keys",
+      shortLabel: "Keys",
+      icon: KeyRound,
       section: "CONFIG",
     },
     {
@@ -2605,6 +2615,9 @@ export function AdminConsoleClient({
             ))}
             </div>
           </div>
+        ) : activeTab === "LICENSES" ? (
+          /* DESKTOP SOFTWARE 1-YEAR ACTIVATION KEYS */
+          <AdminLicensesPanel stores={stores} />
         ) : activeTab === "SETTINGS" ? (
           /* SUPER ADMIN ACCOUNT, EMAIL & PASSWORD SETTINGS */
           <AdminAccountSettingsPanel

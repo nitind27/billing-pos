@@ -10,6 +10,9 @@ export const BRAND_CONFIG = {
   androidPackage: "com.billinpos.scanner.billin_pos_scanner",
   playStoreUrl:
     "https://play.google.com/store/apps/details?id=com.billinpos.scanner.billin_pos_scanner",
+  desktopSetupUrl: "/downloads/BillBadshah-POS-Setup.exe",
+  desktopSetupFileName: "BillBadshah-POS-Setup.exe",
+  desktopSetupSizeLabel: "4.4 MB · Windows 10/11",
   whatsappDemoUrl:
     "https://wa.me/918735995467?text=Hi%2C%20I%20want%20a%20demo%20of%20BillBadshah%20POS",
 } as const;
