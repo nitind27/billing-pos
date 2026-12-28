@@ -8,12 +8,12 @@ import {
   Download,
   LayoutDashboard,
   LogOut,
-  MessageCircle,
   Phone,
   Printer,
   Users,
 } from "lucide-react";
 import { BRAND_CONFIG } from "@/lib/brand";
+import { WhatsAppIcon } from "@/components/FloatingWhatsAppButton";
 
 type SessionState =
   | { authenticated: false; kind: null; user: null }
@@ -220,7 +220,7 @@ export function LandingAuthButtons({
           rel="noopener noreferrer"
           className="inline-flex items-center gap-2 rounded-xl border border-[#25D366]/50 bg-[#25D366]/15 px-4 py-3.5 text-sm font-extrabold text-emerald-200 transition hover:bg-[#25D366]/25"
         >
-          <MessageCircle className="h-4 w-4 text-[#25D366]" />
+          <WhatsAppIcon className="h-4 w-4 text-[#25D366]" />
           Book Live WhatsApp Demo
         </a>
 
