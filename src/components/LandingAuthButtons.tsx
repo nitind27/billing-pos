@@ -8,12 +8,12 @@ import {
   Download,
   LayoutDashboard,
   LogOut,
-  Monitor,
   Phone,
   Printer,
   Users,
 } from "lucide-react";
 import { BRAND_CONFIG } from "@/lib/brand";
+import { DesktopDownloadTrigger } from "@/components/DesktopSetupDownload";
 import { WhatsAppIcon } from "@/components/FloatingWhatsAppButton";
 
 type SessionState =
@@ -155,7 +155,7 @@ export function LandingAuthButtons({
 
   // Hero primary action bar
   return (
-    <div className="space-y-2.5">
+    <div className="space-y-3">
       {isStaff && (
         <div className="inline-flex flex-wrap items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs text-emerald-200">
           <span>
@@ -173,12 +173,12 @@ export function LandingAuthButtons({
         </div>
       )}
 
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="flex flex-wrap items-center gap-2.5">
         {isStaff ? (
           <>
             <Link
               href={session.user.targetUrl}
-              className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-5 py-3.5 text-sm font-extrabold text-slate-950 shadow-lg transition hover:bg-emerald-400"
+              className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-5 py-3.5 text-sm font-extrabold text-slate-950 shadow-lg shadow-emerald-500/20 transition hover:bg-emerald-400"
             >
               <LayoutDashboard className="h-4 w-4" />
               {session.user.role === "SUPER_ADMIN" && !session.user.hasActiveStore
@@ -198,47 +198,42 @@ export function LandingAuthButtons({
         ) : (
           <Link
             href="/login"
-            className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-5 py-3.5 text-sm font-extrabold text-slate-950 shadow-lg transition hover:bg-emerald-400"
+            className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-5 py-3.5 text-sm font-extrabold text-slate-950 shadow-lg shadow-emerald-500/20 transition hover:bg-emerald-400"
           >
             Start Free Trial Now
             <ArrowRight className="h-4 w-4" />
           </Link>
         )}
 
-        <a
-          href={BRAND_CONFIG.desktopSetupUrl}
-          download={BRAND_CONFIG.desktopSetupFileName}
-          className="inline-flex items-center gap-2 rounded-xl border border-sky-400/50 bg-sky-500/15 px-4 py-3.5 text-sm font-extrabold text-sky-100 shadow-sm transition hover:border-sky-300 hover:bg-sky-500/25"
-        >
-          <Monitor className="h-4 w-4 text-sky-300" />
-          Download PC Setup (.exe)
-        </a>
+        <DesktopDownloadTrigger variant="hero" />
 
         <a
           href={BRAND_CONFIG.playStoreUrl}
           target="_blank"
           rel="noopener noreferrer"
-          className="inline-flex items-center gap-2 rounded-xl border border-emerald-400/50 bg-slate-900 px-4 py-3.5 text-sm font-extrabold text-white shadow-sm transition hover:border-emerald-400 hover:bg-slate-800"
+          className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-white/5 px-4 py-3.5 text-sm font-extrabold text-white transition hover:border-emerald-400/60 hover:bg-white/10"
         >
           <Download className="h-4 w-4 text-emerald-400" />
-          Get it on Google Play
+          Get Android App
         </a>
+      </div>
 
+      <div className="flex flex-wrap items-center gap-2">
         <a
           href={BRAND_CONFIG.whatsappDemoUrl}
           target="_blank"
           rel="noopener noreferrer"
-          className="inline-flex items-center gap-2 rounded-xl border border-[#25D366]/50 bg-[#25D366]/15 px-4 py-3.5 text-sm font-extrabold text-emerald-200 transition hover:bg-[#25D366]/25"
+          className="inline-flex items-center gap-1.5 rounded-xl border border-[#25D366]/40 bg-[#25D366]/10 px-3 py-2 text-xs font-bold text-emerald-200 transition hover:bg-[#25D366]/20"
         >
-          <WhatsAppIcon className="h-4 w-4 text-[#25D366]" />
+          <WhatsAppIcon className="h-3.5 w-3.5 text-[#25D366]" />
           Book Live WhatsApp Demo
         </a>
 
         <Link
           href="/user-panel"
-          className="inline-flex items-center gap-2 rounded-xl border border-indigo-400/50 bg-indigo-600/25 px-4 py-3.5 text-sm font-extrabold text-white transition hover:bg-indigo-600/40"
+          className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-400/40 bg-indigo-500/15 px-3 py-2 text-xs font-bold text-indigo-100 transition hover:bg-indigo-500/25"
         >
-          <Users className="h-4 w-4 text-indigo-300" />
+          <Users className="h-3.5 w-3.5 text-indigo-300" />
           {isCustomer
             ? `My User Panel (${session.user.name.split(" ")[0]})`
             : "Customer / User Panel"}
@@ -246,9 +241,9 @@ export function LandingAuthButtons({
 
         <a
           href="#inquiry"
-          className="inline-flex items-center gap-2 rounded-xl border border-amber-400/50 bg-amber-500/20 px-4 py-3.5 text-sm font-extrabold text-amber-200 hover:bg-amber-500/30"
+          className="inline-flex items-center gap-1.5 rounded-xl border border-amber-400/40 bg-amber-500/10 px-3 py-2 text-xs font-bold text-amber-200 transition hover:bg-amber-500/20"
         >
-          <Printer className="h-4 w-4" />
+          <Printer className="h-3.5 w-3.5" />
           POS Machine &amp; Printer Quote
         </a>
       </div>

@@ -23,7 +23,7 @@ export function LandingInteractiveShowcase() {
   const [tab, setTab] = useState<ShowcaseTab>("POS");
 
   return (
-    <div className="rounded-3xl border border-slate-700/80 bg-slate-900/95 p-4 shadow-2xl sm:p-5">
+    <div className="rounded-3xl border border-white/10 bg-slate-900/90 p-4 shadow-[0_24px_80px_-15px_rgba(16,185,129,0.22)] ring-1 ring-white/5 backdrop-blur-md sm:p-5">
       <div className="grid grid-cols-2 gap-1.5 rounded-2xl bg-slate-950 p-1.5 text-[11px] font-bold sm:grid-cols-4">
         {(
           [
@@ -117,10 +117,10 @@ export function LandingInteractiveShowcase() {
             <div className="rounded-xl border border-slate-800 bg-slate-900 p-3 text-xs">
               <Mic className="h-4 w-4 text-amber-400" />
               <div className="mt-1.5 font-bold text-white">
-                Hinglish Voice Commands
+                Smart Voice Billing
               </div>
               <div className="mt-0.5 text-[11px] text-slate-400">
-                Say &ldquo;Chawal 5 kg 50 rupaye + 5% GST&rdquo; → auto calculates!
+                Say &ldquo;Basmati Rice 5 kg ₹450 + 5% GST&rdquo; &rarr; auto calculates!
               </div>
             </div>
           </div>

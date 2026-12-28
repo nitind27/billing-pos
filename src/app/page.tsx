@@ -7,10 +7,8 @@ import {
   CheckCircle2,
   ChefHat,
   Clock,
-  Download,
   Layers,
   Mic,
-  Monitor,
   Phone,
   PlayCircle,
   Printer,
@@ -25,6 +23,7 @@ import {
   WifiOff,
 } from "lucide-react";
 import { BRAND_CONFIG } from "@/lib/brand";
+import { DesktopDownloadTrigger } from "@/components/DesktopSetupDownload";
 import {
   buildFaqJsonLd,
   buildOrganizationJsonLd,
@@ -95,48 +94,62 @@ export default function HomePage() {
       <SeoHeader />
 
       {/* 1. Flagship Marketing Hero */}
-      <section className="relative overflow-hidden bg-gradient-to-br from-slate-950 via-slate-900 to-emerald-950 text-white">
-        <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:py-18">
+      <section className="relative z-20 bg-[#060B16] text-white">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 overflow-hidden"
+        >
+          <div className="absolute -left-24 -top-24 h-96 w-96 rounded-full bg-emerald-500/20 blur-3xl" />
+          <div className="absolute right-0 top-12 h-80 w-80 rounded-full bg-sky-500/15 blur-3xl" />
+          <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top,rgba(16,185,129,0.12),transparent_60%)]" />
+        </div>
+
+        <div className="relative mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:py-16">
           <div className="grid items-center gap-10 lg:grid-cols-12">
             <div className="space-y-6 lg:col-span-6">
-              <div className="inline-flex items-center gap-2 rounded-full border border-emerald-400/30 bg-emerald-500/10 px-3.5 py-1 text-xs font-semibold text-emerald-300">
+              <div className="inline-flex items-center gap-2 rounded-full border border-emerald-400/30 bg-emerald-500/10 px-3.5 py-1.5 text-xs font-semibold text-emerald-300">
                 <Sparkles className="h-3.5 w-3.5" />
                 Trusted by Retail, Kirana, Garment &amp; Restaurant Owners Across {SEO_CITIES.length}+ Indian Cities
               </div>
 
-              <h1 className="text-3xl font-extrabold leading-tight tracking-tight sm:text-5xl">
-                Apni Dukan Ki Billing Karein{" "}
-                <span className="text-emerald-400">3x Fast</span> — Bina Mehenge Barcode Scanner Ke!
+              <h1 className="text-3xl font-extrabold leading-[1.12] tracking-tight sm:text-5xl">
+                Bill Every Customer{" "}
+                <span className="bg-gradient-to-r from-emerald-400 to-teal-300 bg-clip-text text-transparent">
+                  3x Faster
+                </span>{" "}
+                &mdash; Online or Completely Offline
               </h1>
 
               <p className="max-w-xl text-base leading-relaxed text-slate-300">
-                Apne Android phone ko banayein wireless barcode scanner, 80mm/58mm/A4 GST bills print karein, seedha apne UPI par payment lein, aur offline mode mein bhi bina ruke dukan chalayein.
+                Turn any Android phone into a wireless barcode scanner, print 80mm/58mm/A4 GST
+                invoices, collect direct bank UPI QR payments, and keep billing non-stop even when
+                your internet goes down.
               </p>
 
               <LandingAuthButtons variant="hero" />
 
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs font-semibold text-emerald-300">
-                <span>✓ 100% Offline SQLite Sync</span>
-                <span>✓ Direct Bank UPI QR</span>
-                <span>✓ 25-Day Expiry Alerts</span>
-                <span>✓ Free Customer User Panel</span>
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs font-semibold text-emerald-300">
+                <span>&#10003; 100% Offline SQLite Desktop &amp; PWA</span>
+                <span>&#10003; Direct Bank UPI QR</span>
+                <span>&#10003; 25-Day Expiry Alerts</span>
+                <span>&#10003; Free Customer User Panel</span>
               </div>
 
-              <div className="grid grid-cols-2 gap-3 pt-2 sm:grid-cols-4">
+              <div className="grid grid-cols-2 gap-3 pt-1 sm:grid-cols-4">
                 {[
                   { val: "16+", lbl: "Business Modes" },
                   { val: "36", lbl: "States & UTs" },
                   { val: `${SEO_CITIES.length}+`, lbl: "Indian Cities" },
-                  { val: "100%", lbl: "Offline Capable" },
+                  { val: "100%", lbl: "Offline Ready" },
                 ].map((stat) => (
                   <div
                     key={stat.lbl}
-                    className="rounded-2xl border border-slate-800 bg-slate-900/70 px-3 py-2.5 text-center"
+                    className="rounded-2xl border border-white/10 bg-white/[0.04] px-3 py-2.5 text-center backdrop-blur-xs"
                   >
                     <div className="text-lg font-extrabold text-emerald-400">
                       {stat.val}
                     </div>
-                    <div className="text-[11px] font-semibold text-slate-400">
+                    <div className="text-[11px] font-semibold text-slate-300">
                       {stat.lbl}
                     </div>
                   </div>
@@ -149,9 +162,17 @@ export default function HomePage() {
             </div>
           </div>
 
-          <div className="mt-10 border-t border-slate-800/80 pt-8">
-            <div className="mb-3 text-xs font-bold uppercase tracking-wider text-emerald-300">
-              Find BillBadshah POS for Your City, State, or Business Category
+          <div className="relative z-30 mt-10 rounded-3xl border border-white/10 bg-white/[0.04] p-4 shadow-xl backdrop-blur-md sm:p-5">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <div className="text-xs font-extrabold uppercase tracking-wider text-emerald-300">
+                Find BillBadshah POS for Your City, State, or Business Category
+              </div>
+              <Link
+                href="/billing-software"
+                className="text-xs font-semibold text-slate-300 hover:text-emerald-300"
+              >
+                Explore All {SEO_CITIES.length}+ Locations &rarr;
+              </Link>
             </div>
             <SeoCitySearchBar />
           </div>
@@ -206,14 +227,7 @@ export default function HomePage() {
               >
                 Open Merchant POS <ArrowRight className="h-3.5 w-3.5" />
               </Link>
-              <a
-                href={BRAND_CONFIG.desktopSetupUrl}
-                download={BRAND_CONFIG.desktopSetupFileName}
-                className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-3 text-xs font-extrabold text-white hover:bg-emerald-700"
-              >
-                <Monitor className="h-3.5 w-3.5" />
-                Download PC Setup (.exe)
-              </a>
+              <DesktopDownloadTrigger variant="card" />
               <Link
                 href="/billing-software"
                 className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-4 py-3 text-xs font-bold text-slate-700 hover:bg-slate-50"
@@ -527,10 +541,12 @@ export default function HomePage() {
                 2-Minute Live Counter Demo
               </div>
               <h2 className="text-2xl font-extrabold text-slate-900">
-                Dekhein Kaise Mobile Camera, 80mm Printer aur UPI QR Ek Saath Kaam Karte Hain
+                See How Mobile Scanner, 80mm Printer &amp; UPI QR Work Together
               </h2>
               <p className="text-xs leading-relaxed text-slate-600">
-                Hamari team aapko live 2-minute video walkthrough dikhati hai — bina kisi long form ke direct WhatsApp par live screen demo book karein ya apna trial counter abhi kholein.
+                Get a quick 2-minute live walkthrough from our onboarding team &mdash; book an
+                instant WhatsApp screen demo, download the offline Windows PC installer, or start
+                your free counter trial right now.
               </p>
               <div className="flex flex-wrap gap-2.5 pt-1">
                 <a
@@ -542,14 +558,7 @@ export default function HomePage() {
                   <PlayCircle className="h-4 w-4" />
                   Watch 2-Min Live Demo on WhatsApp
                 </a>
-                <a
-                  href={BRAND_CONFIG.desktopSetupUrl}
-                  download={BRAND_CONFIG.desktopSetupFileName}
-                  className="inline-flex items-center gap-2 rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-2.5 text-xs font-extrabold text-emerald-900 hover:bg-emerald-100"
-                >
-                  <Download className="h-4 w-4 text-emerald-700" />
-                  Download Windows PC Setup ({BRAND_CONFIG.desktopSetupSizeLabel})
-                </a>
+                <DesktopDownloadTrigger variant="demo" />
                 <a
                   href={BRAND_CONFIG.playStoreUrl}
                   target="_blank"
@@ -624,25 +633,25 @@ export default function HomePage() {
                   name: "Ramesh Patel",
                   shop: "Patel Supermart (Kirana), Surat",
                   quote:
-                    "Loose weight ₹20-₹50 wala billing aur phone camera scanner ne hamara rush-hour queue aadha kar diya.",
+                    "Rupee-based loose-weight billing and the phone camera barcode scanner cut our peak-hour checkout queue in half.",
                 },
                 {
                   name: "Neha Sharma",
                   shop: "Vastra Elegance (Garments), Jaipur",
                   quote:
-                    "Size/color barcode tags, 80mm thermal bill aur customers ko User Panel par digital bill milna sabse best laga.",
+                    "Custom size/color barcode hang-tags, 80mm thermal receipts, and digital invoices in the Customer User Panel are a huge hit.",
                 },
                 {
                   name: "Vikram Deshmukh",
                   shop: "Spice Route Cafe & Kitchen, Pune",
                   quote:
-                    "Table KOT aur KDS kitchen screen ke saath offline mode bhi bina ruke chalta hai — zero downtime.",
+                    "Table KOT and the live kitchen display keep orders flowing, and offline mode runs non-stop with zero downtime.",
                 },
                 {
                   name: "Dr. Arvind Verma",
                   shop: "CarePlus Pharmacy, Indore",
                   quote:
-                    "25-day expiry alerts aur batch tracking ki wajah se purane stock ka loss bilkul band ho gaya.",
+                    "25-day expiry alerts and batch-level stock tracking completely stopped revenue losses from expired medicines on shelves.",
                 },
               ].map((rev) => (
                 <div

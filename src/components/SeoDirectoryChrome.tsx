@@ -1,6 +1,7 @@
 import Link from "next/link";
-import { ChevronDown, Download, Globe, Mail, MapPin, Monitor, Phone, ShieldCheck } from "lucide-react";
+import { ChevronDown, Download, Globe, Mail, MapPin, Phone, ShieldCheck } from "lucide-react";
 import { BrandLogo } from "@/components/BrandLogo";
+import { DesktopDownloadTrigger } from "@/components/DesktopSetupDownload";
 import { FloatingWhatsAppButton } from "@/components/FloatingWhatsAppButton";
 import { LandingAuthButtons } from "@/components/LandingAuthButtons";
 import { BRAND_CONFIG } from "@/lib/brand";
@@ -105,14 +106,7 @@ export function SeoFooter() {
                 Pan-India GST billing, barcode scanner, offline POS, restaurant KOT, medical batch expiry, and all-service invoicing software across 28 States &amp; 8 Union Territories.
               </p>
               <div className="flex flex-wrap gap-2">
-                <a
-                  href={BRAND_CONFIG.desktopSetupUrl}
-                  download={BRAND_CONFIG.desktopSetupFileName}
-                  className="inline-flex items-center gap-2 rounded-xl border border-sky-500/40 bg-sky-500/15 px-3.5 py-2 text-xs font-extrabold text-sky-200 transition hover:bg-sky-500/25"
-                >
-                  <Monitor className="h-4 w-4 text-sky-300" />
-                  <span>Windows PC Setup (.exe)</span>
-                </a>
+                <DesktopDownloadTrigger variant="footer" />
                 <a
                   href={BRAND_CONFIG.playStoreUrl}
                   target="_blank"
