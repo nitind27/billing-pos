@@ -52,8 +52,10 @@ function fetchLandingSession(force = false): Promise<SessionState> {
 
 export function LandingAuthButtons({
   variant,
+  align = "left",
 }: {
   variant: "header" | "hero";
+  align?: "left" | "center";
 }) {
   const router = useRouter();
   const [session, setSession] = useState<SessionState | null>(null);
@@ -153,11 +155,13 @@ export function LandingAuthButtons({
     );
   }
 
+  const isCentered = align === "center";
+
   // Hero primary action bar
   return (
-    <div className="space-y-3">
+    <div className={`space-y-3 ${isCentered ? "flex flex-col items-center" : ""}`}>
       {isStaff && (
-        <div className="inline-flex flex-wrap items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs text-emerald-200">
+        <div className="inline-flex flex-wrap items-center justify-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs text-emerald-200">
           <span>
             Signed in as <strong className="text-white">{session.user.name}</strong>
           </span>
@@ -173,7 +177,11 @@ export function LandingAuthButtons({
         </div>
       )}
 
-      <div className="flex flex-wrap items-center gap-2.5">
+      <div
+        className={`flex flex-wrap items-center gap-2.5 ${
+          isCentered ? "justify-center" : ""
+        }`}
+      >
         {isStaff ? (
           <>
             <Link
@@ -218,7 +226,11 @@ export function LandingAuthButtons({
         </a>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2">
+      <div
+        className={`flex flex-wrap items-center gap-2 ${
+          isCentered ? "justify-center" : ""
+        }`}
+      >
         <a
           href={BRAND_CONFIG.whatsappDemoUrl}
           target="_blank"

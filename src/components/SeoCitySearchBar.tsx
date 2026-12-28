@@ -31,8 +31,10 @@ const POPULAR_SHORTCUTS = [
 
 export function SeoCitySearchBar({
   placeholder = "Search your city, state, or business type (e.g. Surat, Patna, Kirana, Salon, Restaurant, GST)...",
+  centered = false,
 }: {
   placeholder?: string;
+  centered?: boolean;
 }) {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<DirectoryHit[]>([]);
@@ -118,7 +120,10 @@ export function SeoCitySearchBar({
     dropdownOpen && trimmedQuery.length >= 2 && (results.length > 0 || !loading);
 
   return (
-    <div ref={containerRef} className="relative z-50 w-full max-w-3xl">
+    <div
+      ref={containerRef}
+      className={`relative z-50 w-full max-w-3xl ${centered ? "mx-auto" : ""}`}
+    >
       <div className="flex items-center gap-2.5 rounded-2xl border border-white/15 bg-slate-900/95 px-4 py-3 shadow-xl ring-1 ring-white/5 transition focus-within:border-emerald-400 focus-within:ring-2 focus-within:ring-emerald-400/40">
         <Search className="h-4 w-4 shrink-0 text-emerald-400" />
         <input
@@ -155,7 +160,11 @@ export function SeoCitySearchBar({
         )}
       </div>
 
-      <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+      <div
+        className={`mt-2.5 flex flex-wrap items-center gap-1.5 ${
+          centered ? "justify-center" : ""
+        }`}
+      >
         <span className="text-[11px] font-semibold text-slate-400">Popular:</span>
         {POPULAR_SHORTCUTS.map((item) => (
           <Link
