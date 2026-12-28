@@ -28,6 +28,23 @@ const nextConfig: NextConfig = {
         ],
       },
       {
+        source: "/downloads/:path*",
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "public, max-age=3600, must-revalidate",
+          },
+          {
+            key: "Content-Disposition",
+            value: "attachment",
+          },
+          {
+            key: "X-Robots-Tag",
+            value: "noindex",
+          },
+        ],
+      },
+      {
         source: "/sw.js",
         headers: [
           {

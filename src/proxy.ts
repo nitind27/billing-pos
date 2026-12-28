@@ -8,10 +8,11 @@ import {
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
-  // Public SEO routes, legal pages, sitemaps, icons, and APIs
+  // Public SEO routes, legal pages, sitemaps, icons, downloads, and APIs
   if (
     pathname.startsWith("/api") ||
     pathname.startsWith("/_next") ||
+    pathname.startsWith("/downloads") ||
     pathname.startsWith("/icons") ||
     pathname.startsWith("/billing-software") ||
     pathname.startsWith("/user-panel") ||
@@ -86,6 +87,6 @@ export async function proxy(request: NextRequest) {
 
 export const config = {
   matcher: [
-    "/((?!_next/static|_next/image|favicon.ico|robots.txt|sitemap.xml|manifest.webmanifest|sw.js|icons/|icon.png|apple-icon.png|apple-touch-icon.png|brand-logo.png|google.*\\.html).*)",
+    "/((?!_next/static|_next/image|downloads/|favicon.ico|robots.txt|sitemap.xml|manifest.webmanifest|sw.js|icons/|icon.png|apple-icon.png|apple-touch-icon.png|brand-logo.png|google.*\\.html).*)",
   ],
 };
