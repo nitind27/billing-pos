@@ -563,12 +563,6 @@ export default function HomePage() {
                   Watch 2-Min Live Demo on WhatsApp
                 </a>
                 <DesktopDownloadTrigger variant="demo" />
-                <DesktopDownloadTrigger
-                  variant="demo"
-                  format="exe"
-                  label="Direct .exe"
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
-                />
                 <a
                   href={BRAND_CONFIG.playStoreUrl}
                   target="_blank"
