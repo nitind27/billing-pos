@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { PwaRegistrar } from "@/components/PwaRegistrar";
+import { MaintenanceGate } from "@/components/MaintenanceGate";
 import { BRAND_CONFIG } from "@/lib/brand";
 import { GLOBAL_INDIA_SEO_KEYWORDS } from "@/lib/seo-india";
 
@@ -89,6 +90,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
       <body className="min-h-full bg-[#F4F6F9] text-slate-900">
+        <MaintenanceGate />
         {children}
         <PwaRegistrar />
       </body>

@@ -22,6 +22,8 @@ function parseAdminTab(raw?: string): AdminTab {
     upper === "CATEGORIES" ||
     upper === "PLANS" ||
     upper === "LICENSES" ||
+    upper === "UPDATES" ||
+    upper === "MAINTENANCE" ||
     upper === "INQUIRIES" ||
     upper === "SETTINGS"
   ) {

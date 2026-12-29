@@ -40,6 +40,7 @@ import {
   Store as StoreIcon,
   Trash2,
   TrendingUp,
+  Wrench,
   X,
 } from "lucide-react";
 import { BRAND_CONFIG } from "@/lib/brand";
@@ -48,6 +49,7 @@ import { AdminInquiriesPanel } from "@/components/AdminInquiriesPanel";
 import { AdminAccountSettingsPanel } from "@/components/AdminAccountSettingsPanel";
 import { AdminDesktopUpdatesPanel } from "@/components/AdminDesktopUpdatesPanel";
 import { AdminLicensesPanel } from "@/components/AdminLicensesPanel";
+import { AdminMaintenancePanel } from "@/components/AdminMaintenancePanel";
 import { ConfirmModal } from "@/components/ConfirmModal";
 import { InvoiceReceiptModal } from "@/components/InvoiceReceiptModal";
 import type {
@@ -90,6 +92,7 @@ export type AdminTab =
   | "PLANS"
   | "LICENSES"
   | "UPDATES"
+  | "MAINTENANCE"
   | "SETTINGS";
 
 interface AdminConsoleClientProps {
@@ -1122,6 +1125,13 @@ export function AdminConsoleClient({
       label: "Desktop Updates",
       shortLabel: "Updates",
       icon: DownloadCloud,
+      section: "CONFIG",
+    },
+    {
+      id: "MAINTENANCE",
+      label: "Maintenance Mode",
+      shortLabel: "Maintenance",
+      icon: Wrench,
       section: "CONFIG",
     },
     {
@@ -2831,6 +2841,9 @@ export function AdminConsoleClient({
         ) : activeTab === "UPDATES" ? (
           /* REMOTE DESKTOP SOFTWARE RELEASES (GLOBAL OR TARGETED PER STORE) */
           <AdminDesktopUpdatesPanel stores={stores} />
+        ) : activeTab === "MAINTENANCE" ? (
+          /* GLOBAL WEBSITE & POS MAINTENANCE MODE + SCHEDULE BANNER */
+          <AdminMaintenancePanel />
         ) : activeTab === "SETTINGS" ? (
           /* SUPER ADMIN ACCOUNT, EMAIL & PASSWORD SETTINGS */
           <AdminAccountSettingsPanel

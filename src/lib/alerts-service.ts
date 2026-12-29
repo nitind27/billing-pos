@@ -50,6 +50,22 @@ export interface DeadStockAlertItem {
   soldLast60Days: number;
 }
 
+export interface StockWatchItem {
+  id: string;
+  name: string;
+  sku: string;
+  barcode: string;
+  category: string;
+  imageUrl: string | null;
+  stockQty: number;
+  lowStockAt: number;
+  unit: string;
+  costPrice: number;
+  sellingPrice: number;
+  expiryDate: string | null;
+  status: "OUT" | "LOW" | "HEALTHY";
+}
+
 export interface StoreSmartAlerts {
   generatedAt: string;
   counts: {
@@ -60,10 +76,13 @@ export interface StoreSmartAlerts {
     deadStock: number;
     totalDeadStockValue: number;
     totalReorderBudget: number;
+    totalActiveSkus: number;
+    healthyStock: number;
   };
   expiryAlerts: ExpiryAlertItem[];
   reorderAlerts: ReorderAlertItem[];
   deadStockAlerts: DeadStockAlertItem[];
+  allStockItems: StockWatchItem[];
   fastMovers: Array<{
     id: string;
     name: string;
@@ -152,6 +171,7 @@ export async function computeStoreAlerts(storeId: string): Promise<StoreSmartAle
   const expiryAlerts: ExpiryAlertItem[] = [];
   const reorderAlerts: ReorderAlertItem[] = [];
   const deadStockAlerts: DeadStockAlertItem[] = [];
+  const allStockItems: StockWatchItem[] = [];
   const fastMoversRaw: StoreSmartAlerts["fastMovers"] = [];
 
   for (const p of products) {
@@ -161,6 +181,24 @@ export async function computeStoreAlerts(storeId: string): Promise<StoreSmartAle
     const sellingPrice = Number(p.sellingPrice) || 0;
     const st30 = map30.get(p.id) ?? { sold30: 0, rev30: 0 };
     const sold60 = map60.get(p.id) ?? 0;
+
+    const stockStatus: StockWatchItem["status"] =
+      stockQty <= 0 ? "OUT" : stockQty <= lowStockAt ? "LOW" : "HEALTHY";
+    allStockItems.push({
+      id: p.id,
+      name: p.name,
+      sku: p.sku,
+      barcode: p.barcode,
+      category: p.category,
+      imageUrl: p.imageUrl ?? null,
+      stockQty,
+      lowStockAt,
+      unit: p.unit,
+      costPrice,
+      sellingPrice,
+      expiryDate: p.expiryDate ? p.expiryDate.toISOString() : null,
+      status: stockStatus,
+    });
 
     // 1. Expiry Alerts (starting 25 days before expiry as urgent, plus 60d upcoming)
     if (p.expiryDate && stockQty > 0) {
@@ -271,6 +309,11 @@ export async function computeStoreAlerts(storeId: string): Promise<StoreSmartAle
   const expiring25DaysCount = expiryAlerts.filter(
     (e) => e.daysUntilExpiry >= 0 && e.daysUntilExpiry <= 25
   ).length;
+  const healthyStockCount = allStockItems.filter((i) => i.status === "HEALTHY").length;
+
+  allStockItems.sort(
+    (a, b) => a.stockQty - b.stockQty || a.name.localeCompare(b.name)
+  );
 
   return {
     generatedAt: now.toISOString(),
@@ -286,10 +329,13 @@ export async function computeStoreAlerts(storeId: string): Promise<StoreSmartAle
       totalReorderBudget: Number(
         reorderAlerts.reduce((s, r) => s + r.estimatedReorderCost, 0).toFixed(2)
       ),
+      totalActiveSkus: allStockItems.length,
+      healthyStock: healthyStockCount,
     },
-    expiryAlerts: expiryAlerts.slice(0, 60),
-    reorderAlerts: reorderAlerts.slice(0, 60),
-    deadStockAlerts: deadStockAlerts.slice(0, 60),
+    expiryAlerts: expiryAlerts.slice(0, 200),
+    reorderAlerts: reorderAlerts.slice(0, 200),
+    deadStockAlerts: deadStockAlerts.slice(0, 200),
+    allStockItems: allStockItems.slice(0, 400),
     fastMovers: fastMoversRaw.slice(0, 12),
   };
 }
