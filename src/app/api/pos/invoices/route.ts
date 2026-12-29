@@ -36,6 +36,8 @@ export async function GET(request: Request) {
               { invoiceNo: { contains: q } },
               { customerName: { contains: q } },
               { customerPhone: { contains: q } },
+              { tableName: { contains: q } },
+              { kotNo: { contains: q } },
             ],
           }
         : {}),

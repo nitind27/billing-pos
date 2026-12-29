@@ -124,6 +124,11 @@ export function ProductsManagerClient({
   const catMeta = resolveStoreCategoryMeta(store, businessCategories);
   const feat = catMeta.features;
   const isGrocery = store.category === "GROCERY" || feat.hasLooseWeight;
+  const isHospitality =
+    catMeta.code === "RESTAURANT_CAFE" ||
+    catMeta.code === "HOTEL_RESORT" ||
+    (feat.enableTablesKot && !feat.hasLooseWeight && catMeta.code !== "GENERAL");
+  const isCloth = feat.hasSizeColor && !isHospitality;
 
   const [products, setProducts] = useState<ProductDTO[]>(initialProducts);
   const [totalCount, setTotalCount] = useState(initialTotalCount);
@@ -697,11 +702,11 @@ export function ProductsManagerClient({
           (categoryFilter !== "ALL"
             ? categoryFilter
             : catMeta.productCategories[0] || "General"),
-        brand: sug?.brand || (isGrocery ? "" : store.name),
-        size: isGrocery ? "" : "L",
+        brand: sug?.brand || (isCloth ? store.name : ""),
+        size: isCloth ? catMeta.sizePresets[0] || "M" : "",
         color: "",
         fabric: "",
-        packSize: sug?.packSize || (isGrocery ? "100g" : ""),
+        packSize: sug?.packSize || (isGrocery ? "100g" : isHospitality ? "Full Plate" : ""),
         unit: sug?.unit || catMeta.unitPresets[0] || (isGrocery ? "pack" : "pcs"),
         allowDecimalQty: false,
         batchNo: "",
@@ -741,11 +746,11 @@ export function ProductsManagerClient({
         categoryFilter !== "ALL"
           ? categoryFilter
           : catMeta.productCategories[0] || "General",
-      brand: feat.hasSizeColor && !feat.enableTablesKot ? store.name : "",
-      size: feat.hasSizeColor ? catMeta.sizePresets[0] || "" : "",
+      brand: isCloth ? store.name : "",
+      size: isCloth ? catMeta.sizePresets[0] || "" : "",
       color: "",
       fabric: "",
-      packSize: feat.hasLooseWeight ? catMeta.sizePresets[0] || "" : "",
+      packSize: feat.hasLooseWeight || isHospitality ? catMeta.sizePresets[0] || "" : "",
       unit: catMeta.unitPresets[0] || (isGrocery ? "pack" : "pcs"),
       allowDecimalQty: isWeightUnit(
         catMeta.unitPresets[0] || (isGrocery ? "pack" : "pcs")
@@ -1525,29 +1530,36 @@ export function ProductsManagerClient({
                 </button>
               </>
             )}
-            <button
-              type="button"
-              onClick={() => {
-                openCreateModal();
-                setScannerOpen(true);
-              }}
-              className="flex items-center gap-1.5 rounded-xl border border-slate-300 bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800 cursor-pointer"
-            >
-              <Camera className="h-4 w-4 text-emerald-400" />
-              Scan &amp; Auto-Fill
-            </button>
+            {!isHospitality && (
+              <button
+                type="button"
+                onClick={() => {
+                  openCreateModal();
+                  setScannerOpen(true);
+                }}
+                className="flex items-center gap-1.5 rounded-xl border border-slate-300 bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800 cursor-pointer"
+              >
+                <Camera className="h-4 w-4 text-emerald-400" />
+                Scan &amp; Auto-Fill
+              </button>
+            )}
             <button
               type="button"
               onClick={openCreateModal}
               className="flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-emerald-700 cursor-pointer"
             >
               <Plus className="h-4 w-4" />
-              {isGrocery ? "Add Grocery Item" : "Add Garment"}
+              {isHospitality
+                ? "Add Menu / Thali"
+                : isGrocery
+                ? "Add Grocery Item"
+                : "Add Garment"}
             </button>
           </div>
         </div>
 
-        {/* Live Stock Summary Strip */}
+        {/* Live Stock Summary Strip (Hidden on Cafe/Restaurant) */}
+        {!isHospitality && (
         <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
           <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2">
             <div className="text-[10px] font-semibold uppercase text-slate-500">
@@ -1590,6 +1602,7 @@ export function ProductsManagerClient({
             </div>
           </div>
         </div>
+        )}
 
         {/* Category Tabs (Load-Balanced Fetching) */}
         <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
@@ -1638,7 +1651,9 @@ export function ProductsManagerClient({
                 }
               }}
               placeholder={
-                isGrocery
+                isHospitality
+                  ? "Search dish, Fixed Thali, category, shortcode..."
+                  : isGrocery
                   ? "Search product name, EAN barcode, brand..."
                   : "Search garment, barcode, SKU, size, color..."
               }
@@ -1646,6 +1661,7 @@ export function ProductsManagerClient({
             />
           </div>
 
+          {!isHospitality && (
           <div className="flex flex-wrap items-center gap-1 text-xs">
             {(
               [
@@ -1678,6 +1694,7 @@ export function ProductsManagerClient({
               </button>
             ))}
           </div>
+          )}
 
           {/* Sort Dropdown */}
           <select
@@ -1698,6 +1715,7 @@ export function ProductsManagerClient({
         </div>
 
         {/* Expiry Filter Bar (Expired / 7 Days / 15 Days / 1 Month) */}
+        {!isHospitality && (
         <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
           <span className="font-bold text-slate-500">Expiry Filter:</span>
           {(
@@ -1740,6 +1758,7 @@ export function ProductsManagerClient({
             </button>
           ))}
         </div>
+        )}
       </div>
 
       {/* Inventory Table */}
@@ -1774,11 +1793,13 @@ export function ProductsManagerClient({
                 </th>
                 <th className="px-4 py-3">Item &amp; Variant</th>
                 <th className="px-4 py-3">Category</th>
-                <th className="px-4 py-3">Barcode / SKU</th>
+                {!isHospitality && <th className="px-4 py-3">Barcode / SKU</th>}
                 <th className="px-4 py-3 text-right">MRP</th>
                 <th className="px-4 py-3 text-right">Sale Price</th>
                 <th className="px-4 py-3 text-center">GST</th>
-                <th className="px-4 py-3 text-center">Remaining Stock</th>
+                {!isHospitality && (
+                  <th className="px-4 py-3 text-center">Remaining Stock</th>
+                )}
                 <th className="px-4 py-3 text-right">Actions</th>
               </tr>
             </thead>
@@ -1855,9 +1876,11 @@ export function ProductsManagerClient({
                                 </span>
                               );
                             })()}
-                            <span className="text-slate-400">
-                              · Alert ≤ {p.lowStockAt}
-                            </span>
+                            {!isHospitality && (
+                              <span className="text-slate-400">
+                                · Alert ≤ {p.lowStockAt}
+                              </span>
+                            )}
                           </div>
                         </div>
                       </div>
@@ -1865,10 +1888,12 @@ export function ProductsManagerClient({
                     <td className="px-4 py-3 font-medium text-slate-700">
                       {p.category}
                     </td>
-                    <td className="px-4 py-3 font-mono text-[11px] text-slate-600">
-                      <div>{p.barcode}</div>
-                      <div className="text-[10px] text-slate-400">{p.sku}</div>
-                    </td>
+                    {!isHospitality && (
+                      <td className="px-4 py-3 font-mono text-[11px] text-slate-600">
+                        <div>{p.barcode}</div>
+                        <div className="text-[10px] text-slate-400">{p.sku}</div>
+                      </td>
+                    )}
                     <td className="px-4 py-3 text-right text-slate-400 tabular-nums">
                       {formatINR(p.mrp)}
                     </td>
@@ -1878,6 +1903,7 @@ export function ProductsManagerClient({
                     <td className="px-4 py-3 text-center tabular-nums text-slate-600">
                       {p.gstRate}%
                     </td>
+                    {!isHospitality && (
                     <td className="px-4 py-3">
                       <div className="flex items-center justify-center gap-1.5">
                         <button
@@ -1912,35 +1938,40 @@ export function ProductsManagerClient({
                         </button>
                       </div>
                     </td>
+                    )}
                     <td className="px-4 py-3 text-right">
                       <div className="inline-flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => openStockModal(p)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[11px] font-semibold text-slate-700 hover:border-emerald-500 hover:text-emerald-700 cursor-pointer"
-                          title="Stock Inward & Movement Log"
-                        >
-                          <Boxes className="h-3.5 w-3.5" />
-                          Stock
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => openCloneSizeModal(p)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[11px] font-semibold text-slate-700 hover:border-indigo-500 hover:text-indigo-700 cursor-pointer"
-                          title="Duplicate with New Size / Variant"
-                        >
-                          <CopyPlus className="h-3.5 w-3.5" />
-                          {!isGrocery && <span>Size</span>}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setTagProduct(p)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 hover:border-emerald-500 hover:text-emerald-700 cursor-pointer"
-                          title="Print Barcode Hang Tag / Label"
-                        >
-                          <Printer className="h-3.5 w-3.5" />
-                          Tag
-                        </button>
+                        {!isHospitality && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => openStockModal(p)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[11px] font-semibold text-slate-700 hover:border-emerald-500 hover:text-emerald-700 cursor-pointer"
+                              title="Stock Inward & Movement Log"
+                            >
+                              <Boxes className="h-3.5 w-3.5" />
+                              Stock
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => openCloneSizeModal(p)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[11px] font-semibold text-slate-700 hover:border-indigo-500 hover:text-indigo-700 cursor-pointer"
+                              title="Duplicate with New Size / Variant"
+                            >
+                              <CopyPlus className="h-3.5 w-3.5" />
+                              {!isGrocery && <span>Size</span>}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setTagProduct(p)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 hover:border-emerald-500 hover:text-emerald-700 cursor-pointer"
+                              title="Print Barcode Hang Tag / Label"
+                            >
+                              <Printer className="h-3.5 w-3.5" />
+                              Tag
+                            </button>
+                          </>
+                        )}
                         <button
                           type="button"
                           onClick={() => openEditModal(p)}
@@ -2179,6 +2210,7 @@ export function ProductsManagerClient({
                 </div>
               )}
 
+              {!isHospitality && (
               <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
                 <label className="mb-1 block font-bold text-slate-700">
                   Barcode (EAN-13 / Code128) — Scan or Auto-Generate
@@ -2260,6 +2292,7 @@ export function ProductsManagerClient({
                   </div>
                 )}
               </div>
+              )}
 
               {/* Optional Product Image (Auto-Find / Choose File / Paste URL) */}
               <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
@@ -2663,7 +2696,82 @@ export function ProductsManagerClient({
                   </div>
                 )}
 
-                {feat.hasSizeColor && (
+                {isHospitality && (
+                  <div className="sm:col-span-2 rounded-xl border border-amber-200 bg-amber-50/70 p-3 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <p className="text-xs font-extrabold text-amber-900">
+                          Menu Portion / Fixed-Price Thali &amp; Combo Details
+                        </p>
+                        <p className="text-[11px] text-amber-700">
+                          Single plate price ya Fixed Thali combo contents set karein (NO cloth sizes)
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap gap-1">
+                        {["Fixed Thali", "Half Plate", "Full Plate", "1 Piece", "Combo Meal", "Single Cup"].map((preset) => (
+                          <button
+                            key={preset}
+                            type="button"
+                            onClick={() =>
+                              setForm((f) => ({
+                                ...f,
+                                packSize: preset,
+                                unit: preset.includes("Thali")
+                                  ? "thali"
+                                  : preset.includes("Combo")
+                                  ? "combo"
+                                  : preset.includes("Cup")
+                                  ? "cup"
+                                  : preset.includes("Piece")
+                                  ? "pcs"
+                                  : "plate",
+                              }))
+                            }
+                            className={`rounded-lg border px-2 py-1 text-[10.5px] font-bold cursor-pointer ${
+                              form.packSize === preset
+                                ? "border-amber-600 bg-amber-600 text-white"
+                                : "border-amber-200 bg-white text-amber-900 hover:bg-amber-100"
+                            }`}
+                          >
+                            {preset}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1">
+                      <span className="text-[10px] font-bold text-amber-800">Thali Quick Add:</span>
+                      {["4 Chapati", "2 Butter Roti", "2 Sabzi", "Dal Fry", "Jeera Rice", "Papad & Salad", "Sweet", "Chaas"].map((item) => (
+                        <button
+                          key={item}
+                          type="button"
+                          onClick={() =>
+                            setForm((f) => ({
+                              ...f,
+                              packSize: f.packSize.trim() && !["Fixed Thali", "Half Plate", "Full Plate", "1 Piece", "Combo Meal", "Single Cup"].includes(f.packSize.trim())
+                                ? f.packSize.includes(item)
+                                  ? f.packSize
+                                  : `${f.packSize} + ${item}`
+                                : item,
+                            }))
+                          }
+                          className="rounded-md border border-amber-300 bg-white px-2 py-0.5 text-[10px] font-semibold text-amber-900 hover:bg-amber-100 cursor-pointer"
+                        >
+                          + {item}
+                        </button>
+                      ))}
+                    </div>
+                    <input
+                      value={form.packSize}
+                      onChange={(e) =>
+                        setForm((f) => ({ ...f, packSize: e.target.value }))
+                      }
+                      placeholder="e.g. 4 Chapati + Dal Fry + 2 Sabzi + Jeera Rice + Salad or 1 Piece"
+                      className="w-full rounded-lg border border-amber-200 bg-white px-3 py-2 text-xs font-medium outline-none focus:border-amber-500"
+                    />
+                  </div>
+                )}
+
+                {isCloth && (
                   <>
                     <div>
                       <label className="mb-1 block font-semibold text-slate-700">
@@ -2782,6 +2890,8 @@ export function ProductsManagerClient({
                   </select>
                 </div>
 
+                {!isHospitality && (
+                <>
                 <div>
                   <label className="mb-1 block font-semibold text-slate-700">
                     Current Stock Qty
@@ -2813,6 +2923,8 @@ export function ProductsManagerClient({
                     className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-emerald-600"
                   />
                 </div>
+                </>
+                )}
                 {(feat.hasExpiryBatch || isGrocery || form.expiryDate) && (
                   <div>
                     <label className="mb-1 block font-semibold text-slate-700">

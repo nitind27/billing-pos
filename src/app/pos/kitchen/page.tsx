@@ -7,7 +7,7 @@ import { prisma } from "@/lib/prisma";
 import { serializeKitchenOrder, serializeProduct } from "@/lib/serializers";
 
 export default async function PosKitchenPage() {
-  const { store, businessCategories } = await requirePosContext();
+  const { session, store, businessCategories } = await requirePosContext();
   const catMeta = resolveStoreCategoryMeta(store, businessCategories);
   if (!catMeta.features.enableKdsKitchen) {
     return (
@@ -37,6 +37,7 @@ export default async function PosKitchenPage() {
       initialOrders={orders.map(serializeKitchenOrder)}
       catalogProducts={products.map(serializeProduct)}
       initialTab="KDS"
+      userRole={session.role}
     />
   );
 }

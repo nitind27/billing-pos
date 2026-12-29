@@ -18,13 +18,18 @@ interface KitchenOrdersClientProps {
   initialOrders: KitchenOrderDTO[];
   catalogProducts: ProductDTO[];
   initialTab?: "KDS" | "ONLINE";
+  userRole?: string;
 }
 
 export function KitchenOrdersClient({
   initialOrders,
   catalogProducts,
   initialTab = "KDS",
+  userRole,
 }: KitchenOrdersClientProps) {
+  const isChef = userRole === "CHEF";
+  const isWaiter = userRole === "WAITER";
+  const canSettleOrCreateOnline = !isChef && !isWaiter;
   const [orders, setOrders] = useState<KitchenOrderDTO[]>(initialOrders);
   const [tab, setTab] = useState<"KDS" | "ONLINE">(initialTab);
   const [channelFilter, setChannelFilter] = useState("ALL");
@@ -55,7 +60,7 @@ export function KitchenOrdersClient({
   }, []);
 
   useEffect(() => {
-    const t = setInterval(refresh, 12000);
+    const t = setInterval(refresh, 4000);
     return () => clearInterval(t);
   }, [refresh]);
 
@@ -180,14 +185,16 @@ export function KitchenOrdersClient({
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
             Refresh
           </button>
-          <button
-            type="button"
-            onClick={() => setNewOrderOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-extrabold text-slate-950 hover:bg-emerald-400 cursor-pointer"
-          >
-            <Plus className="h-4 w-4" />
-            New Online / Delivery Order
-          </button>
+          {canSettleOrCreateOnline && (
+            <button
+              type="button"
+              onClick={() => setNewOrderOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-extrabold text-slate-950 hover:bg-emerald-400 cursor-pointer"
+            >
+              <Plus className="h-4 w-4" />
+              New Online / Delivery Order
+            </button>
+          )}
         </div>
       </div>
 
@@ -297,13 +304,17 @@ export function KitchenOrdersClient({
                     </span>
                   </div>
 
-                  <div className="mt-3 divide-y divide-slate-100 border-y border-slate-100 py-2">
+                  <div className="mt-2 font-bold text-slate-900">
+                    {o.customerName || "Table Guest"}
+                    {o.tableName ? ` · ${o.tableName}` : ""}
+                  </div>
+                  <div className="mt-2 divide-y divide-slate-100 border-y border-slate-100 py-2">
                     {o.items.map((it, idx) => (
                       <div key={idx} className="flex justify-between py-1 font-semibold">
                         <span>
                           {it.productName} × {it.qty} {it.unit}
                         </span>
-                        <span>{formatINR(it.qty * it.unitPrice)}</span>
+                        {!isChef && <span>{formatINR(it.qty * it.unitPrice)}</span>}
                       </div>
                     ))}
                   </div>
@@ -315,7 +326,7 @@ export function KitchenOrdersClient({
                 </div>
 
                 <div className="mt-3 flex flex-wrap gap-2">
-                  {isPrep && (
+                  {isPrep && !isWaiter && (
                     <button
                       type="button"
                       onClick={() => updateStatus(o.id, "READY")}
@@ -324,7 +335,7 @@ export function KitchenOrdersClient({
                       <CheckCircle2 className="h-3.5 w-3.5" /> Food Ready
                     </button>
                   )}
-                  {(isPrep || isReady) && !o.invoiceId && (
+                  {(isPrep || isReady) && !o.invoiceId && canSettleOrCreateOnline && (
                     <button
                       type="button"
                       onClick={() => convertOrderToBill(o)}
@@ -333,7 +344,7 @@ export function KitchenOrdersClient({
                       <ReceiptText className="h-3.5 w-3.5" /> Bill Now
                     </button>
                   )}
-                  {isPrep && (
+                  {isPrep && canSettleOrCreateOnline && (
                     <button
                       type="button"
                       onClick={() => updateStatus(o.id, "CANCELLED")}

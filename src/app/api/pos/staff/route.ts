@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
-import type { UserRole } from "@prisma/client";
+import type { UserRole as PrismaUserRole } from "@prisma/client";
+import type { UserRole } from "@/types/pos";
 import { getEffectiveStoreId, getSession, isManagerOrOwner } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { ensureExtendedUserRoles } from "@/lib/staff-role-ensure";
@@ -15,6 +16,8 @@ const ASSIGNABLE_STAFF_ROLES: UserRole[] = [
   "MANAGER",
   "CASHIER",
   "SCANNER_STAFF",
+  "WAITER",
+  "CHEF",
 ];
 
 function formatStaffRow(
@@ -56,13 +59,13 @@ export async function GET(request: Request) {
     );
   }
 
+  await ensureExtendedUserRoles();
+
   const [users, stations] = await Promise.all([
     prisma.user.findMany({
       where: {
         storeId,
-        role: {
-          in: ["STORE_OWNER", "MANAGER", "CASHIER", "SCANNER_STAFF"],
-        },
+        role: { not: "SUPER_ADMIN" },
       },
       orderBy: [{ createdAt: "asc" }],
     }),
@@ -107,7 +110,11 @@ export async function POST(request: Request) {
       .trim()
       .toUpperCase() as UserRole;
     const assignScanner =
-      body?.assignScanner === undefined ? true : Boolean(body.assignScanner);
+      requestedRole === "WAITER" || requestedRole === "CHEF"
+        ? false
+        : body?.assignScanner === undefined
+        ? true
+        : Boolean(body.assignScanner);
     const scannerLabel = String(body?.scannerLabel ?? "").trim();
 
     if (!name || !email || password.length < 6) {
@@ -122,7 +129,7 @@ export async function POST(request: Request) {
 
     if (!ASSIGNABLE_STAFF_ROLES.includes(requestedRole)) {
       return NextResponse.json(
-        { error: "Role must be MANAGER, CASHIER, or SCANNER_STAFF." },
+        { error: "Role must be MANAGER, CASHIER, SCANNER_STAFF, WAITER, or CHEF." },
         { status: 400 }
       );
     }
@@ -137,17 +144,28 @@ export async function POST(request: Request) {
 
     const passwordHash = await bcrypt.hash(password, 10);
 
-    const createUser = () =>
-      prisma.user.create({
+    const createUser = async () => {
+      if (requestedRole === "WAITER" || requestedRole === "CHEF") {
+        await ensureExtendedUserRoles();
+        const id = `usr_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+        const now = new Date();
+        await prisma.$executeRaw`
+          INSERT INTO \`user\` (id, name, email, passwordHash, role, isActive, storeId, createdAt, updatedAt)
+          VALUES (${id}, ${name}, ${email}, ${passwordHash}, ${requestedRole}, ${true}, ${storeId}, ${now}, ${now})
+        `;
+        return prisma.user.findUniqueOrThrow({ where: { id } });
+      }
+      return prisma.user.create({
         data: {
           name,
           email,
           passwordHash,
-          role: requestedRole,
+          role: requestedRole as PrismaUserRole,
           storeId,
           isActive: true,
         },
       });
+    };
 
     let created;
     try {

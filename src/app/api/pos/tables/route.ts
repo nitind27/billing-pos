@@ -43,21 +43,57 @@ export async function GET() {
     });
   }
 
-  const kotIds = tables
-    .map((t) => t.currentKotId)
-    .filter((id): id is string => Boolean(id));
-  const activeKots =
-    kotIds.length > 0
-      ? await prisma.kitchenOrder.findMany({
-          where: { id: { in: kotIds }, storeId },
-        })
-      : [];
-  const kotMap = new Map(activeKots.map((k) => [k.id, k]));
+  const [openTableKots, recentTableBills] = await Promise.all([
+    prisma.kitchenOrder.findMany({
+      where: {
+        storeId,
+        invoiceId: null,
+        status: { in: ["PREPARING", "READY", "SERVED"] },
+      },
+      orderBy: [{ createdAt: "asc" }],
+    }),
+    prisma.invoice.findMany({
+      where: {
+        storeId,
+        status: { not: "CANCELLED" },
+        OR: [{ tableName: { not: null } }, { kotNo: { not: null } }],
+      },
+      orderBy: [{ createdAt: "desc" }],
+      take: 60,
+      include: {
+        items: true,
+        cashier: { select: { name: true } },
+        store: true,
+      },
+    }),
+  ]);
+
+  const tableKotsMap = new Map<string, typeof openTableKots>();
+  for (const t of tables) {
+    const tNameLower = t.tableName.trim().toLowerCase();
+    const matched = openTableKots.filter(
+      (kot) =>
+        kot.tableId === t.id ||
+        kot.id === t.currentKotId ||
+        (kot.tableName && kot.tableName.trim().toLowerCase() === tNameLower)
+    );
+    tableKotsMap.set(t.id, matched);
+  }
 
   return NextResponse.json({
-    tables: tables.map((t) =>
-      serializeDiningTable(t, t.currentKotId ? kotMap.get(t.currentKotId) : null)
-    ),
+    tables: tables.map((t) => serializeDiningTable(t, tableKotsMap.get(t.id) ?? [])),
+    tableBills: recentTableBills.map((inv) => ({
+      id: inv.id,
+      invoiceNo: inv.invoiceNo,
+      customerName: inv.customerName,
+      customerPhone: inv.customerPhone,
+      tableName: inv.tableName,
+      kotNo: inv.kotNo,
+      grandTotal: Number(inv.grandTotal),
+      paymentMode: inv.paymentMode,
+      createdAt: inv.createdAt.toISOString(),
+      itemSummary: inv.items.map((it) => `${Number(it.qty)}× ${it.productName}`).join(", "),
+    })),
   });
 }
 
@@ -83,37 +119,69 @@ export async function POST(request: Request) {
     if (action === "TRANSFER_TABLE") {
       const fromTableId = String(body?.fromTableId ?? "");
       const toTableId = String(body?.toTableId ?? "");
+      const singleKotId = typeof body?.kotId === "string" && body.kotId.trim() ? body.kotId.trim() : null;
       if (!fromTableId || !toTableId || fromTableId === toTableId) {
         return NextResponse.json({ error: "Select valid source and target tables." }, { status: 400 });
       }
-      const [fromT, toT] = await Promise.all([
+      const [fromT, toT, openOnFrom] = await Promise.all([
         prisma.diningTable.findFirst({ where: { id: fromTableId, storeId } }),
         prisma.diningTable.findFirst({ where: { id: toTableId, storeId } }),
+        prisma.kitchenOrder.findMany({
+          where: {
+            storeId,
+            tableId: fromTableId,
+            invoiceId: null,
+            status: { in: ["PREPARING", "READY", "SERVED"] },
+          },
+          orderBy: { createdAt: "asc" },
+        }),
       ]);
-      if (!fromT || !toT || !fromT.currentKotId) {
+      if (!fromT || !toT || openOnFrom.length === 0) {
         return NextResponse.json({ error: "Source table has no running order." }, { status: 400 });
       }
-      if (toT.status !== "VACANT") {
-        return NextResponse.json({ error: "Target table is already occupied." }, { status: 400 });
+      const moving = singleKotId
+        ? openOnFrom.filter((k) => k.id === singleKotId)
+        : openOnFrom;
+      if (moving.length === 0) {
+        return NextResponse.json({ error: "Selected seat order not found on source table." }, { status: 400 });
       }
+      const remainingOnFrom = openOnFrom.filter((k) => !moving.some((m) => m.id === k.id));
       await prisma.$transaction([
-        prisma.kitchenOrder.update({
-          where: { id: fromT.currentKotId },
+        prisma.kitchenOrder.updateMany({
+          where: { id: { in: moving.map((m) => m.id) }, storeId },
           data: { tableId: toT.id, tableName: toT.tableName },
         }),
         prisma.diningTable.update({
           where: { id: toT.id },
           data: {
-            status: fromT.status,
-            currentKotId: fromT.currentKotId,
-            guestCount: fromT.guestCount,
+            status: "OCCUPIED",
+            currentKotId: moving[0].id,
+            guestCount: Math.max(toT.guestCount, fromT.guestCount || 2),
           },
         }),
         prisma.diningTable.update({
           where: { id: fromT.id },
-          data: { status: "VACANT", currentKotId: null, guestCount: 0 },
+          data:
+            remainingOnFrom.length > 0
+              ? { status: "OCCUPIED", currentKotId: remainingOnFrom[0].id }
+              : { status: "VACANT", currentKotId: null, guestCount: 0 },
         }),
       ]);
+      return NextResponse.json({ ok: true });
+    }
+
+    if (action === "UPDATE_TABLE") {
+      const tableId = String(body?.tableId ?? "");
+      const tableName = String(body?.tableName ?? "").trim();
+      const areaName = String(body?.areaName ?? "Main Hall").trim() || "Main Hall";
+      const capacity = Math.max(1, Math.min(24, Number(body?.capacity ?? 4) || 4));
+      if (!tableId || !tableName) {
+        return NextResponse.json({ error: "Table id and name are required." }, { status: 400 });
+      }
+      await prisma.diningTable.updateMany({
+        where: { id: tableId, storeId },
+        data: { tableName, areaName, capacity },
+      });
       return NextResponse.json({ ok: true });
     }
 
@@ -165,8 +233,27 @@ export async function DELETE(request: Request) {
   if (!id) {
     return NextResponse.json({ error: "Missing table id." }, { status: 400 });
   }
+  const existing = await prisma.diningTable.findFirst({ where: { id, storeId } });
+  if (!existing) {
+    return NextResponse.json({ error: "Table not found." }, { status: 404 });
+  }
+  const openKot = await prisma.kitchenOrder.findFirst({
+    where: {
+      storeId,
+      tableId: id,
+      invoiceId: null,
+      status: { in: ["PREPARING", "READY", "SERVED"] },
+    },
+    select: { id: true },
+  });
+  if (openKot) {
+    return NextResponse.json(
+      { error: "Cannot delete a table with running unpaid orders. Settle or cancel the order first." },
+      { status: 400 }
+    );
+  }
   await prisma.diningTable.deleteMany({
-    where: { id, storeId, status: "VACANT" },
+    where: { id, storeId },
   });
   return NextResponse.json({ ok: true });
 }

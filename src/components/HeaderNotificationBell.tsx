@@ -17,7 +17,22 @@ import {
 import { formatINR } from "@/lib/format";
 
 interface NotificationPayload {
+  isHospitality?: boolean;
   totalUnread: number;
+  hospitalityOrdersSummary?: {
+    count: number;
+    orders: Array<{
+      id: string;
+      kotNo: string;
+      tableName: string | null;
+      customerName: string;
+      customerPhone: string | null;
+      status: string;
+      notes: string | null;
+      totalAmount: number;
+      createdAt: string;
+    }>;
+  };
   expirySummary: {
     expired: number;
     in7Days: number;
@@ -76,9 +91,13 @@ interface NotificationPayload {
   };
 }
 
-export function HeaderNotificationBell() {
+export function HeaderNotificationBell({
+  isHospitality = false,
+}: {
+  isHospitality?: boolean;
+}) {
   const [open, setOpen] = useState(false);
-  const [tab, setTab] = useState<"ALL" | "STOCK" | "UDHAAR" | "PROFIT">("ALL");
+  const [tab, setTab] = useState<"ALL" | "STOCK" | "ORDERS" | "UDHAAR" | "PROFIT">("ALL");
   const [data, setData] = useState<NotificationPayload | null>(null);
   const [loading, setLoading] = useState(false);
   const boxRef = useRef<HTMLDivElement | null>(null);
@@ -102,9 +121,9 @@ export function HeaderNotificationBell() {
     void loadNotifications();
     const id = window.setInterval(() => {
       void loadNotifications();
-    }, 90_000);
+    }, isHospitality ? 10_000 : 90_000);
     return () => window.clearInterval(id);
-  }, [loadNotifications]);
+  }, [loadNotifications, isHospitality]);
 
   useEffect(() => {
     if (!open) return;
@@ -177,10 +196,19 @@ export function HeaderNotificationBell() {
           <div className="flex gap-1 border-b border-slate-200 bg-slate-50 px-3 py-2 text-[11px] font-bold">
             {[
               { id: "ALL" as const, label: `All (${badgeCount})` },
-              {
-                id: "STOCK" as const,
-                label: `Stock/Exp (${expiryTotal + (data?.lowStockSummary.count ?? 0)})`,
-              },
+              ...(isHospitality || data?.isHospitality
+                ? [
+                    {
+                      id: "ORDERS" as const,
+                      label: `Live Orders (${data?.hospitalityOrdersSummary?.count ?? 0})`,
+                    },
+                  ]
+                : [
+                    {
+                      id: "STOCK" as const,
+                      label: `Stock/Exp (${expiryTotal + (data?.lowStockSummary.count ?? 0)})`,
+                    },
+                  ]),
               {
                 id: "UDHAAR" as const,
                 label: `Udhaar (${data?.udhaarDueSummary.count ?? 0})`,
@@ -203,6 +231,48 @@ export function HeaderNotificationBell() {
           </div>
 
           <div className="flex-1 overflow-y-auto p-3 space-y-3 text-xs">
+            {(tab === "ALL" || tab === "ORDERS") &&
+              (data?.hospitalityOrdersSummary?.orders?.length ?? 0) > 0 && (
+                <div className="space-y-1.5">
+                  <div className="text-[11px] font-extrabold uppercase tracking-wider text-emerald-700">
+                    Live Table &amp; Kitchen Order Alerts
+                  </div>
+                  {data!.hospitalityOrdersSummary!.orders.map((ko) => (
+                    <Link
+                      key={ko.id}
+                      href="/pos/tables"
+                      onClick={() => setOpen(false)}
+                      className="block rounded-xl border border-amber-300 bg-amber-50/70 p-2.5 hover:border-amber-500"
+                    >
+                      <div className="flex items-center justify-between font-extrabold text-slate-900">
+                        <span>
+                          {ko.tableName ? `${ko.tableName} · ` : ""}
+                          {ko.customerName}
+                        </span>
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] ${
+                            ko.status === "READY"
+                              ? "bg-emerald-100 text-emerald-800"
+                              : "bg-amber-200 text-amber-900"
+                          }`}
+                        >
+                          {ko.status}
+                        </span>
+                      </div>
+                      <div className="mt-0.5 flex items-center justify-between text-[10.5px] text-slate-600">
+                        <span>
+                          {ko.kotNo}
+                          {ko.notes ? ` · ${ko.notes}` : ""}
+                          {ko.customerPhone ? ` · 📞 ${ko.customerPhone}` : ""}
+                        </span>
+                        <span className="font-extrabold text-emerald-700">
+                          {formatINR(ko.totalAmount)}
+                        </span>
+                      </div>
+                    </Link>
+                  ))}
+                </div>
+              )}
             {/* Monthly Profit / Month-End Accounting Alert */}
             {(tab === "ALL" || tab === "PROFIT") && data?.monthlySummary && (
               <Link

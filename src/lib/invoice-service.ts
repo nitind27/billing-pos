@@ -578,18 +578,57 @@ export async function executeInvoiceCreation(params: {
       },
     });
 
-    if (!isEstimate && (kotId || tableId)) {
+    if (!isEstimate && (kotId || tableId || tableName)) {
       if (kotId) {
         await tx.kitchenOrder.updateMany({
           where: { id: kotId, storeId },
           data: { status: "SERVED", invoiceId: createdInvoice.id },
         });
-      }
-      if (tableId) {
-        await tx.diningTable.updateMany({
-          where: { id: tableId, storeId },
-          data: { status: "VACANT", currentKotId: null, guestCount: 0 },
+      } else if (kotNo) {
+        await tx.kitchenOrder.updateMany({
+          where: { kotNo, storeId, invoiceId: null },
+          data: { status: "SERVED", invoiceId: createdInvoice.id },
         });
+      }
+
+      const storeTables = await tx.diningTable.findMany({
+        where: { storeId },
+        select: { id: true, tableName: true },
+      });
+      const matchedTable = storeTables.find(
+        (t) =>
+          (tableId && t.id === tableId) ||
+          (tableName && t.tableName.trim().toLowerCase() === tableName.trim().toLowerCase())
+      );
+
+      if (matchedTable) {
+        const openStoreKots = await tx.kitchenOrder.findMany({
+          where: {
+            storeId,
+            invoiceId: null,
+            status: { in: ["PREPARING", "READY", "SERVED"] },
+            ...(kotId ? { id: { not: kotId } } : {}),
+          },
+          orderBy: { createdAt: "asc" },
+          select: { id: true, tableId: true, tableName: true },
+        });
+        const tLower = matchedTable.tableName.trim().toLowerCase();
+        const remainingKots = openStoreKots.filter(
+          (k) =>
+            k.tableId === matchedTable.id ||
+            (k.tableName && k.tableName.trim().toLowerCase() === tLower)
+        );
+        if (remainingKots.length > 0) {
+          await tx.diningTable.updateMany({
+            where: { id: matchedTable.id, storeId },
+            data: { status: "OCCUPIED", currentKotId: remainingKots[0].id },
+          });
+        } else {
+          await tx.diningTable.updateMany({
+            where: { id: matchedTable.id, storeId },
+            data: { status: "VACANT", currentKotId: null, guestCount: 0 },
+          });
+        }
       }
     }
 

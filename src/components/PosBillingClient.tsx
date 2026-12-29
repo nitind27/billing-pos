@@ -147,7 +147,11 @@ export function PosBillingClient({
   const term = getVerticalTerminology(catMeta);
   const isGrocery =
     store.category === "GROCERY" || feat.hasLooseWeight;
-  const isCloth = feat.hasSizeColor;
+  const isHospitality =
+    catMeta.code === "RESTAURANT_CAFE" ||
+    catMeta.code === "HOTEL_RESORT" ||
+    (feat.enableTablesKot && !feat.hasLooseWeight && catMeta.code !== "GENERAL");
+  const isCloth = feat.hasSizeColor && !isHospitality;
 
   const [products, setProducts] = useState<ProductDTO[]>(initialProducts);
   const [totalCount, setTotalCount] = useState(initialTotalCount);
@@ -2147,17 +2151,17 @@ export function PosBillingClient({
             {catalogLayout === "LIST" && displayedProducts.length > 0 && (
               <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
                 <div className="grid grid-cols-12 items-center gap-2 border-b border-slate-200 bg-slate-50 px-3 py-2 text-[10.5px] font-extrabold uppercase tracking-wider text-slate-500">
-                  <div className="col-span-6 sm:col-span-6">
-                    Item / Variant / Barcode
+                  <div className={isHospitality ? "col-span-8 sm:col-span-8" : "col-span-6 sm:col-span-6"}>
+                    {isHospitality ? "Menu / Thali / Portion" : "Item / Variant / Barcode"}
                   </div>
-                  <div className="col-span-2 text-center">Stock</div>
+                  {!isHospitality && <div className="col-span-2 text-center">Stock</div>}
                   <div className="col-span-2 text-right">Rate</div>
                   <div className="col-span-2 text-right">Bill</div>
                 </div>
                 <div className="divide-y divide-slate-100">
                   {displayedProducts.map((p) => {
                     const inCart = cart.find((c) => c.product.id === p.id);
-                    const isSvc = isServiceUnit(p.unit);
+                    const isSvc = isServiceUnit(p.unit) || isHospitality;
                     const lowStock = !isSvc && p.stockQty <= p.lowStockAt;
                     const outOfStock = !isSvc && p.stockQty <= 0;
                     const atMaxStock =
@@ -2169,7 +2173,7 @@ export function PosBillingClient({
                       p.mrp > p.sellingPrice
                         ? Math.round(((p.mrp - p.sellingPrice) / p.mrp) * 100)
                         : 0;
-                    const variantText = p.packSize || p.size || p.brand || "";
+                    const variantText = p.packSize || (isCloth ? p.size : "") || p.brand || "";
                     const isWeightRow = isProductWeightSold(
                       p.unit,
                       p.allowDecimalQty
@@ -2187,7 +2191,7 @@ export function PosBillingClient({
                             : "cursor-pointer hover:bg-emerald-50/60"
                         } ${inCart ? "bg-emerald-50/40" : ""}`}
                       >
-                        <div className="col-span-6 flex min-w-0 items-center gap-2.5">
+                        <div className={`${isHospitality ? "col-span-8" : "col-span-6"} flex min-w-0 items-center gap-2.5`}>
                           {p.imageUrl && (
                             <ProductThumb
                               src={p.imageUrl}
@@ -2217,7 +2221,7 @@ export function PosBillingClient({
                                   </span>
                                 </>
                               )}
-                              {p.barcode && (
+                              {!isHospitality && p.barcode && (
                                 <>
                                   <span className="hidden sm:inline">·</span>
                                   <span className="hidden sm:inline font-mono text-[10px] text-slate-400">
@@ -2229,6 +2233,7 @@ export function PosBillingClient({
                           </div>
                         </div>
 
+                        {!isHospitality && (
                         <div className="col-span-2 flex justify-center">
                           <span
                             className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-bold tabular-nums ${
@@ -2248,6 +2253,7 @@ export function PosBillingClient({
                               : `${p.stockQty} ${p.unit}`}
                           </span>
                         </div>
+                        )}
 
                         <div className="col-span-2 text-right">
                           <div className="text-[12.5px] font-extrabold text-slate-900 tabular-nums whitespace-nowrap">
@@ -2315,7 +2321,7 @@ export function PosBillingClient({
             <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 xl:grid-cols-4">
               {displayedProducts.map((p) => {
                 const inCart = cart.find((c) => c.product.id === p.id);
-                const isSvc = isServiceUnit(p.unit);
+                const isSvc = isServiceUnit(p.unit) || isHospitality;
                 const lowStock = !isSvc && p.stockQty <= p.lowStockAt;
                 const outOfStock = !isSvc && p.stockQty <= 0;
                 const atMaxStock =

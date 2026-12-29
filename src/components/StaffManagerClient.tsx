@@ -25,23 +25,36 @@ import { ConfirmModal } from "@/components/ConfirmModal";
 interface StaffManagerClientProps {
   currentUser: AuthUserDTO;
   storeName: string;
+  businessCategoryCode?: string | null;
   initialStaff: StaffMemberDTO[];
   suggestedOrigins: string[];
 }
 
+type AssignableStaffRole = "MANAGER" | "CASHIER" | "SCANNER_STAFF" | "WAITER" | "CHEF";
+
 const ROLE_META: Record<
-  "MANAGER" | "CASHIER" | "SCANNER_STAFF",
+  AssignableStaffRole,
   { label: string; badge: string; desc: string }
 > = {
+  WAITER: {
+    label: "Waiter / Captain (Order Taker)",
+    badge: "bg-orange-100 text-orange-800 border-orange-200",
+    desc: "Select table, guest count, Fixed Thali / dishes & send KOT directly to Kitchen",
+  },
+  CHEF: {
+    label: "Chef / Kitchen Cook",
+    badge: "bg-rose-100 text-rose-800 border-rose-200",
+    desc: "Live Kitchen Display (KDS): sees table bookings, items & marks Preparing -> Ready",
+  },
   MANAGER: {
-    label: "Store Manager",
+    label: "Store / Outlet Manager",
     badge: "bg-indigo-100 text-indigo-800 border-indigo-200",
-    desc: "Full POS access: Billing, Stock, Bills, Ledger, Dashboard, Staff & Settings",
+    desc: "Full POS access: Live Bookings, Menu/Thali, Tables, Bills, Reports, Staff & Settings",
   },
   CASHIER: {
-    label: "Cashier / Billing",
+    label: "Cashier / Counter Billing",
     badge: "bg-emerald-100 text-emerald-800 border-emerald-200",
-    desc: "Billing counter, Bills history, Udhaar collection & Live Barcode Scan",
+    desc: "Billing counter, Table bill settle (Cash/UPI/Card), Bills history & Receipt Print",
   },
   SCANNER_STAFF: {
     label: "Scanner / Stock Staff",
@@ -53,9 +66,13 @@ const ROLE_META: Record<
 export function StaffManagerClient({
   currentUser,
   storeName,
+  businessCategoryCode,
   initialStaff,
   suggestedOrigins,
 }: StaffManagerClientProps) {
+  const isHospitality =
+    businessCategoryCode === "RESTAURANT_CAFE" ||
+    businessCategoryCode === "HOTEL_RESORT";
   const [staff, setStaff] = useState<StaffMemberDTO[]>(initialStaff);
   const [origins] = useState<string[]>(suggestedOrigins);
   const [selectedOrigin, setSelectedOrigin] = useState<string>(() => {
@@ -72,10 +89,10 @@ export function StaffManagerClient({
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [role, setRole] = useState<"MANAGER" | "CASHIER" | "SCANNER_STAFF">(
-    "CASHIER"
+  const [role, setRole] = useState<AssignableStaffRole>(
+    isHospitality ? "WAITER" : "CASHIER"
   );
-  const [assignScanner, setAssignScanner] = useState(true);
+  const [assignScanner, setAssignScanner] = useState(!isHospitality);
   const [scannerLabel, setScannerLabel] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -87,9 +104,7 @@ export function StaffManagerClient({
     null
   );
   const [editPassword, setEditPassword] = useState("");
-  const [editRole, setEditRole] = useState<
-    "MANAGER" | "CASHIER" | "SCANNER_STAFF"
-  >("CASHIER");
+  const [editRole, setEditRole] = useState<AssignableStaffRole>("CASHIER");
   const [busyId, setBusyId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<StaffMemberDTO | null>(null);
 
@@ -233,13 +248,8 @@ export function StaffManagerClient({
         </span>
       );
     }
-    if (r === "MANAGER" || r === "CASHIER" || r === "SCANNER_STAFF") {
-      const meta =
-        r === "MANAGER"
-          ? ROLE_META.MANAGER
-          : r === "CASHIER"
-          ? ROLE_META.CASHIER
-          : ROLE_META.SCANNER_STAFF;
+    if (r in ROLE_META) {
+      const meta = ROLE_META[r as AssignableStaffRole];
       return (
         <span
           className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${meta.badge}`}
@@ -389,7 +399,9 @@ export function StaffManagerClient({
                             setEditRole(
                               m.role === "MANAGER" ||
                                 m.role === "CASHIER" ||
-                                m.role === "SCANNER_STAFF"
+                                m.role === "SCANNER_STAFF" ||
+                                m.role === "WAITER" ||
+                                m.role === "CHEF"
                                 ? m.role
                                 : "CASHIER"
                             );
@@ -577,7 +589,10 @@ export function StaffManagerClient({
                   Staff Role &amp; App Permissions
                 </label>
                 <div className="space-y-2">
-                  {(["CASHIER", "SCANNER_STAFF", "MANAGER"] as const).map(
+                  {(isHospitality
+                    ? (["WAITER", "CHEF", "CASHIER", "MANAGER"] as const)
+                    : (["CASHIER", "SCANNER_STAFF", "MANAGER"] as const)
+                  ).map(
                     (r) => {
                       const meta = ROLE_META[r];
                       const active = role === r;
@@ -585,7 +600,12 @@ export function StaffManagerClient({
                         <button
                           key={r}
                           type="button"
-                          onClick={() => setRole(r)}
+                          onClick={() => {
+                            setRole(r);
+                            if (r === "WAITER" || r === "CHEF") {
+                              setAssignScanner(false);
+                            }
+                          }}
                           className={`w-full rounded-xl border p-2.5 text-left transition cursor-pointer ${
                             active
                               ? "border-emerald-600 bg-emerald-50"
@@ -610,6 +630,7 @@ export function StaffManagerClient({
                 </div>
               </div>
 
+              {!isHospitality && (
               <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3">
                 <label className="flex items-start gap-2.5 cursor-pointer">
                   <input
@@ -637,6 +658,7 @@ export function StaffManagerClient({
                   />
                 )}
               </div>
+              )}
 
               <div className="flex justify-end gap-2 pt-1">
                 <button
@@ -791,15 +813,15 @@ export function StaffManagerClient({
                 <select
                   value={editRole}
                   onChange={(e) =>
-                    setEditRole(
-                      e.target.value as "MANAGER" | "CASHIER" | "SCANNER_STAFF"
-                    )
+                    setEditRole(e.target.value as AssignableStaffRole)
                   }
                   className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
                 >
+                  {isHospitality && <option value="WAITER">Waiter / Captain (Order Taker)</option>}
+                  {isHospitality && <option value="CHEF">Chef / Kitchen Cook</option>}
                   <option value="MANAGER">Store Manager</option>
                   <option value="CASHIER">Cashier / Billing</option>
-                  <option value="SCANNER_STAFF">Scanner / Stock Staff</option>
+                  {!isHospitality && <option value="SCANNER_STAFF">Scanner / Stock Staff</option>}
                 </select>
               </div>
               <div>

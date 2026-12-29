@@ -22,6 +22,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Phone,
+  QrCode,
   ReceiptText,
   RefreshCw,
   Settings,
@@ -83,11 +84,74 @@ const getNavSections = (
   const f = catMeta.features;
   const term = getVerticalTerminology(catMeta);
 
+  if (role === "CHEF") {
+    return [
+      {
+        title: "Kitchen Cook (KDS)",
+        items: [
+          { href: "/pos/kitchen", label: "Kitchen Display (Live)", icon: ChefHat },
+        ],
+      },
+    ];
+  }
+
+  if (role === "WAITER") {
+    return [
+      {
+        title: "Order Taker / Captain",
+        items: [
+          { href: "/pos/tables", label: "Tables & Book Order", icon: UtensilsCrossed },
+          { href: "/pos/kitchen", label: "Kitchen Status", icon: ChefHat },
+        ],
+      },
+    ];
+  }
+
+  if (role === "SCANNER_STAFF") {
+    return [
+      {
+        title: "Stock & Barcode",
+        items: [
+          { href: "/pos/products", label: term.catalogNavLabel, icon: Package },
+        ],
+      },
+    ];
+  }
+
+  if (role === "CASHIER") {
+    return [
+      {
+        title: "Counter Billing",
+        items: [
+          { href: "/pos/billing", label: term.posBillNavLabel, icon: Calculator },
+          ...(f.enableTablesKot
+            ? [{ href: "/pos/tables", label: term.tablesNavLabel, icon: UtensilsCrossed }]
+            : []),
+          ...(f.enableKdsKitchen
+            ? [{ href: "/pos/kitchen", label: term.kdsNavLabel, icon: ChefHat }]
+            : []),
+          { href: "/pos/invoices", label: term.billsNavLabel, icon: ReceiptText },
+          ...(f.enableCreditLedger && !f.enableTablesKot
+            ? [{ href: "/pos/ledger", label: "Parties / Udhaar", icon: BookOpen }]
+            : []),
+        ],
+      },
+    ];
+  }
+
+  const isHospitality =
+    catMeta.code === "RESTAURANT_CAFE" ||
+    catMeta.code === "HOTEL_RESORT" ||
+    (f.enableTablesKot && !f.hasLooseWeight);
+
   const coreItems: NavItem[] = [
     { href: "/pos", label: "Home", icon: Home },
     { href: "/pos/billing", label: term.posBillNavLabel, icon: Calculator },
     ...(f.enableTablesKot
       ? [{ href: "/pos/tables", label: term.tablesNavLabel, icon: UtensilsCrossed }]
+      : []),
+    ...(isHospitality
+      ? [{ href: "/pos/today-menu", label: "Today's Menu & QR", icon: QrCode }]
       : []),
     ...(f.enableKdsKitchen
       ? [{ href: "/pos/kitchen", label: term.kdsNavLabel, icon: ChefHat }]
@@ -346,9 +410,17 @@ export function PosShell({
         </div>
 
         <div className="flex items-center gap-2">
-          <HeaderNotificationBell />
+          <HeaderNotificationBell
+            isHospitality={
+              catMeta.code === "RESTAURANT_CAFE" ||
+              catMeta.code === "HOTEL_RESORT" ||
+              (catMeta.features.enableTablesKot && !catMeta.features.hasLooseWeight)
+            }
+          />
           <HeaderPrinterButton store={store} />
-          <HeaderScannerButton />
+          {catMeta.code !== "RESTAURANT_CAFE" && catMeta.code !== "HOTEL_RESORT" && (
+            <HeaderScannerButton />
+          )}
           <HeaderSyncButton fallbackOnline={online} />
 
           <Link

@@ -10,7 +10,11 @@ import { prisma } from "@/lib/prisma";
 import { serializeDiningTable, serializeProduct } from "@/lib/serializers";
 
 export default async function PosTablesPage() {
-  const { store, businessCategories } = await requirePosContext();
+  const { session, store, businessCategories } = await requirePosContext();
+  if (session.role === "CHEF") {
+    const { redirect } = await import("next/navigation");
+    redirect("/pos/kitchen");
+  }
   const catMeta = resolveStoreCategoryMeta(store, businessCategories);
   if (!catMeta.features.enableTablesKot) {
     return (
@@ -43,16 +47,15 @@ export default async function PosTablesPage() {
     });
   }
 
-  const kotIds = tables
-    .map((t) => t.currentKotId)
-    .filter((id): id is string => Boolean(id));
-
-  const [activeKots, products] = await Promise.all([
-    kotIds.length > 0
-      ? prisma.kitchenOrder.findMany({
-          where: { id: { in: kotIds }, storeId: store.id },
-        })
-      : Promise.resolve([]),
+  const [openTableKots, products] = await Promise.all([
+    prisma.kitchenOrder.findMany({
+      where: {
+        storeId: store.id,
+        invoiceId: null,
+        status: { in: ["PREPARING", "READY", "SERVED"] },
+      },
+      orderBy: [{ createdAt: "asc" }],
+    }),
     prisma.product.findMany({
       where: { storeId: store.id, isActive: true, isRawMaterial: false },
       orderBy: { name: "asc" },
@@ -60,14 +63,20 @@ export default async function PosTablesPage() {
     }),
   ]);
 
-  const kotMap = new Map(activeKots.map((k) => [k.id, k]));
-
   return (
     <TablesKotClient
-      initialTables={tables.map((t) =>
-        serializeDiningTable(t, t.currentKotId ? kotMap.get(t.currentKotId) : null)
-      )}
+      initialTables={tables.map((t) => {
+        const tLower = t.tableName.trim().toLowerCase();
+        const grouped = openTableKots.filter(
+          (k) =>
+            k.tableId === t.id ||
+            k.id === t.currentKotId ||
+            (k.tableName && k.tableName.trim().toLowerCase() === tLower)
+        );
+        return serializeDiningTable(t, grouped);
+      })}
       catalogProducts={products.map(serializeProduct)}
+      userRole={session.role}
     />
   );
 }

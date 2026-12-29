@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
-import type { UserRole } from "@prisma/client";
+import type { UserRole as PrismaUserRole } from "@prisma/client";
+import type { UserRole } from "@/types/pos";
 import { getEffectiveStoreId, getSession, isManagerOrOwner } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { ensureExtendedUserRoles } from "@/lib/staff-role-ensure";
@@ -14,6 +15,8 @@ const ASSIGNABLE_STAFF_ROLES: UserRole[] = [
   "MANAGER",
   "CASHIER",
   "SCANNER_STAFF",
+  "WAITER",
+  "CHEF",
 ];
 
 export async function PATCH(
@@ -88,19 +91,38 @@ export async function PATCH(
     }
 
     let updated = target;
+    const requestedExtendedRole =
+      updateData.role === "WAITER" || updateData.role === "CHEF"
+        ? updateData.role
+        : null;
+    if (requestedExtendedRole) {
+      await ensureExtendedUserRoles();
+      await prisma.$executeRaw`
+        UPDATE \`user\` SET role = ${requestedExtendedRole}, updatedAt = ${new Date()} WHERE id = ${target.id}
+      `;
+      delete updateData.role;
+    }
     if (Object.keys(updateData).length > 0) {
+      const prismaData = updateData as {
+        name?: string;
+        role?: PrismaUserRole;
+        isActive?: boolean;
+        passwordHash?: string;
+      };
       try {
         updated = await prisma.user.update({
           where: { id: target.id },
-          data: updateData,
+          data: prismaData,
         });
       } catch {
         await ensureExtendedUserRoles();
         updated = await prisma.user.update({
           where: { id: target.id },
-          data: updateData,
+          data: prismaData,
         });
       }
+    } else if (requestedExtendedRole) {
+      updated = await prisma.user.findUniqueOrThrow({ where: { id: target.id } });
     }
 
     let station = await prisma.scannerStation.findFirst({

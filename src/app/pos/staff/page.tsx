@@ -16,9 +16,7 @@ export default async function PosStaffPage() {
     prisma.user.findMany({
       where: {
         storeId: store.id,
-        role: {
-          in: ["STORE_OWNER", "MANAGER", "CASHIER", "SCANNER_STAFF"],
-        },
+        role: { not: "SUPER_ADMIN" },
       },
       orderBy: [{ createdAt: "asc" }],
     }),
@@ -46,6 +44,7 @@ export default async function PosStaffPage() {
     <StaffManagerClient
       currentUser={session}
       storeName={store.name}
+      businessCategoryCode={store.businessCategoryCode}
       suggestedOrigins={getReachableOrigins(fakeReq)}
       initialStaff={users.map((u) => {
         const st = stationByUserId.get(u.id);

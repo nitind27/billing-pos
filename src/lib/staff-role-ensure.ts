@@ -10,7 +10,7 @@ export async function ensureExtendedUserRoles(): Promise<void> {
   if (roleEnumEnsured) return;
   try {
     await prisma.$executeRawUnsafe(
-      "ALTER TABLE `user` MODIFY COLUMN `role` ENUM('SUPER_ADMIN','STORE_OWNER','MANAGER','CASHIER','SCANNER_STAFF') NOT NULL DEFAULT 'STORE_OWNER'"
+      "ALTER TABLE `user` MODIFY COLUMN `role` ENUM('SUPER_ADMIN','STORE_OWNER','MANAGER','CASHIER','SCANNER_STAFF','WAITER','CHEF') NOT NULL DEFAULT 'STORE_OWNER'"
     );
     roleEnumEnsured = true;
   } catch {

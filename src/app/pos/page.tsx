@@ -1,4 +1,6 @@
+import { redirect } from "next/navigation";
 import { computeStoreAlerts } from "@/lib/alerts-service";
+import { resolveStoreCategoryMeta } from "@/lib/categories";
 import { computeDaysRemaining } from "@/lib/format";
 import { ensureOfflineSyncTable } from "@/lib/offline-sync-server";
 import { requirePosContext } from "@/lib/pos-context";
@@ -12,6 +14,13 @@ import { PosCommandCenterClient } from "@/components/PosCommandCenterClient";
 
 export default async function PosHomePage() {
   const { session, store, businessCategories } = await requirePosContext();
+  const catMeta = resolveStoreCategoryMeta(store, businessCategories);
+  if (session.role === "CHEF") redirect("/pos/kitchen");
+  if (session.role === "WAITER") redirect("/pos/tables");
+  if (session.role === "SCANNER_STAFF") redirect("/pos/products");
+  if (session.role === "CASHIER") {
+    redirect(catMeta.features.enableTablesKot ? "/pos/tables" : "/pos/billing");
+  }
   await ensureOfflineSyncTable();
   const startOfDay = new Date();
   startOfDay.setHours(0, 0, 0, 0);

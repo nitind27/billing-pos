@@ -1,11 +1,11 @@
 import { SignJWT, jwtVerify } from "jose";
 import { cookies, headers } from "next/headers";
-import type { UserRole } from "@prisma/client";
+import type { UserRole } from "@/types/pos";
 
 export const AUTH_COOKIE_NAME = "vb_token";
 export const ACTIVE_STORE_COOKIE_NAME = "vb_active_store";
 
-export function isManagerOrOwner(role: UserRole): boolean {
+export function isManagerOrOwner(role: string): boolean {
   return (
     role === "SUPER_ADMIN" || role === "STORE_OWNER" || role === "MANAGER"
   );

@@ -15,6 +15,7 @@ export async function proxy(request: NextRequest) {
     pathname.startsWith("/downloads") ||
     pathname.startsWith("/icons") ||
     pathname.startsWith("/billing-software") ||
+    pathname.startsWith("/menu") ||
     pathname.startsWith("/user-panel") ||
     pathname.startsWith("/inquiry") ||
     pathname === "/robots.txt" ||

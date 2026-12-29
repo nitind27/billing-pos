@@ -10,10 +10,10 @@ import type {
   StockMoveType,
   StoreCategory,
   SubscriptionStatus,
-  UserRole,
+  UserRole as PrismaUserRole,
 } from "@prisma/client";
 
-export type { UserRole };
+export type UserRole = PrismaUserRole | "WAITER" | "CHEF";
 
 export interface SubscriptionPlanDTO {
   id: string;
@@ -407,6 +407,7 @@ export interface DiningTableDTO {
   guestCount: number;
   notes: string | null;
   activeKot?: KitchenOrderDTO | null;
+  activeKots?: KitchenOrderDTO[];
 }
 
 export interface KitchenOrderItemDTO {

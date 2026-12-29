@@ -34,11 +34,15 @@ function parseFeatures(
   const preset = DEFAULT_BUSINESS_CATEGORIES.find(
     (c) => c.code === categoryCode
   );
+  const isHospitality =
+    categoryCode === "RESTAURANT_CAFE" || categoryCode === "HOTEL_RESORT";
   try {
     const parsed = JSON.parse(raw) as Partial<BusinessCategoryFeatures>;
-    return normalizeCategoryFeatures(parsed, preset?.features);
+    const normalized = normalizeCategoryFeatures(parsed, preset?.features);
+    return isHospitality ? { ...normalized, hasSizeColor: false } : normalized;
   } catch {
-    return normalizeCategoryFeatures(undefined, preset?.features);
+    const normalized = normalizeCategoryFeatures(undefined, preset?.features);
+    return isHospitality ? { ...normalized, hasSizeColor: false } : normalized;
   }
 }
 

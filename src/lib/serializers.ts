@@ -272,19 +272,31 @@ export function serializeKitchenOrder(k: KitchenOrder): KitchenOrderDTO {
 
 export function serializeDiningTable(
   t: DiningTable,
-  activeKot?: KitchenOrder | null
+  activeKotOrList?: KitchenOrder | KitchenOrder[] | null
 ): DiningTableDTO {
+  const list = Array.isArray(activeKotOrList)
+    ? activeKotOrList
+    : activeKotOrList
+    ? [activeKotOrList]
+    : [];
+  const serializedList = list.map(serializeKitchenOrder);
   return {
     id: t.id,
     storeId: t.storeId,
     areaName: t.areaName,
     tableName: t.tableName,
     capacity: t.capacity,
-    status: (t.status as DiningTableDTO["status"]) || "VACANT",
-    currentKotId: t.currentKotId,
+    status:
+      serializedList.length > 0
+        ? ((t.status as DiningTableDTO["status"]) === "VACANT"
+            ? "OCCUPIED"
+            : (t.status as DiningTableDTO["status"]))
+        : ((t.status as DiningTableDTO["status"]) || "VACANT"),
+    currentKotId: serializedList[0]?.id ?? t.currentKotId,
     guestCount: t.guestCount,
     notes: t.notes,
-    activeKot: activeKot ? serializeKitchenOrder(activeKot) : null,
+    activeKot: serializedList[0] ?? null,
+    activeKots: serializedList,
   };
 }
 
