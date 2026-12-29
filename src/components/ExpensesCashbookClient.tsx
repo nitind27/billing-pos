@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import type { ExpenseDTO } from "@/types/pos";
 import { formatDateTime, formatINR } from "@/lib/format";
+import { ConfirmModal } from "@/components/ConfirmModal";
 
 interface CashbookSummary {
   todayCashSales: number;
@@ -43,6 +44,8 @@ export function ExpensesCashbookClient({
   const [expenses, setExpenses] = useState<ExpenseDTO[]>(initialExpenses);
   const [cashbook, setCashbook] = useState<CashbookSummary>(initialCashbook);
   const [title, setTitle] = useState("");
+  const [deleteTarget, setDeleteTarget] = useState<ExpenseDTO | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const [category, setCategory] = useState(EXPENSE_CATEGORIES[0]);
   const [amount, setAmount] = useState("");
   const [paymentMode, setPaymentMode] = useState("CASH");
@@ -91,11 +94,22 @@ export function ExpensesCashbookClient({
     }
   }
 
-  async function handleDelete(id: string) {
-    await fetch(`/api/pos/expenses?id=${encodeURIComponent(id)}`, {
-      method: "DELETE",
-    });
-    await reload();
+  function handleDelete(ex: ExpenseDTO) {
+    setDeleteTarget(ex);
+  }
+
+  async function confirmDeleteExpense() {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    try {
+      await fetch(`/api/pos/expenses?id=${encodeURIComponent(deleteTarget.id)}`, {
+        method: "DELETE",
+      });
+      setDeleteTarget(null);
+      await reload();
+    } finally {
+      setDeleting(false);
+    }
   }
 
   return (
@@ -266,7 +280,7 @@ export function ExpensesCashbookClient({
                     </span>
                     <button
                       type="button"
-                      onClick={() => void handleDelete(ex.id)}
+                      onClick={() => handleDelete(ex)}
                       className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 cursor-pointer"
                       title="Delete expense"
                     >
@@ -284,6 +298,22 @@ export function ExpensesCashbookClient({
           </div>
         </div>
       </div>
+
+      <ConfirmModal
+        open={Boolean(deleteTarget)}
+        title="Delete Expense Entry?"
+        message={
+          deleteTarget
+            ? `Delete expense "${deleteTarget.title}" (${formatINR(deleteTarget.amount)}) from cashbook?`
+            : ""
+        }
+        confirmLabel="Delete Expense"
+        busy={deleting}
+        onCancel={() => {
+          if (!deleting) setDeleteTarget(null);
+        }}
+        onConfirm={confirmDeleteExpense}
+      />
     </div>
   );
 }

@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import type { InquiryStatus, SalesInquiryDTO } from "@/lib/inquiry-server";
 import { formatDateTime } from "@/lib/format";
+import { ConfirmModal } from "@/components/ConfirmModal";
 
 interface AdminInquiriesPanelProps {
   inquiries: SalesInquiryDTO[];
@@ -50,6 +51,7 @@ export function AdminInquiriesPanel({
 }: AdminInquiriesPanelProps) {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<"ALL" | InquiryStatus>("ALL");
+  const [deleteTarget, setDeleteTarget] = useState<SalesInquiryDTO | null>(null);
 
   const counts = useMemo(() => {
     return {
@@ -397,15 +399,7 @@ export function AdminInquiriesPanel({
                     <button
                       type="button"
                       disabled={deletingInqId === inq.id}
-                      onClick={() => {
-                        if (
-                          confirm(
-                            `Delete inquiry ${inq.inquiryNo} (${inq.name})?`
-                          )
-                        ) {
-                          onDelete(inq.id);
-                        }
-                      }}
+                      onClick={() => setDeleteTarget(inq)}
                       title="Delete Inquiry"
                       className="rounded-lg border border-rose-200 p-1.5 text-rose-600 hover:bg-rose-50 disabled:opacity-50 cursor-pointer"
                     >
@@ -418,6 +412,27 @@ export function AdminInquiriesPanel({
           })}
         </div>
       )}
+
+      <ConfirmModal
+        open={Boolean(deleteTarget)}
+        title="Delete Sales Inquiry?"
+        message={
+          deleteTarget
+            ? `Delete inquiry ${deleteTarget.inquiryNo} (${deleteTarget.name}) permanently?`
+            : ""
+        }
+        confirmLabel="Delete Inquiry"
+        busy={Boolean(deleteTarget && deletingInqId === deleteTarget.id)}
+        onCancel={() => {
+          if (!deletingInqId) setDeleteTarget(null);
+        }}
+        onConfirm={() => {
+          if (!deleteTarget) return;
+          const id = deleteTarget.id;
+          setDeleteTarget(null);
+          onDelete(id);
+        }}
+      />
     </div>
   );
 }

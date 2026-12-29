@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import type { AuthUserDTO, StaffMemberDTO, UserRole } from "@/types/pos";
 import { QrCodeImage } from "@/components/QrCodeImage";
+import { ConfirmModal } from "@/components/ConfirmModal";
 
 interface StaffManagerClientProps {
   currentUser: AuthUserDTO;
@@ -90,6 +91,7 @@ export function StaffManagerClient({
     "MANAGER" | "CASHIER" | "SCANNER_STAFF"
   >("CASHIER");
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<StaffMemberDTO | null>(null);
 
   const counts = useMemo(() => {
     const activeScanners = staff.filter(
@@ -191,10 +193,13 @@ export function StaffManagerClient({
     }
   }
 
-  async function handleDeleteMember(member: StaffMemberDTO) {
-    if (!window.confirm(`Remove ${member.name} (${member.email}) from staff?`)) {
-      return;
-    }
+  function handleDeleteMember(member: StaffMemberDTO) {
+    setDeleteTarget(member);
+  }
+
+  async function confirmDeleteMember() {
+    if (!deleteTarget) return;
+    const member = deleteTarget;
     setBusyId(member.id);
     setError(null);
     try {
@@ -204,13 +209,16 @@ export function StaffManagerClient({
       const data = await res.json();
       if (!res.ok) {
         setError(data.error || "Failed to delete staff.");
+        setDeleteTarget(null);
         return;
       }
       setStaff((prev) => prev.filter((m) => m.id !== member.id));
       if (qrMember?.id === member.id) setQrMember(null);
       setNotice(`${member.name} removed.`);
+      setDeleteTarget(null);
     } catch {
       setError("Network error while removing staff.");
+      setDeleteTarget(null);
     } finally {
       setBusyId(null);
     }
@@ -839,6 +847,22 @@ export function StaffManagerClient({
           </div>
         </div>
       )}
+
+      <ConfirmModal
+        open={Boolean(deleteTarget)}
+        title="Remove Staff Member?"
+        message={
+          deleteTarget
+            ? `Remove ${deleteTarget.name} (${deleteTarget.email}) from staff? They will no longer be able to log in.`
+            : ""
+        }
+        confirmLabel="Remove Staff"
+        busy={Boolean(deleteTarget && busyId === deleteTarget.id)}
+        onCancel={() => {
+          if (!busyId) setDeleteTarget(null);
+        }}
+        onConfirm={confirmDeleteMember}
+      />
     </div>
   );
 }

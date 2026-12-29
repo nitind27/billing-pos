@@ -45,6 +45,7 @@ import { AdminInquiriesPanel } from "@/components/AdminInquiriesPanel";
 import { AdminAccountSettingsPanel } from "@/components/AdminAccountSettingsPanel";
 import { AdminDesktopUpdatesPanel } from "@/components/AdminDesktopUpdatesPanel";
 import { AdminLicensesPanel } from "@/components/AdminLicensesPanel";
+import { ConfirmModal } from "@/components/ConfirmModal";
 import type {
   PlanInterval,
   StoreCategory,
@@ -247,6 +248,15 @@ export function AdminConsoleClient({
     pdfFilename: string;
   } | null>(null);
   const [copiedSms, setCopiedSms] = useState(false);
+  const [dialog, setDialog] = useState<{
+    title: string;
+    message: string;
+    confirmLabel?: string;
+    variant?: "danger" | "warning" | "info";
+    alertOnly?: boolean;
+    onConfirm: () => Promise<void> | void;
+  } | null>(null);
+  const [dialogBusy, setDialogBusy] = useState(false);
 
   // Manage Store Subscription, Category & Custom Permissions Modal
   const [subStore, setSubStore] = useState<StoreDTO | null>(null);
@@ -571,43 +581,64 @@ export function AdminConsoleClient({
     }
   }
 
-  async function handleDeleteStore(store: StoreDTO) {
-    if (
-      !confirm(
-        `Delete store "${store.name}" permanently?\n\nThis removes its staff, products, bills, and ledger records.`
-      )
-    ) {
-      return;
-    }
-    const res = await fetch(`/api/admin/stores/${store.id}`, {
-      method: "DELETE",
+  function handleDeleteStore(store: StoreDTO) {
+    setDialog({
+      title: `Delete "${store.name}" Permanently?`,
+      message:
+        "This removes its staff, products, bills, and ledger records permanently. This action cannot be undone.",
+      confirmLabel: "Delete Store",
+      variant: "danger",
+      onConfirm: async () => {
+        const res = await fetch(`/api/admin/stores/${store.id}`, {
+          method: "DELETE",
+        });
+        if (res.ok) {
+          setDialog(null);
+          await refreshAll();
+        } else {
+          const data = await res.json().catch(() => ({}));
+          setDialog({
+            title: "Could Not Delete Store",
+            message: data.error || "Failed to delete store.",
+            variant: "warning",
+            alertOnly: true,
+            onConfirm: () => setDialog(null),
+          });
+        }
+      },
     });
-    if (res.ok) {
-      await refreshAll();
-    } else {
-      const data = await res.json().catch(() => ({}));
-      alert(data.error || "Failed to delete store.");
-    }
   }
 
-  async function handleClearAllDummyData() {
-    if (
-      !confirm(
-        "Remove ALL dummy stores, demo staff, demo products, bills, and customer accounts?\n\nONLY your Super Admin account, Subscription Plans, and Business Categories will be kept."
-      )
-    ) {
-      return;
-    }
-    const res = await fetch("/api/admin/cleanup-dummy", { method: "POST" });
-    const data = await res.json().catch(() => ({}));
-    if (res.ok) {
-      await refreshAll();
-      alert(
-        `Cleaned ${data.deletedStores ?? 0} store(s) and ${data.deletedUsers ?? 0} store user(s). Only Super Admin remains!`
-      );
-    } else {
-      alert(data.error || "Failed to remove dummy data.");
-    }
+  function handleClearAllDummyData() {
+    setDialog({
+      title: "Remove All Dummy & Demo Data?",
+      message:
+        "Remove ALL dummy stores, demo staff, demo products, bills, and customer accounts?\n\nONLY your Super Admin account, Subscription Plans, and Business Categories will be kept.",
+      confirmLabel: "Remove Dummy Data",
+      variant: "danger",
+      onConfirm: async () => {
+        const res = await fetch("/api/admin/cleanup-dummy", { method: "POST" });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok) {
+          await refreshAll();
+          setDialog({
+            title: "Dummy Data Removed",
+            message: `Cleaned ${data.deletedStores ?? 0} store(s) and ${data.deletedUsers ?? 0} store user(s). Only Super Admin remains!`,
+            variant: "info",
+            alertOnly: true,
+            onConfirm: () => setDialog(null),
+          });
+        } else {
+          setDialog({
+            title: "Cleanup Failed",
+            message: data.error || "Failed to remove dummy data.",
+            variant: "warning",
+            alertOnly: true,
+            onConfirm: () => setDialog(null),
+          });
+        }
+      },
+    });
   }
 
   function openSubscriptionModal(store: StoreDTO) {
@@ -812,37 +843,50 @@ export function AdminConsoleClient({
     }
   }
 
-  async function handleDeletePlan(plan: SubscriptionPlanDTO) {
+  function handleDeletePlan(plan: SubscriptionPlanDTO) {
     setPlanBannerError(null);
-    if (!confirm(`Delete subscription plan "${plan.name}"?`)) return;
+    setDialog({
+      title: `Delete Subscription Plan "${plan.name}"?`,
+      message: `Are you sure you want to delete subscription plan "${plan.name}"?`,
+      confirmLabel: "Delete Plan",
+      variant: "danger",
+      onConfirm: async () => {
+        const res = await fetch(`/api/admin/plans/${plan.id}`, {
+          method: "DELETE",
+        });
+        const data = await res.json();
 
-    const res = await fetch(`/api/admin/plans/${plan.id}`, {
-      method: "DELETE",
-    });
-    const data = await res.json();
+        if (res.status === 409 && data.requiresForce) {
+          setDialog({
+            title: "Plan Currently Assigned",
+            message: `${data.error}\n\nUnassign this plan from those ${data.assignedCount} store(s) and delete it?`,
+            confirmLabel: "Unassign & Delete",
+            variant: "warning",
+            onConfirm: async () => {
+              const forceRes = await fetch(
+                `/api/admin/plans/${plan.id}?force=true`,
+                { method: "DELETE" }
+              );
+              setDialog(null);
+              if (forceRes.ok) {
+                await refreshAll();
+              } else {
+                const forceData = await forceRes.json().catch(() => ({}));
+                setPlanBannerError(forceData.error || "Failed to delete plan.");
+              }
+            },
+          });
+          return;
+        }
 
-    if (res.status === 409 && data.requiresForce) {
-      const proceed = confirm(
-        `${data.error}\n\nClick OK to unassign this plan from those ${data.assignedCount} store(s) and delete it.`
-      );
-      if (!proceed) return;
-      const forceRes = await fetch(`/api/admin/plans/${plan.id}?force=true`, {
-        method: "DELETE",
-      });
-      if (forceRes.ok) {
+        setDialog(null);
+        if (!res.ok) {
+          setPlanBannerError(data.error || "Failed to delete plan.");
+          return;
+        }
         await refreshAll();
-      } else {
-        const forceData = await forceRes.json().catch(() => ({}));
-        setPlanBannerError(forceData.error || "Failed to delete plan.");
-      }
-      return;
-    }
-
-    if (!res.ok) {
-      setPlanBannerError(data.error || "Failed to delete plan.");
-      return;
-    }
-    await refreshAll();
+      },
+    });
   }
 
   async function handleTogglePlanFeature(
@@ -2117,7 +2161,18 @@ export function AdminConsoleClient({
                           )}
                           <button
                             type="button"
-                            onClick={() => handleReminderAction(rem.id, "DELETE")}
+                            onClick={() =>
+                              setDialog({
+                                title: "Delete Reminder?",
+                                message: `Delete reminder "${rem.title}" permanently?`,
+                                confirmLabel: "Delete Reminder",
+                                variant: "danger",
+                                onConfirm: async () => {
+                                  await handleReminderAction(rem.id, "DELETE");
+                                  setDialog(null);
+                                },
+                              })
+                            }
                             title="Delete"
                             className="rounded-lg border border-rose-200 p-1.5 text-rose-600 hover:bg-rose-50 cursor-pointer"
                           >
@@ -2428,12 +2483,22 @@ export function AdminConsoleClient({
                       {!["CLOTH_RETAIL", "GROCERY", "GENERAL"].includes(cat.code) && (
                         <button
                           type="button"
-                          onClick={async () => {
-                            await fetch(`/api/admin/categories?code=${encodeURIComponent(cat.code)}`, {
-                              method: "DELETE",
-                            });
-                            await refreshAll();
-                          }}
+                          onClick={() =>
+                            setDialog({
+                              title: `Delete Category "${cat.name}"?`,
+                              message: `Remove business category preset "${cat.name}" (${cat.code})?`,
+                              confirmLabel: "Delete Category",
+                              variant: "danger",
+                              onConfirm: async () => {
+                                await fetch(
+                                  `/api/admin/categories?code=${encodeURIComponent(cat.code)}`,
+                                  { method: "DELETE" }
+                                );
+                                setDialog(null);
+                                await refreshAll();
+                              },
+                            })
+                          }
                           className="rounded-lg border border-rose-200 p-1 text-rose-600 hover:bg-rose-50 cursor-pointer"
                           title="Delete Category"
                         >
@@ -3599,6 +3664,28 @@ export function AdminConsoleClient({
           </div>
         </div>
       )}
+
+      <ConfirmModal
+        open={Boolean(dialog)}
+        title={dialog?.title ?? ""}
+        message={dialog?.message ?? ""}
+        confirmLabel={dialog?.confirmLabel}
+        variant={dialog?.variant ?? "danger"}
+        alertOnly={dialog?.alertOnly}
+        busy={dialogBusy}
+        onCancel={() => {
+          if (!dialogBusy) setDialog(null);
+        }}
+        onConfirm={async () => {
+          if (!dialog) return;
+          setDialogBusy(true);
+          try {
+            await dialog.onConfirm();
+          } finally {
+            setDialogBusy(false);
+          }
+        }}
+      />
     </div>
   );
 }

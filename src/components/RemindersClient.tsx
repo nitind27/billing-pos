@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import type { StoreReminderDTO } from "@/types/pos";
 import { formatDateTime, formatINR } from "@/lib/format";
+import { ConfirmModal } from "@/components/ConfirmModal";
 
 interface RemindersClientProps {
   storeName: string;
@@ -48,6 +49,8 @@ export function RemindersClient({
   stockCounts: initialStockCounts,
 }: RemindersClientProps) {
   const [reminders, setReminders] = useState<StoreReminderDTO[]>(initialReminders);
+  const [deleteTarget, setDeleteTarget] = useState<StoreReminderDTO | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const [dueCustomers, setDueCustomers] = useState(initialDueCustomers);
   const [stockCounts, setStockCounts] = useState(initialStockCounts);
   const [loading, setLoading] = useState(false);
@@ -114,11 +117,22 @@ export function RemindersClient({
     if (res.ok) await refresh();
   }
 
-  async function deleteReminder(id: string) {
-    const res = await fetch(`/api/pos/reminders?id=${encodeURIComponent(id)}`, {
-      method: "DELETE",
-    });
-    if (res.ok) await refresh();
+  function deleteReminder(r: StoreReminderDTO) {
+    setDeleteTarget(r);
+  }
+
+  async function confirmDeleteReminder() {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    try {
+      const res = await fetch(`/api/pos/reminders?id=${encodeURIComponent(deleteTarget.id)}`, {
+        method: "DELETE",
+      });
+      setDeleteTarget(null);
+      if (res.ok) await refresh();
+    } finally {
+      setDeleting(false);
+    }
   }
 
   function openWhatsApp(phone: string, text: string) {
@@ -388,8 +402,9 @@ export function RemindersClient({
                       )}
                       <button
                         type="button"
-                        onClick={() => deleteReminder(r.id)}
+                        onClick={() => deleteReminder(r)}
                         className="rounded-lg border border-rose-200 p-1 text-rose-600 hover:bg-rose-50 cursor-pointer"
+                        title="Delete Reminder"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -444,6 +459,22 @@ export function RemindersClient({
           </div>
         </div>
       </div>
+
+      <ConfirmModal
+        open={Boolean(deleteTarget)}
+        title="Delete Reminder?"
+        message={
+          deleteTarget
+            ? `Delete reminder "${deleteTarget.title}" permanently?`
+            : ""
+        }
+        confirmLabel="Delete Reminder"
+        busy={deleting}
+        onCancel={() => {
+          if (!deleting) setDeleteTarget(null);
+        }}
+        onConfirm={confirmDeleteReminder}
+      />
     </div>
   );
 }

@@ -31,6 +31,7 @@ import {
 import { QrCodeImage } from "@/components/QrCodeImage";
 import { UsbPrinterSetupModal } from "@/components/UsbPrinterSetupModal";
 import { PaperSizeSetting, usePaperWidthMm } from "@/components/PaperSizeSetting";
+import { ConfirmModal } from "@/components/ConfirmModal";
 
 interface InvoiceReceiptModalProps {
   invoice: InvoiceDTO | null;
@@ -65,6 +66,11 @@ export function InvoiceReceiptModal({
   );
   const [showPrinterGuide, setShowPrinterGuide] = useState(false);
   const [usbSetupOpen, setUsbSetupOpen] = useState(false);
+  const [printConfirm, setPrintConfirm] = useState<{
+    message: string;
+    printerName: string;
+    mode: "GDI" | "RAW";
+  } | null>(null);
   const [sendPhone, setSendPhone] = useState("");
   const [sendingChannel, setSendingChannel] = useState<
     "WHATSAPP" | "SMS" | null
@@ -242,14 +248,14 @@ export function InvoiceReceiptModal({
             store,
             confirmMode,
           });
-        let winRes = await send(false);
-        if (
-          winRes.needsModeConfirm &&
-          window.confirm(
-            `${winRes.error}\n\nOK = Haan, Receipt mode me hai — print karo\nCancel = Print mat karo`
-          )
-        ) {
-          winRes = await send(true);
+        const winRes = await send(false);
+        if (winRes.needsModeConfirm) {
+          setPrintConfirm({
+            message: `${winRes.error}\n\nConfirm that the printer is in Receipt mode to print this bill.`,
+            printerName: winPrinter.name,
+            mode: winPrinter.mode,
+          });
+          return;
         }
         if (winRes.ok) {
           setHasPairedPort(true);
@@ -1196,6 +1202,41 @@ export function InvoiceReceiptModal({
             ok: true,
             text: `Connected "${label}" — Auto-Print ON ✓`,
           });
+        }}
+      />
+
+      <ConfirmModal
+        open={Boolean(printConfirm)}
+        title="Confirm Receipt Printer Mode"
+        message={printConfirm?.message ?? ""}
+        confirmLabel="Yes, Print Bill"
+        cancelLabel="Cancel"
+        variant="warning"
+        busy={printingUsb}
+        onCancel={() => setPrintConfirm(null)}
+        onConfirm={async () => {
+          if (!printConfirm || !invoice) return;
+          setPrintingUsb(true);
+          try {
+            const winRes = await printViaWindowsLocalSpooler({
+              printerName: printConfirm.printerName,
+              mode: printConfirm.mode,
+              paperWidthMm,
+              invoice,
+              store,
+              confirmMode: true,
+            });
+            setPrintConfirm(null);
+            if (winRes.ok) {
+              setHasPairedPort(true);
+              setSendFeedback({
+                ok: true,
+                text: `Printed ${paperWidthMm}mm bill on "${printConfirm.printerName}" ✓`,
+              });
+            }
+          } finally {
+            setPrintingUsb(false);
+          }
         }}
       />
     </div>

@@ -5,6 +5,7 @@ import { Loader2, Printer, RefreshCw, Ruler, Tag, X } from "lucide-react";
 import type { ProductDTO, StoreDTO } from "@/types/pos";
 import { BarcodeCanvas } from "@/components/BarcodeCanvas";
 import { LabelSizeSetting, useLabelSettings } from "@/components/LabelSizeSetting";
+import { ConfirmModal } from "@/components/ConfirmModal";
 import { formatINR, generateBarcodeValue } from "@/lib/format";
 import { buildLabelRows, renderLabelRow } from "@/lib/label-render";
 import {
@@ -58,6 +59,10 @@ export function BarcodeTagModal({
   );
   const [printing, setPrinting] = useState(false);
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  const [modeConfirm, setModeConfirm] = useState<{
+    message: string;
+    rows: Array<{ pngBase64: string; copies: number }>;
+  } | null>(null);
   const [printerStatus, setPrinterStatus] = useState<UsbPrinterStatus | null>(null);
   const labelSettings = useLabelSettings();
 
@@ -139,18 +144,13 @@ export function BarcodeTagModal({
         }).toDataURL("image/png"),
         copies: row.copies,
       }));
-      let res = await printLabelsViaBridge({ rows, settings: labelSettings });
-      if (
-        res.needsModeConfirm &&
-        window.confirm(
-          `${res.error}\n\nOK = Haan, Label mode me hai aur label roll laga hai — print karo\nCancel = Print mat karo`
-        )
-      ) {
-        res = await printLabelsViaBridge({
+      const res = await printLabelsViaBridge({ rows, settings: labelSettings });
+      if (res.needsModeConfirm) {
+        setModeConfirm({
+          message: `${res.error}\n\nConfirm that your printer is in Label mode with a label roll loaded before printing.`,
           rows,
-          settings: labelSettings,
-          confirmMode: true,
         });
+        return;
       }
       setFeedback(
         res.ok
@@ -403,6 +403,39 @@ export function BarcodeTagModal({
           )}
         </div>
       </div>
+
+      <ConfirmModal
+        open={Boolean(modeConfirm)}
+        title="Confirm Label Printer Mode"
+        message={modeConfirm?.message ?? ""}
+        confirmLabel="Yes, Print Labels"
+        cancelLabel="Cancel"
+        variant="warning"
+        busy={printing}
+        onCancel={() => setModeConfirm(null)}
+        onConfirm={async () => {
+          if (!modeConfirm) return;
+          setPrinting(true);
+          try {
+            const res = await printLabelsViaBridge({
+              rows: modeConfirm.rows,
+              settings: labelSettings,
+              confirmMode: true,
+            });
+            setFeedback(
+              res.ok
+                ? {
+                    ok: true,
+                    text: `${totalLabels} label (${labelSettings.widthMm}x${labelSettings.heightMm}mm) printer ko bheje ✓`,
+                  }
+                : { ok: false, text: res.error || "Label print failed" }
+            );
+            setModeConfirm(null);
+          } finally {
+            setPrinting(false);
+          }
+        }}
+      />
     </div>
   );
 }

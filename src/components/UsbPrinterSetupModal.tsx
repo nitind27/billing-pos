@@ -43,6 +43,7 @@ import {
 } from "@/lib/thermal-printer";
 import type { PrinterModelProfile } from "@/lib/printer-catalog";
 import { PaperSizeSetting, usePaperWidthMm } from "@/components/PaperSizeSetting";
+import { ConfirmModal } from "@/components/ConfirmModal";
 
 interface UsbPrinterSetupModalProps {
   open: boolean;
@@ -103,6 +104,7 @@ export function UsbPrinterSetupModal({
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [copiedFlag, setCopiedFlag] = useState(false);
   const [busyAction, setBusyAction] = useState(false);
+  const [testConfirmMsg, setTestConfirmMsg] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<{
     ok: boolean;
     text: string;
@@ -333,14 +335,12 @@ export function UsbPrinterSetupModal({
           testPrint: true,
           confirmMode,
         });
-      let res = await send(false);
-      if (
-        res.needsModeConfirm &&
-        window.confirm(
-          `${res.error}\n\nOK = Yes, Printer is in Receipt mode — Print test receipt\nCancel = Do not print`
-        )
-      ) {
-        res = await send(true);
+      const res = await send(false);
+      if (res.needsModeConfirm) {
+        setTestConfirmMsg(
+          `${res.error}\n\nConfirm that your printer is in Receipt mode to print the test receipt.`
+        );
+        return;
       }
       if (res.ok) {
         setStatusMsg({
@@ -892,6 +892,46 @@ export function UsbPrinterSetupModal({
           </div>
         </div>
       )}
+
+      <ConfirmModal
+        open={Boolean(testConfirmMsg)}
+        title="Confirm Receipt Printer Mode"
+        message={testConfirmMsg ?? ""}
+        confirmLabel="Yes, Print Test"
+        cancelLabel="Cancel"
+        variant="warning"
+        busy={loading}
+        onCancel={() => setTestConfirmMsg(null)}
+        onConfirm={async () => {
+          setLoading(true);
+          try {
+            const res = await printViaWindowsLocalSpooler({
+              printerName: selectedPrinter,
+              mode: printMode,
+              paperWidthMm,
+              store,
+              testPrint: true,
+              confirmMode: true,
+            });
+            setTestConfirmMsg(null);
+            if (res.ok) {
+              setStatusMsg({
+                ok: true,
+                text: `Test receipt sent directly to "${selectedPrinter}" ✓`,
+              });
+            } else {
+              setStatusMsg({
+                ok: false,
+                text:
+                  res.error ||
+                  "Print failed. Try switching Mode between Windows Driver & Raw ESC/POS.",
+              });
+            }
+          } finally {
+            setLoading(false);
+          }
+        }}
+      />
     </div>
   );
 }

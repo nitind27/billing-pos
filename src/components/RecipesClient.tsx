@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { ChefHat, Plus, Trash2 } from "lucide-react";
 import type { RecipeIngredientDTO } from "@/types/pos";
 import { formatINR } from "@/lib/format";
+import { ConfirmModal } from "@/components/ConfirmModal";
 
 interface SimpleProd {
   id: string;
@@ -29,6 +30,8 @@ export function RecipesClient({ initialRecipes, products }: RecipesClientProps) 
   const [unit, setUnit] = useState("kg");
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<RecipeIngredientDTO | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const groupedByDish = useMemo(() => {
     const map = new Map<string, { dishName: string; sellPrice: number; items: RecipeIngredientDTO[]; totalCost: number }>();
@@ -83,9 +86,22 @@ export function RecipesClient({ initialRecipes, products }: RecipesClientProps) 
     }
   }
 
-  async function handleDelete(id: string) {
-    await fetch(`/api/pos/recipes?id=${encodeURIComponent(id)}`, { method: "DELETE" });
-    await refresh();
+  function handleDelete(r: RecipeIngredientDTO) {
+    setDeleteTarget(r);
+  }
+
+  async function confirmDeleteRecipe() {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    try {
+      await fetch(`/api/pos/recipes?id=${encodeURIComponent(deleteTarget.id)}`, {
+        method: "DELETE",
+      });
+      setDeleteTarget(null);
+      await refresh();
+    } finally {
+      setDeleting(false);
+    }
   }
 
   return (
@@ -217,8 +233,9 @@ export function RecipesClient({ initialRecipes, products }: RecipesClientProps) 
                     </span>
                     <button
                       type="button"
-                      onClick={() => handleDelete(r.id)}
+                      onClick={() => handleDelete(r)}
                       className="text-rose-500 hover:text-rose-700 cursor-pointer"
+                      title="Remove Ingredient"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
@@ -229,6 +246,22 @@ export function RecipesClient({ initialRecipes, products }: RecipesClientProps) 
           })
         )}
       </div>
+
+      <ConfirmModal
+        open={Boolean(deleteTarget)}
+        title="Remove Ingredient from Recipe?"
+        message={
+          deleteTarget
+            ? `Remove "${deleteTarget.rawProductName}" from "${deleteTarget.finishedProductName}" recipe?`
+            : ""
+        }
+        confirmLabel="Remove"
+        busy={deleting}
+        onCancel={() => {
+          if (!deleting) setDeleteTarget(null);
+        }}
+        onConfirm={confirmDeleteRecipe}
+      />
     </div>
   );
 }

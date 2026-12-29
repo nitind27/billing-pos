@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { CheckCircle2, Crosshair, Loader2, Ruler } from "lucide-react";
+import { ConfirmModal } from "@/components/ConfirmModal";
 import {
   LABEL_MAX_ROLL_WIDTH_MM,
   LABEL_SETTINGS_CHANGE_EVENT,
@@ -58,6 +59,7 @@ export function LabelSizeSetting({ onSaved }: LabelSizeSettingProps) {
   const [across, setAcross] = useState<1 | 2 | 3>(saved.across);
   const [flash, setFlash] = useState<{ ok: boolean; text: string } | null>(null);
   const [calibrating, setCalibrating] = useState(false);
+  const [calibrateConfirmMsg, setCalibrateConfirmMsg] = useState<string | null>(null);
 
   function toSettings(over?: Partial<LabelPrintSettings>): LabelPrintSettings {
     return normalizeLabelSettings({
@@ -85,14 +87,13 @@ export function LabelSizeSetting({ onSaved }: LabelSizeSettingProps) {
   async function handleCalibrate() {
     setCalibrating(true);
     setFlash(null);
-    let res = await calibrateLabelPrinter();
-    if (
-      res.needsModeConfirm &&
-      window.confirm(
-        `${res.error}\n\nOK = Haan, Label mode me hai — calibrate karo\nCancel = Rehne do`
-      )
-    ) {
-      res = await calibrateLabelPrinter({ confirmMode: true });
+    const res = await calibrateLabelPrinter();
+    if (res.needsModeConfirm) {
+      setCalibrating(false);
+      setCalibrateConfirmMsg(
+        `${res.error}\n\nConfirm that your printer is in Label mode to run roll calibration.`
+      );
+      return;
     }
     setCalibrating(false);
     setFlash(
@@ -225,6 +226,31 @@ export function LabelSizeSetting({ onSaved }: LabelSizeSettingProps) {
           </button>
         </div>
       </div>
+
+      <ConfirmModal
+        open={Boolean(calibrateConfirmMsg)}
+        title="Confirm Label Printer Mode"
+        message={calibrateConfirmMsg ?? ""}
+        confirmLabel="Yes, Calibrate"
+        cancelLabel="Cancel"
+        variant="warning"
+        busy={calibrating}
+        onCancel={() => setCalibrateConfirmMsg(null)}
+        onConfirm={async () => {
+          setCalibrating(true);
+          try {
+            const res = await calibrateLabelPrinter({ confirmMode: true });
+            setFlash(
+              res.ok
+                ? { ok: true, text: "Calibrate bheja — printer 2-3 label feed karke gap seekh lega" }
+                : { ok: false, text: res.error || "Calibrate failed" }
+            );
+            setCalibrateConfirmMsg(null);
+          } finally {
+            setCalibrating(false);
+          }
+        }}
+      />
     </div>
   );
 }

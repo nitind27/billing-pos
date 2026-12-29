@@ -16,11 +16,14 @@ import {
 import type { StoreDTO } from "@/types/pos";
 import type { DesktopReleaseDTO } from "@/lib/desktop-releases-server";
 import { formatDateTime } from "@/lib/format";
+import { ConfirmModal } from "@/components/ConfirmModal";
 
 export function AdminDesktopUpdatesPanel({ stores }: { stores: StoreDTO[] }) {
   const [releases, setReleases] = useState<DesktopReleaseDTO[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [deleteReleaseId, setDeleteReleaseId] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
 
   const [version, setVersion] = useState("1.0.1");
@@ -120,12 +123,22 @@ export function AdminDesktopUpdatesPanel({ stores }: { stores: StoreDTO[] }) {
     await loadReleases();
   }
 
-  async function handleDelete(id: string) {
-    if (!window.confirm("Delete this desktop update release?")) return;
-    await fetch(`/api/admin/desktop-releases?id=${encodeURIComponent(id)}`, {
-      method: "DELETE",
-    });
-    await loadReleases();
+  function handleDelete(id: string) {
+    setDeleteReleaseId(id);
+  }
+
+  async function confirmDeleteRelease() {
+    if (!deleteReleaseId) return;
+    setDeleting(true);
+    try {
+      await fetch(`/api/admin/desktop-releases?id=${encodeURIComponent(deleteReleaseId)}`, {
+        method: "DELETE",
+      });
+      setDeleteReleaseId(null);
+      await loadReleases();
+    } finally {
+      setDeleting(false);
+    }
   }
 
   return (
@@ -408,6 +421,18 @@ export function AdminDesktopUpdatesPanel({ stores }: { stores: StoreDTO[] }) {
           )}
         </div>
       </div>
+
+      <ConfirmModal
+        open={Boolean(deleteReleaseId)}
+        title="Delete Desktop Update Release?"
+        message="Are you sure you want to delete this published desktop release? Clients will no longer see it for update."
+        confirmLabel="Delete Release"
+        busy={deleting}
+        onCancel={() => {
+          if (!deleting) setDeleteReleaseId(null);
+        }}
+        onConfirm={confirmDeleteRelease}
+      />
     </div>
   );
 }

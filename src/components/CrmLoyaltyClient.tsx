@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Award, MessageSquare, Plus, Tag, Trash2 } from "lucide-react";
 import type { CouponDTO } from "@/types/pos";
 import { formatINR } from "@/lib/format";
+import { ConfirmModal } from "@/components/ConfirmModal";
 
 interface CrmCustomer {
   id: string;
@@ -36,6 +37,8 @@ export function CrmLoyaltyClient({
     `Special Offer from ${storeName}! Use code WELCOME10 for 10% OFF on your next visit.`
   );
   const [msg, setMsg] = useState<string | null>(null);
+  const [deleteCouponTarget, setDeleteCouponTarget] = useState<CouponDTO | null>(null);
+  const [deletingCoupon, setDeletingCoupon] = useState(false);
 
   async function refresh() {
     const res = await fetch("/api/pos/crm");
@@ -78,13 +81,24 @@ export function CrmLoyaltyClient({
     await refresh();
   }
 
-  async function deleteCoupon(id: string) {
-    await fetch("/api/pos/crm", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "DELETE_COUPON", id }),
-    });
-    await refresh();
+  function deleteCoupon(c: CouponDTO) {
+    setDeleteCouponTarget(c);
+  }
+
+  async function confirmDeleteCoupon() {
+    if (!deleteCouponTarget) return;
+    setDeletingCoupon(true);
+    try {
+      await fetch("/api/pos/crm", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "DELETE_COUPON", id: deleteCouponTarget.id }),
+      });
+      setDeleteCouponTarget(null);
+      await refresh();
+    } finally {
+      setDeletingCoupon(false);
+    }
   }
 
   return (
@@ -184,8 +198,9 @@ export function CrmLoyaltyClient({
                   </button>
                   <button
                     type="button"
-                    onClick={() => deleteCoupon(c.id)}
+                    onClick={() => deleteCoupon(c)}
                     className="text-rose-500 cursor-pointer"
+                    title="Delete Coupon"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>
@@ -239,6 +254,22 @@ export function CrmLoyaltyClient({
           </div>
         </div>
       </div>
+
+      <ConfirmModal
+        open={Boolean(deleteCouponTarget)}
+        title="Delete Promo Coupon?"
+        message={
+          deleteCouponTarget
+            ? `Delete coupon "${deleteCouponTarget.code}" (${deleteCouponTarget.title})?`
+            : ""
+        }
+        confirmLabel="Delete Coupon"
+        busy={deletingCoupon}
+        onCancel={() => {
+          if (!deletingCoupon) setDeleteCouponTarget(null);
+        }}
+        onConfirm={confirmDeleteCoupon}
+      />
     </div>
   );
 }

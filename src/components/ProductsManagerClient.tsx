@@ -39,6 +39,7 @@ import { BarcodeCanvas } from "@/components/BarcodeCanvas";
 import { BarcodeTagModal } from "@/components/BarcodeTagModal";
 import { MobileScannerModal } from "@/components/MobileScannerModal";
 import { ProductThumb } from "@/components/ProductThumb";
+import { ConfirmModal } from "@/components/ConfirmModal";
 import { useOfflineSync } from "@/components/OfflineSyncProvider";
 import { generateClientOpId } from "@/lib/offline-store";
 import {
@@ -106,6 +107,8 @@ export function ProductsManagerClient({
   const [scannerOpen, setScannerOpen] = useState(false);
   const [lookupBanner, setLookupBanner] = useState<string | null>(null);
   const [editingProduct, setEditingProduct] = useState<ProductDTO | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<ProductDTO | null>(null);
+  const [deletingProduct, setDeletingProduct] = useState(false);
   const [tagProduct, setTagProduct] = useState<ProductDTO | null>(null);
   const [bulkTagProducts, setBulkTagProducts] = useState<ProductDTO[] | null>(
     null
@@ -1079,11 +1082,23 @@ export function ProductsManagerClient({
     }
   }
 
-  async function handleDelete(p: ProductDTO) {
-    if (!confirm(`Remove "${p.name}" from active catalog?`)) return;
-    const res = await fetch(`/api/pos/products/${p.id}`, { method: "DELETE" });
-    if (res.ok) {
-      await refreshCurrentView();
+  function handleDelete(p: ProductDTO) {
+    setDeleteTarget(p);
+  }
+
+  async function confirmDeleteProduct() {
+    if (!deleteTarget) return;
+    setDeletingProduct(true);
+    try {
+      const res = await fetch(`/api/pos/products/${deleteTarget.id}`, {
+        method: "DELETE",
+      });
+      if (res.ok) {
+        await refreshCurrentView();
+      }
+      setDeleteTarget(null);
+    } finally {
+      setDeletingProduct(false);
     }
   }
 
@@ -2322,6 +2337,22 @@ export function ProductsManagerClient({
           setTagProduct(null);
           setBulkTagProducts(null);
         }}
+      />
+
+      <ConfirmModal
+        open={Boolean(deleteTarget)}
+        title="Remove Product from Catalog?"
+        message={
+          deleteTarget
+            ? `Remove "${deleteTarget.name}" from active catalog? Existing historical bills remain intact.`
+            : ""
+        }
+        confirmLabel="Remove Product"
+        busy={deletingProduct}
+        onCancel={() => {
+          if (!deletingProduct) setDeleteTarget(null);
+        }}
+        onConfirm={confirmDeleteProduct}
       />
     </div>
   );

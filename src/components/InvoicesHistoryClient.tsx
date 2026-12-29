@@ -7,6 +7,7 @@ import type { InvoiceDTO, StoreDTO } from "@/types/pos";
 import { formatDateTime, formatINR } from "@/lib/format";
 import { InvoiceReceiptModal } from "@/components/InvoiceReceiptModal";
 import { ReturnExchangeModal } from "@/components/ReturnExchangeModal";
+import { ConfirmModal } from "@/components/ConfirmModal";
 
 import { useOfflineSync } from "@/components/OfflineSyncProvider";
 
@@ -30,6 +31,8 @@ export function InvoicesHistoryClient({
   const [returnTargetInvoice, setReturnTargetInvoice] =
     useState<InvoiceDTO | null>(null);
   const [returnModalOpen, setReturnModalOpen] = useState(false);
+  const [voidTarget, setVoidTarget] = useState<InvoiceDTO | null>(null);
+  const [voiding, setVoiding] = useState(false);
 
   const mergedInvoices = useMemo(() => {
     const cached = offlineSync?.snapshot?.invoices ?? [];
@@ -61,24 +64,28 @@ export function InvoicesHistoryClient({
     });
   }, [mergedInvoices, search, modeFilter, payStatusFilter]);
 
-  async function handleVoidInvoice(inv: InvoiceDTO) {
-    if (
-      !confirm(
-        `Cancel bill #${inv.invoiceNo}? This will restore item stock and reverse any balance due.`
-      )
-    ) {
-      return;
-    }
-    const res = await fetch(`/api/pos/invoices/${inv.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ status: "CANCELLED" }),
-    });
-    if (res.ok) {
-      const data = await res.json();
-      setInvoices((prev) =>
-        prev.map((i) => (i.id === inv.id ? data.invoice : i))
-      );
+  function handleVoidInvoice(inv: InvoiceDTO) {
+    setVoidTarget(inv);
+  }
+
+  async function confirmVoidInvoice() {
+    if (!voidTarget) return;
+    setVoiding(true);
+    try {
+      const res = await fetch(`/api/pos/invoices/${voidTarget.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: "CANCELLED" }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setInvoices((prev) =>
+          prev.map((i) => (i.id === voidTarget.id ? data.invoice : i))
+        );
+      }
+      setVoidTarget(null);
+    } finally {
+      setVoiding(false);
     }
   }
 
@@ -327,6 +334,22 @@ export function InvoicesHistoryClient({
           setReturnModalOpen(false);
           setReturnTargetInvoice(null);
         }}
+      />
+
+      <ConfirmModal
+        open={Boolean(voidTarget)}
+        title={voidTarget ? `Cancel Bill #${voidTarget.invoiceNo}?` : "Cancel Bill?"}
+        message={
+          voidTarget
+            ? `Cancel bill #${voidTarget.invoiceNo} (${voidTarget.customerName})?\n\nThis will restore item stock and reverse any balance due.`
+            : ""
+        }
+        confirmLabel="Cancel Bill"
+        busy={voiding}
+        onCancel={() => {
+          if (!voiding) setVoidTarget(null);
+        }}
+        onConfirm={confirmVoidInvoice}
       />
     </div>
   );

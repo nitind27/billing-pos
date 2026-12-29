@@ -14,6 +14,7 @@ import {
 import type { SoftwareLicenseDTO } from "@/lib/license-server";
 import type { StoreDTO } from "@/types/pos";
 import { formatDate } from "@/lib/format";
+import { ConfirmModal } from "@/components/ConfirmModal";
 
 export function AdminLicensesPanel({ stores }: { stores: StoreDTO[] }) {
   const [licenses, setLicenses] = useState<SoftwareLicenseDTO[]>([]);
@@ -21,6 +22,8 @@ export function AdminLicensesPanel({ stores }: { stores: StoreDTO[] }) {
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [deleteLicId, setDeleteLicId] = useState<string | null>(null);
+  const [deletingLic, setDeletingLic] = useState(false);
 
   const [storeId, setStoreId] = useState("");
   const [storeName, setStoreName] = useState("");
@@ -341,16 +344,9 @@ export function AdminLicensesPanel({ stores }: { stores: StoreDTO[] }) {
                 </button>
                 <button
                   type="button"
-                  onClick={async () => {
-                    if (!confirm("Delete this activation key record?")) return;
-                    const res = await fetch(`/api/admin/licenses?id=${encodeURIComponent(lic.id)}`, {
-                      method: "DELETE",
-                    });
-                    if (res.ok) {
-                      setLicenses((prev) => prev.filter((x) => x.id !== lic.id));
-                    }
-                  }}
+                  onClick={() => setDeleteLicId(lic.id)}
                   className="rounded-lg border border-rose-200 p-1.5 text-rose-600 hover:bg-rose-50 cursor-pointer"
+                  title="Delete Activation Key"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                 </button>
@@ -365,6 +361,32 @@ export function AdminLicensesPanel({ stores }: { stores: StoreDTO[] }) {
           </div>
         )}
       </div>
+
+      <ConfirmModal
+        open={Boolean(deleteLicId)}
+        title="Delete Activation Key?"
+        message="Delete this desktop activation key record permanently? Bound devices using this key will lose offline validation on next sync."
+        confirmLabel="Delete Key"
+        busy={deletingLic}
+        onCancel={() => {
+          if (!deletingLic) setDeleteLicId(null);
+        }}
+        onConfirm={async () => {
+          if (!deleteLicId) return;
+          setDeletingLic(true);
+          try {
+            const res = await fetch(`/api/admin/licenses?id=${encodeURIComponent(deleteLicId)}`, {
+              method: "DELETE",
+            });
+            if (res.ok) {
+              setLicenses((prev) => prev.filter((x) => x.id !== deleteLicId));
+            }
+            setDeleteLicId(null);
+          } finally {
+            setDeletingLic(false);
+          }
+        }}
+      />
     </div>
   );
 }
