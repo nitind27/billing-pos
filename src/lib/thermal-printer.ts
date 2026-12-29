@@ -1,6 +1,10 @@
 import QRCode from "qrcode";
 import type { InvoiceDTO, StoreDTO } from "@/types/pos";
 import { buildUpiLink, formatDateTime } from "@/lib/format";
+import {
+  matchPrinterCatalog,
+  type PrinterModelProfile,
+} from "@/lib/printer-catalog";
 
 export type ThermalWidthMode = "THERMAL_58" | "THERMAL_80";
 
@@ -123,6 +127,18 @@ export interface WindowsPrinterEntry {
   PrinterStatus?: string;
 }
 
+export interface UsbPnPDeviceEntry {
+  friendlyName: string;
+  pnpClass?: string;
+  instanceId?: string;
+  vid?: string | null;
+  pid?: string | null;
+  portName?: string | null;
+  hasDriver?: boolean;
+  present?: boolean;
+  status?: string;
+}
+
 export type LoopbackPermissionState = PermissionState | "unsupported";
 
 type LoopbackRequestInit = RequestInit & {
@@ -133,9 +149,9 @@ type LoopbackRequestInit = RequestInit & {
 const VIRTUAL_PRINTER_RE =
   /onenote|print to pdf|microsoft xps|fax|adobe pdf|cutepdf|foxit|pdf24|onenote/i;
 const THERMAL_PRINTER_RE =
-  /4barcode|periperi|peri[\s-]?peri|peripage|pos[\s-]?58|pos[\s-]?80|thermal|xprinter|xp[\s-]?\d+|rongta|gprinter|barcode|receipt|esc\/?pos|tvse|everycom|gobbler|blackcopper|kpc[\s-]?58/i;
+  /4barcode|periperi|peri[\s-]?peri|peripage|pos[\s-]?58|pos[\s-]?80|thermal|xprinter|xp[\s-]?\d+|tvs|rp[\s-]?3|lp[\s-]?4|epson|tm[\s-]?t|everycom|ec[\s-]?\d+|rongta|gprinter|rugtek|hoin|retsol|shreyans|goojprt|posiflex|sunmi|tsc|te244|ttp[\s-]?244|barcode|receipt|esc\/?pos|gobbler|blackcopper|kpc[\s-]?58|generic \/ text/i;
 const OFFICE_PRINTER_RE =
-  /canon|epson|brother|hp[\s-]|hewlett|samsung|ricoh|kyocera|xerox|pantum|deskjet|laserjet/i;
+  /canon|brother|hp[\s-]|hewlett|samsung|ricoh|kyocera|xerox|pantum|deskjet|laserjet/i;
 
 const THERMAL_BLE_SERVICES = [
   "000018f0-0000-1000-8000-00805f9b34fb", // Common 58/80mm POS BLE
@@ -172,7 +188,7 @@ export function isTsplLabelWindowsPrinter(
   name: string,
   driverName?: string
 ): boolean {
-  return /4barcode|4b-\d{4}|tspl|\btsc\b|label printer/i.test(
+  return /4barcode|4b-\d{4}|tspl|\btsc\b|te244|ttp-244|xp-365b|xp-420b|lp-46|gp-1324|gp-1924|label printer/i.test(
     `${name} ${driverName || ""}`
   );
 }
@@ -658,6 +674,7 @@ export async function listLocalWindowsPrinters(opts?: {
 }): Promise<{
   source: "BRIDGE" | "LOCAL_SERVER" | "NONE";
   printers: WindowsPrinterEntry[];
+  usbDevices: UsbPnPDeviceEntry[];
   permission: LoopbackPermissionState;
   error?: string;
 }> {
@@ -666,13 +683,14 @@ export async function listLocalWindowsPrinters(opts?: {
     return {
       source: "NONE",
       printers: [],
+      usbDevices: [],
       permission,
       error:
         "Chrome blocked local printer access. Open site settings and allow Loopback / Local network access for billbadshah.in.",
     };
   }
   if (permission === "prompt" && !opts?.allowPrompt) {
-    return { source: "NONE", printers: [], permission };
+    return { source: "NONE", printers: [], usbDevices: [], permission };
   }
 
   try {
@@ -684,11 +702,13 @@ export async function listLocalWindowsPrinters(opts?: {
       const data = (await printersRes.json()) as {
         supported?: boolean;
         printers?: WindowsPrinterEntry[];
+        usbDevices?: UsbPnPDeviceEntry[];
       };
       if (data.supported) {
         return {
           source: "BRIDGE",
           printers: data.printers ?? [],
+          usbDevices: data.usbDevices ?? [],
           permission,
         };
       }
@@ -704,11 +724,13 @@ export async function listLocalWindowsPrinters(opts?: {
         const data = (await res.json()) as {
           supported?: boolean;
           printers?: WindowsPrinterEntry[];
+          usbDevices?: UsbPnPDeviceEntry[];
         };
         if (data.supported) {
           return {
             source: "LOCAL_SERVER",
             printers: data.printers ?? [],
+            usbDevices: data.usbDevices ?? [],
             permission,
           };
         }
@@ -721,6 +743,7 @@ export async function listLocalWindowsPrinters(opts?: {
   return {
     source: "NONE",
     printers: [],
+    usbDevices: [],
     permission,
     error: "USB Printer Bridge is not running on this laptop.",
   };
@@ -777,6 +800,7 @@ export async function autoConnectUsbThermalPrinter(opts?: {
   connected: boolean;
   printerName: string | null;
   printers: WindowsPrinterEntry[];
+  usbDevices: UsbPnPDeviceEntry[];
   source: "BRIDGE" | "LOCAL_SERVER" | "NONE";
   permission: LoopbackPermissionState;
   error?: string;
@@ -797,6 +821,7 @@ async function detectUsbThermalPrinter(opts?: {
   connected: boolean;
   printerName: string | null;
   printers: WindowsPrinterEntry[];
+  usbDevices: UsbPnPDeviceEntry[];
   source: "BRIDGE" | "LOCAL_SERVER" | "NONE";
   permission: LoopbackPermissionState;
   error?: string;
@@ -812,14 +837,14 @@ async function detectUsbThermalPrinter(opts?: {
       !window.localStorage.getItem(STORAGE_PAPER_WIDTH_MM) &&
       !window.localStorage.getItem(STORAGE_PRINTER_FORMAT)
     ) {
-      setSavedPaperWidthMm(
-        isTsplLabelWindowsPrinter(best.Name, best.DriverName) ? 72 : 56
-      );
+      const cat = matchPrinterCatalog({ printerName: `${best.Name} ${best.DriverName || ""}` });
+      setSavedPaperWidthMm(cat.matched.paperWidthMm);
     }
     return {
       connected: true,
       printerName: best.Name,
       printers: listed.printers,
+      usbDevices: listed.usbDevices,
       source: listed.source,
       permission: listed.permission,
     };
@@ -828,14 +853,97 @@ async function detectUsbThermalPrinter(opts?: {
     connected: false,
     printerName: saved?.name ?? null,
     printers: listed.printers,
+    usbDevices: listed.usbDevices,
     source: listed.source,
     permission: listed.permission,
     error:
       listed.error ||
       (listed.source !== "NONE"
-        ? "USB thermal printer is not connected. Plug in the PeriPeri / 4BARCODE printer."
+        ? "No thermal printer queue detected yet. Plug in your USB printer or enter your Printer Model # to auto-install driver."
         : undefined),
   };
+}
+
+export async function lookupLivePrinterProfile(opts: {
+  query?: string;
+  vid?: string | null;
+  pid?: string | null;
+  printerName?: string | null;
+}): Promise<{
+  confidence: string;
+  matched: PrinterModelProfile;
+  alternatives: PrinterModelProfile[];
+}> {
+  try {
+    const qs = new URLSearchParams();
+    if (opts.query) qs.set("q", opts.query);
+    if (opts.vid) qs.set("vid", opts.vid);
+    if (opts.pid) qs.set("pid", opts.pid);
+    if (opts.printerName) qs.set("printerName", opts.printerName);
+    const res = await fetch(`/api/printers/catalog?${qs.toString()}`, {
+      cache: "no-store",
+    });
+    if (res.ok) {
+      const data = (await res.json()) as {
+        ok?: boolean;
+        confidence?: string;
+        matched?: PrinterModelProfile;
+        alternatives?: PrinterModelProfile[];
+      };
+      if (data.ok && data.matched) {
+        return {
+          confidence: data.confidence || "EXACT_MODEL",
+          matched: data.matched,
+          alternatives: data.alternatives || [],
+        };
+      }
+    }
+  } catch {
+    // Fallback to local catalog if offline
+  }
+  return matchPrinterCatalog(opts);
+}
+
+export async function autoSetupPrinterViaBridge(opts: {
+  modelName: string;
+  preferredQueue?: string;
+  portName?: string;
+  paperWidthMm: number;
+  mode: "RAW" | "GDI";
+}): Promise<{
+  ok: boolean;
+  printerName?: string;
+  portName?: string;
+  driverName?: string;
+  autoCreated?: boolean;
+  message?: string;
+  error?: string;
+}> {
+  try {
+    const res = await fetchLocalPrintBridge("/setup-printer", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      timeoutMs: 15000,
+      body: JSON.stringify(opts),
+    });
+    const data = await res.json().catch(() => null);
+    if (res.ok && data?.ok && data?.printerName) {
+      setSavedWindowsPrinter(data.printerName, opts.mode);
+      setSavedPaperWidthMm(opts.paperWidthMm);
+      return data;
+    }
+    return {
+      ok: false,
+      error:
+        data?.error ||
+        "Download and run the updated USB Printer Bridge (v8) once for automatic driver installation.",
+    };
+  } catch {
+    return {
+      ok: false,
+      error: "USB Printer Bridge (127.0.0.1:9123) is not running. Download & run it once.",
+    };
+  }
 }
 
 export function setSavedWindowsPrinter(

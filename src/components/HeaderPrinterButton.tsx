@@ -60,7 +60,7 @@ export function HeaderPrinterButton({ store }: { store: StoreDTO }) {
         title={
           connected
             ? `USB printer connected: ${status?.printerName}`
-            : status?.error || "Printer connect karne ke liye click karein"
+            : status?.error || "Click to auto-detect or connect printer by model number"
         }
         className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${
           connected

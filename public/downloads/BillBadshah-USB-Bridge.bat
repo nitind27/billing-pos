@@ -51,7 +51,7 @@ if ($verified) {
   Write-Host ""
   Write-Host "Next step (1-time only):" -ForegroundColor Yellow
   Write-Host "  1. Go back to BillBadshah in Chrome/Edge."
-  Write-Host "  2. Click 'Detect Connected Printer', select your PeriPeri / USB printer, and test print."
+  Write-Host "  2. Click 'Printer' -> enter your Printer Model # or click 'Auto-Connect & Install Driver', then test print."
   Write-Host "  3. You can close this window now — you will NEVER need to run this file again!"
 } else {
   Write-Host "[WARN] Bridge installed to Startup, starting background service..." -ForegroundColor Yellow
@@ -170,7 +170,7 @@ function Get-PrintersPayload {
     $deviceValue = (Get-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows NT\CurrentVersion\Windows' -ErrorAction SilentlyContinue).Device
     if ($deviceValue) { $defaultName = ([string]$deviceValue).Split(',')[0] }
   } catch {}
-  $printers = @(Get-Printer | ForEach-Object {
+  $printers = @(Get-Printer -ErrorAction SilentlyContinue | ForEach-Object {
     $statusText = 'Ready'
     try {
       if ($_.PrinterStatus -and $_.PrinterStatus.ToString() -ne 'Normal') {
@@ -185,11 +185,117 @@ function Get-PrintersPayload {
       PrinterStatus = $statusText
     }
   })
-  return @{ supported = $true; bridge = $true; printers = $printers; usbDevices = @() } | ConvertTo-Json -Depth 4 -Compress
+  $usbDevices = @(Get-CimInstance -ClassName Win32_PnPEntity -ErrorAction SilentlyContinue | Where-Object {
+    $_.PNPClass -in @('Printer','PrintQueue','Ports','USB') -and (
+      $_.DeviceID -match '^USBPRINT\\' -or
+      $_.Name -match 'Print|POS|Thermal|Receipt|Barcode|Peri|4B-|Xprinter|XP-|TVS|RP-3|LP-4|Epson|TM-T|Everycom|EC-|Rongta|RP\d|Gprinter|GP-|Rugtek|Hoin|Retsol|Shreyans|Posiflex|TSC|TE244|Zebra|Sunmi|Goojprt|CH340|CP210|Prolific|Serial'
+    )
+  } | Select-Object -First 25 | ForEach-Object {
+    $did = [string]$_.DeviceID
+    $vid = $null; $pidVal = $null
+    if ($did -match 'VID_([0-9A-Fa-f]{4})') { $vid = $Matches[1].ToUpper() }
+    if ($did -match 'PID_([0-9A-Fa-f]{4})') { $pidVal = $Matches[1].ToUpper() }
+    $comPort = $null
+    if ([string]$_.Name -match '\((COM\d+)\)') { $comPort = $Matches[1] }
+    $hasDrv = ([string]$_.Status -eq 'OK') -or -not [string]::IsNullOrWhiteSpace([string]$_.Service)
+    [pscustomobject]@{
+      friendlyName = [string]$_.Name
+      pnpClass = [string]$_.PNPClass
+      instanceId = $did
+      vid = $vid
+      pid = $pidVal
+      portName = $comPort
+      hasDriver = [bool]$hasDrv
+      present = ([string]$_.Present -ne 'False')
+      status = [string]$_.Status
+    }
+  })
+  return @{ supported = $true; bridge = $true; printers = $printers; usbDevices = $usbDevices } | ConvertTo-Json -Depth 4 -Compress
+}
+
+function Invoke-BridgeAutoSetup($job) {
+  $model = [string]$job.modelName
+  $prefQueue = [string]$job.preferredQueue
+  $reqPort = [string]$job.portName
+  $allPrinters = @(Get-Printer -ErrorAction SilentlyContinue)
+  $usable = @($allPrinters | Where-Object { $_.Name -notmatch 'OneNote|Print to PDF|XPS|Fax|Adobe PDF|PDF24|Foxit|CutePDF' })
+
+  $chosen = $null
+  if (-not [string]::IsNullOrWhiteSpace($prefQueue)) {
+    $chosen = $usable | Where-Object { $_.Name -eq $prefQueue } | Select-Object -First 1
+  }
+  if (-not $chosen -and -not [string]::IsNullOrWhiteSpace($model)) {
+    $tokens = @($model.ToLower() -split '[\s\-_/]+' | Where-Object { $_.Length -ge 2 })
+    $bestScore = 0
+    foreach ($p in $usable) {
+      $hay = ($p.Name + ' ' + $p.DriverName + ' ' + $p.PortName).ToLower()
+      $sc = 0
+      foreach ($t in $tokens) { if ($hay.Contains($t)) { $sc += 40 } }
+      if ($p.PortName -match '^USB\d+') { $sc += 20 }
+      if ($sc -gt $bestScore -and $sc -ge 40) { $bestScore = $sc; $chosen = $p }
+    }
+  }
+  if (-not $chosen -and -not [string]::IsNullOrWhiteSpace($reqPort)) {
+    $chosen = $usable | Where-Object { $_.PortName -ieq $reqPort } | Select-Object -First 1
+  }
+  if ($chosen) {
+    return @{
+      ok = $true
+      printerName = [string]$chosen.Name
+      portName = [string]$chosen.PortName
+      driverName = [string]$chosen.DriverName
+      autoCreated = $false
+      message = "Connected to Windows printer `"$($chosen.Name)`" on $($chosen.PortName)."
+    }
+  }
+
+  try { Start-Process -FilePath 'pnputil.exe' -ArgumentList '/scan-devices' -WindowStyle Hidden -Wait -ErrorAction SilentlyContinue } catch {}
+  $targetPort = $reqPort.Trim()
+  if ([string]::IsNullOrWhiteSpace($targetPort)) {
+    $u = @($usable | Where-Object { $_.PortName -match '^USB\d+$' })
+    if ($u.Count -gt 0) { $targetPort = $u[0].PortName }
+  }
+  if ([string]::IsNullOrWhiteSpace($targetPort)) {
+    $classKey = 'HKLM:\SYSTEM\CurrentControlSet\Control\DeviceClasses\{28d78fad-5a12-11d1-ae5b-0000f803a8c2}'
+    foreach ($iface in @(Get-ChildItem -LiteralPath $classKey -ErrorAction SilentlyContinue)) {
+      $dp = Get-ItemProperty -LiteralPath (Join-Path $iface.PSPath '#\Device Parameters') -ErrorAction SilentlyContinue
+      if ($dp -and $dp.'Base Name' -eq 'USB' -and $dp.'Port Number') {
+        $targetPort = 'USB' + ([int]$dp.'Port Number').ToString('000')
+        break
+      }
+    }
+  }
+  if ([string]::IsNullOrWhiteSpace($targetPort)) {
+    $comDev = Get-CimInstance -ClassName Win32_PnPEntity -ErrorAction SilentlyContinue | Where-Object { $_.PNPClass -eq 'Ports' -and $_.Status -eq 'OK' -and $_.Name -match '\((COM\d+)\)' } | Select-Object -First 1
+    if ($comDev -and $comDev.Name -match '\((COM\d+)\)') { $targetPort = $Matches[1] + ':' }
+  }
+  if ([string]::IsNullOrWhiteSpace($targetPort)) {
+    throw "No active USB or COM printer port detected. Plug in the printer USB cable and turn ON power."
+  }
+  if ($targetPort -match '^COM\d+$') { $targetPort = $targetPort + ':' }
+  if (-not (Get-PrinterPort -Name $targetPort -ErrorAction SilentlyContinue)) {
+    Add-PrinterPort -Name $targetPort -ErrorAction Stop
+  }
+  $drv = 'Generic / Text Only'
+  if (-not (Get-PrinterDriver -Name $drv -ErrorAction SilentlyContinue)) {
+    Add-PrinterDriver -Name $drv -ErrorAction Stop
+  }
+  $newName = if (-not [string]::IsNullOrWhiteSpace($prefQueue)) { $prefQueue.Trim() } elseif (-not [string]::IsNullOrWhiteSpace($model)) { ($model -replace '[\\/:*?"<>|]', ' ').Trim() } else { "BillBadshah Thermal ($targetPort)" }
+  if ($newName.Length -gt 64) { $newName = $newName.Substring(0, 64).Trim() }
+  if (Get-Printer -Name $newName -ErrorAction SilentlyContinue) { $newName = "$newName ($($targetPort.TrimEnd(':')))" }
+  Add-Printer -Name $newName -DriverName $drv -PortName $targetPort -ErrorAction Stop
+  return @{
+    ok = $true
+    printerName = $newName
+    portName = $targetPort
+    driverName = $drv
+    autoCreated = $true
+    message = "Auto-installed & connected `"$newName`" via Windows RAW driver on $targetPort."
+  }
 }
 
 function Test-IsTsplPrinter([string]$printerName) {
-  return $printerName -match '4BARCODE|4B-\d{4}|TSPL|\bTSC\b'
+  return $printerName -match '4BARCODE|4B-\d{4}|TSPL|\bTSC\b|TE244|TTP-244|XP-365B|XP-420B|LP-46|GP-1324|GP-1924|ZDesigner'
 }
 
 function Get-PrinterUsbDevicePath([string]$printerName) {
@@ -333,7 +439,7 @@ function Invoke-BridgeLabelPrint($job) {
   $printerName = [string]$job.printerName
   if ([string]::IsNullOrWhiteSpace($printerName)) { throw "No printerName provided." }
   if (-not (Test-IsTsplPrinter $printerName)) {
-    throw "Label print sirf TSPL label printer (4BARCODE / PeriPeri) par hota hai. A4 sheet ke liye browser print use karein."
+    throw "Label sticker print requires a TSPL/ZPL barcode label printer (e.g. 4BARCODE, TSC TE244, XP-365B, TVS LP-46). Use A4 hang-tag print for regular printers."
   }
   $language = if ($job.previewOnly -and $job.forceLanguage) { [string]$job.forceLanguage } else { Get-PrinterLanguage $printerName }
   $script:LastPrinterLanguage = $language
@@ -724,9 +830,13 @@ while ($listener.IsListening) {
 
     try {
       if ($req.HttpMethod -eq "GET" -and $path -eq "/health") {
-        $outJson = '{"ok":true,"bridge":true,"version":7,"modeDetect":true,"labels":true,"modeConfirm":true,"zpl":true}'
+        $outJson = '{"ok":true,"bridge":true,"version":8,"modeDetect":true,"labels":true,"modeConfirm":true,"zpl":true,"autoSetup":true}'
       } elseif ($req.HttpMethod -eq "GET" -and ($path -eq "/printers" -or $path -eq "")) {
         $outJson = Get-PrintersPayload
+      } elseif ($req.HttpMethod -eq "POST" -and $path -eq "/setup-printer") {
+        $reader = New-Object System.IO.StreamReader($req.InputStream, [System.Text.Encoding]::UTF8)
+        $job = $reader.ReadToEnd() | ConvertFrom-Json
+        $outJson = (Invoke-BridgeAutoSetup $job) | ConvertTo-Json -Compress
       } elseif ($req.HttpMethod -eq "POST" -and $path -eq "/print") {
         $reader = New-Object System.IO.StreamReader($req.InputStream, [System.Text.Encoding]::UTF8)
         $bodyRaw = $reader.ReadToEnd()

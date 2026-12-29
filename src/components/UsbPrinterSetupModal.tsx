@@ -7,32 +7,41 @@ import {
   ChevronDown,
   ChevronUp,
   Copy,
+  Cpu,
+  ExternalLink,
   Loader2,
   Printer,
   RefreshCw,
+  Search,
   ShieldCheck,
+  Sparkles,
   Usb,
   X,
 } from "lucide-react";
 import type { StoreDTO } from "@/types/pos";
 import {
   autoConnectUsbThermalPrinter,
+  autoSetupPrinterViaBridge,
+  formatPaperWidthLabel,
   getSavedWindowsPrinter,
   isAutoPrintPrinterEnabled,
   isLikelyThermalWindowsPrinter,
   isWebBluetoothSupported,
   isWebSerialSupported,
+  lookupLivePrinterProfile,
   pairBleThermalPrinter,
   pairSerialPrinter,
   pairWebUsbPrinter,
   pickBestThermalWindowsPrinter,
   printViaWindowsLocalSpooler,
   setAutoPrintPrinterEnabled,
+  setSavedPaperWidthMm,
   setSavedWindowsPrinter,
   USB_BRIDGE_DOWNLOAD_URL,
-  formatPaperWidthLabel,
+  type UsbPnPDeviceEntry,
   type WindowsPrinterEntry,
 } from "@/lib/thermal-printer";
+import type { PrinterModelProfile } from "@/lib/printer-catalog";
 import { PaperSizeSetting, usePaperWidthMm } from "@/components/PaperSizeSetting";
 
 interface UsbPrinterSetupModalProps {
@@ -42,6 +51,20 @@ interface UsbPrinterSetupModalProps {
   onClose: () => void;
   onConnected?: (label: string) => void;
 }
+
+const QUICK_MODELS = [
+  "Xprinter XP-80C",
+  "Xprinter XP-58IIH",
+  "TVS RP-3200",
+  "Epson TM-T82",
+  "Everycom EC-58",
+  "Rongta RP326",
+  "PeriPeri / 4BARCODE",
+  "Gprinter GP-80",
+  "TSC TE244",
+  "RETSOL RTP-80",
+  "HOIN HOP-H58",
+];
 
 export function UsbPrinterSetupModal({
   open,
@@ -55,12 +78,23 @@ export function UsbPrinterSetupModal({
     "BRIDGE" | "LOCAL_SERVER" | "BROWSER_OFFICIAL"
   >("BROWSER_OFFICIAL");
   const [printers, setPrinters] = useState<WindowsPrinterEntry[]>([]);
+  const [usbDevices, setUsbDevices] = useState<UsbPnPDeviceEntry[]>([]);
   const [selectedPrinter, setSelectedPrinter] = useState<string>(
     () => getSavedWindowsPrinter()?.name ?? ""
   );
   const [printMode, setPrintMode] = useState<"GDI" | "RAW">(
     () => getSavedWindowsPrinter()?.mode ?? "RAW"
   );
+  const [modelQuery, setModelQuery] = useState<string>(
+    () =>
+      (typeof window !== "undefined" &&
+        window.localStorage.getItem("vb_printer_model_query")) ||
+      ""
+  );
+  const [matchedProfile, setMatchedProfile] = useState<PrinterModelProfile | null>(null);
+  const [matchConfidence, setMatchConfidence] = useState<string>("");
+  const [lookingUp, setLookingUp] = useState(false);
+
   const paperWidthMm = usePaperWidthMm();
   const paperLabel = formatPaperWidthLabel(paperWidthMm);
   const [autoPrint, setAutoPrint] = useState(() =>
@@ -80,6 +114,31 @@ export function UsbPrinterSetupModal({
     onConnectedRef.current = onConnected;
   }, [onConnected]);
 
+  const runLiveLookup = useCallback(
+    async (opts: {
+      query?: string;
+      vid?: string | null;
+      pid?: string | null;
+      printerName?: string | null;
+      applyRecommended?: boolean;
+    }) => {
+      setLookingUp(true);
+      try {
+        const res = await lookupLivePrinterProfile(opts);
+        setMatchedProfile(res.matched);
+        setMatchConfidence(res.confidence);
+        if (opts.applyRecommended !== false) {
+          setPrintMode(res.matched.recommendedMode);
+          setSavedPaperWidthMm(res.matched.paperWidthMm);
+        }
+        return res;
+      } finally {
+        setLookingUp(false);
+      }
+    },
+    []
+  );
+
   const pickBestDefaultPrinter = useCallback((list: WindowsPrinterEntry[]) => {
     const best = pickBestThermalWindowsPrinter(
       list,
@@ -92,61 +151,82 @@ export function UsbPrinterSetupModal({
     return null;
   }, []);
 
-  const loadLocalPrinters = useCallback(async (silent = false) => {
-    if (!silent) {
-      setLoading(true);
-      setStatusMsg(null);
-    }
-    const result = await autoConnectUsbThermalPrinter({ allowPrompt: true });
-    if (result.source !== "NONE") {
-      setConnectionSource(result.source);
-      setPrinters(
-        [...result.printers].sort((a, b) => {
-          const aThermal = isLikelyThermalWindowsPrinter(a) ? 0 : 1;
-          const bThermal = isLikelyThermalWindowsPrinter(b) ? 0 : 1;
-          return aThermal - bThermal;
-        })
-      );
-      const best = pickBestDefaultPrinter(result.printers);
-      if (best) {
-        const mode = getSavedWindowsPrinter()?.mode ?? "RAW";
-        setPrintMode(mode);
-        setSavedWindowsPrinter(best.Name, mode);
-        setAutoPrint(true);
-        if (!silent || lastConnectedNameRef.current !== best.Name) {
-          setStatusMsg({
-            ok: true,
-            text: `Connected "${best.Name}" automatically — Auto-Print ON ✓`,
+  const loadLocalPrinters = useCallback(
+    async (silent = false) => {
+      if (!silent) {
+        setLoading(true);
+        setStatusMsg(null);
+      }
+      const result = await autoConnectUsbThermalPrinter({ allowPrompt: true });
+      setUsbDevices(result.usbDevices || []);
+      const firstUsb = result.usbDevices?.find((d) => d.present) || result.usbDevices?.[0];
+
+      if (result.source !== "NONE") {
+        setConnectionSource(result.source);
+        setPrinters(
+          [...result.printers].sort((a, b) => {
+            const aThermal = isLikelyThermalWindowsPrinter(a) ? 0 : 1;
+            const bThermal = isLikelyThermalWindowsPrinter(b) ? 0 : 1;
+            return aThermal - bThermal;
+          })
+        );
+        const best = pickBestDefaultPrinter(result.printers);
+        if (!silent) {
+          void runLiveLookup({
+            query: modelQuery || firstUsb?.friendlyName || best?.Name || undefined,
+            vid: firstUsb?.vid,
+            pid: firstUsb?.pid,
+            printerName: best?.Name,
+            applyRecommended: !best,
           });
         }
-        if (lastConnectedNameRef.current !== best.Name) {
-          lastConnectedNameRef.current = best.Name;
-          onConnectedRef.current?.(best.Name);
+        if (best) {
+          const mode = getSavedWindowsPrinter()?.mode ?? "RAW";
+          setPrintMode(mode);
+          setSavedWindowsPrinter(best.Name, mode);
+          setAutoPrint(true);
+          if (!silent || lastConnectedNameRef.current !== best.Name) {
+            setStatusMsg({
+              ok: true,
+              text: `Connected "${best.Name}" automatically — Auto-Print ON ✓`,
+            });
+          }
+          if (lastConnectedNameRef.current !== best.Name) {
+            lastConnectedNameRef.current = best.Name;
+            onConnectedRef.current?.(best.Name);
+          }
+        } else {
+          lastConnectedNameRef.current = null;
+          setStatusMsg({
+            ok: false,
+            text:
+              result.error ||
+              "USB Bridge is running. Plug in your printer or enter your Printer Model # below to auto-install its Windows driver.",
+          });
         }
-      } else {
-        lastConnectedNameRef.current = null;
-        setStatusMsg({
-          ok: false,
-          text:
-            result.error ||
-            "USB Bridge is running, but the PeriPeri / 4BARCODE printer is not plugged in.",
+        setLoading(false);
+        return;
+      }
+
+      lastConnectedNameRef.current = null;
+      setConnectionSource("BROWSER_OFFICIAL");
+      setPrinters([]);
+      if (!silent) {
+        void runLiveLookup({
+          query: modelQuery || undefined,
+          applyRecommended: Boolean(modelQuery),
         });
       }
+      setStatusMsg({
+        ok: false,
+        text:
+          result.error ||
+          "USB Printer Bridge is not running. Download & run BillBadshah-USB-Bridge.bat once, then click Refresh.",
+      });
       setLoading(false);
-      return;
-    }
-
-    lastConnectedNameRef.current = null;
-    setConnectionSource("BROWSER_OFFICIAL");
-    setPrinters([]);
-    setStatusMsg({
-      ok: false,
-      text:
-        result.error ||
-        "USB Printer Bridge is not running. Download and run the helper once, then click Refresh.",
-    });
-    setLoading(false);
-  }, [pickBestDefaultPrinter]);
+    },
+    [modelQuery, pickBestDefaultPrinter, runLiveLookup]
+  );
 
   useEffect(() => {
     if (!open) return;
@@ -156,7 +236,7 @@ export function UsbPrinterSetupModal({
     }, 0);
     const timer = window.setInterval(() => {
       void loadLocalPrinters(true);
-    }, 5000);
+    }, 6000);
     return () => {
       window.clearTimeout(start);
       window.clearInterval(timer);
@@ -179,9 +259,65 @@ export function UsbPrinterSetupModal({
     onConnected?.(name);
   }
 
+  async function handleModelLookup(customModel?: string) {
+    const q = (customModel ?? modelQuery).trim();
+    if (customModel) setModelQuery(customModel);
+    if (typeof window !== "undefined" && q) {
+      window.localStorage.setItem("vb_printer_model_query", q);
+    }
+    const usbDev = usbDevices.find((d) => d.present) || usbDevices[0];
+    await runLiveLookup({
+      query: q || undefined,
+      vid: usbDev?.vid,
+      pid: usbDev?.pid,
+      printerName: selectedPrinter || undefined,
+      applyRecommended: true,
+    });
+  }
+
+  async function handleAutoSetupDriverAndConnect() {
+    setBusyAction(true);
+    setStatusMsg(null);
+    try {
+      const targetModel =
+        modelQuery.trim() ||
+        matchedProfile?.modelName ||
+        selectedPrinter ||
+        "Thermal POS Printer";
+      if (typeof window !== "undefined") {
+        window.localStorage.setItem("vb_printer_model_query", targetModel);
+      }
+      const res = await autoSetupPrinterViaBridge({
+        modelName: targetModel,
+        preferredQueue: selectedPrinter || undefined,
+        paperWidthMm,
+        mode: printMode,
+      });
+      if (res.ok && res.printerName) {
+        setSelectedPrinter(res.printerName);
+        setAutoPrint(true);
+        setStatusMsg({
+          ok: true,
+          text: `${res.message || `Connected "${res.printerName}"`} (${paperWidthMm}mm · ${printMode}) ✓`,
+        });
+        onConnected?.(res.printerName);
+        await loadLocalPrinters(true);
+      } else {
+        setStatusMsg({
+          ok: false,
+          text:
+            res.error ||
+            "Could not auto-bind printer. Download & run BillBadshah-USB-Bridge.bat once with your USB printer plugged in.",
+        });
+      }
+    } finally {
+      setBusyAction(false);
+    }
+  }
+
   async function handleLocalSpoolerTestPrint() {
     if (!selectedPrinter) {
-      setStatusMsg({ ok: false, text: "Select a printer from the list first." });
+      setStatusMsg({ ok: false, text: "Select or Auto-Connect a printer first." });
       return;
     }
     setBusyAction(true);
@@ -201,7 +337,7 @@ export function UsbPrinterSetupModal({
       if (
         res.needsModeConfirm &&
         window.confirm(
-          `${res.error}\n\nOK = Haan, Receipt mode me hai — test print karo\nCancel = Print mat karo`
+          `${res.error}\n\nOK = Yes, Printer is in Receipt mode — Print test receipt\nCancel = Do not print`
         )
       ) {
         res = await send(true);
@@ -258,10 +394,10 @@ export function UsbPrinterSetupModal({
             <Printer className="h-5 w-5 text-emerald-400" />
             <div>
               <h3 className="text-sm font-bold">
-                PeriPeri / USB Thermal Printer Setup
+                Smart Universal Printer Auto-Connect
               </h3>
               <p className="text-[11px] text-slate-300">
-                100% Official Windows + Browser Printing (No Blocked Scripts)
+                Supports Xprinter, TVS, Epson, Everycom, Rongta, PeriPeri, Gprinter, Hoin, RetSol &amp; TSC
               </p>
             </div>
           </div>
@@ -274,7 +410,7 @@ export function UsbPrinterSetupModal({
           </button>
         </div>
 
-        <div className="no-print max-h-[80vh] space-y-4 overflow-y-auto p-5 text-xs">
+        <div className="no-print max-h-[82vh] space-y-3.5 overflow-y-auto p-5 text-xs">
           {statusMsg && (
             <div
               className={`rounded-xl border px-3 py-2 font-semibold ${
@@ -286,6 +422,77 @@ export function UsbPrinterSetupModal({
               {statusMsg.text}
             </div>
           )}
+
+          {/* Universal Model Lookup Box */}
+          <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 font-extrabold text-slate-800">
+                <Search className="h-3.5 w-3.5 text-emerald-600" />
+                Model Number Auto-Detect &amp; Live Driver Match
+              </div>
+              {matchedProfile && (
+                <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                  {matchedProfile.brand} · {matchConfidence}
+                </span>
+              )}
+            </div>
+            <div className="flex gap-1.5">
+              <input
+                value={modelQuery}
+                onChange={(e) => setModelQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    void handleModelLookup();
+                  }
+                }}
+                placeholder="Enter model # e.g. XP-80C, TVS RP-3200, TM-T82, EC-58, 4BARCODE..."
+                className="flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold outline-none focus:border-emerald-500"
+              />
+              <button
+                type="button"
+                disabled={lookingUp}
+                onClick={() => void handleModelLookup()}
+                className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-3 py-1.5 font-bold text-white hover:bg-slate-800 cursor-pointer"
+              >
+                {lookingUp ? <Loader2 className="h-3 w-3 animate-spin" /> : <Search className="h-3 w-3" />}
+                Lookup
+              </button>
+            </div>
+            <div className="flex flex-wrap gap-1">
+              {QUICK_MODELS.map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => void handleModelLookup(m)}
+                  className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold cursor-pointer ${
+                    modelQuery.toLowerCase() === m.toLowerCase()
+                      ? "border-emerald-600 bg-emerald-600 text-white"
+                      : "border-slate-200 bg-white text-slate-700 hover:border-emerald-400"
+                  }`}
+                >
+                  {m}
+                </button>
+              ))}
+            </div>
+
+            {matchedProfile && (
+              <div className="rounded-lg border border-emerald-200 bg-white p-2.5 space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="font-extrabold text-slate-900">{matchedProfile.modelName}</div>
+                  <a
+                    href={matchedProfile.officialDriverUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 rounded bg-sky-50 px-2 py-0.5 text-[10px] font-bold text-sky-700 hover:bg-sky-100"
+                  >
+                    Vendor Driver <ExternalLink className="h-2.5 w-2.5" />
+                  </a>
+                </div>
+                <div className="text-[10.5px] text-slate-600">{matchedProfile.setupNotes}</div>
+              </div>
+            )}
+          </div>
 
           {/* Roll Size & Auto-Print Preference */}
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -312,29 +519,66 @@ export function UsbPrinterSetupModal({
           </div>
 
           {loading ? (
-            <div className="flex items-center justify-center gap-2 py-8 text-slate-500">
+            <div className="flex items-center justify-center gap-2 py-6 text-slate-500">
               <Loader2 className="h-4 w-4 animate-spin text-emerald-600" />
-              Checking Printer Connection...
+              Scanning USB &amp; Printer Drivers...
             </div>
           ) : connectionSource !== "BROWSER_OFFICIAL" ? (
-            <div className="space-y-3">
-              <div className="flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2">
+            <div className="space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2">
                 <div className="flex items-center gap-2 font-bold text-emerald-900">
                   <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-                  Direct Windows Spooler Connected ✓
+                  Windows Print Bridge Connected ✓
                 </div>
-                <button
-                  type="button"
-                  onClick={() => void loadLocalPrinters(false)}
-                  className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-white px-2.5 py-1 font-semibold text-emerald-800 hover:bg-emerald-50 cursor-pointer"
-                >
-                  <RefreshCw className="h-3 w-3" />
-                  Refresh
-                </button>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={busyAction}
+                    onClick={() => void handleAutoSetupDriverAndConnect()}
+                    className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 font-bold text-white hover:bg-emerald-700 cursor-pointer"
+                  >
+                    <Sparkles className="h-3 w-3" />
+                    Auto-Install Driver &amp; Connect
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void loadLocalPrinters(false)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-white px-2.5 py-1 font-semibold text-emerald-800 hover:bg-emerald-50 cursor-pointer"
+                  >
+                    <RefreshCw className="h-3 w-3" />
+                    Refresh
+                  </button>
+                </div>
               </div>
 
+              {usbDevices.length > 0 && (
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-2 space-y-1">
+                  <div className="text-[10px] font-bold uppercase text-slate-400">
+                    Detected USB / COM Devices ({usbDevices.length})
+                  </div>
+                  <div className="grid gap-1 sm:grid-cols-2">
+                    {usbDevices.slice(0, 4).map((d, idx) => (
+                      <button
+                        key={`${d.instanceId || d.friendlyName}-${idx}`}
+                        type="button"
+                        onClick={() => void handleModelLookup(d.friendlyName)}
+                        className="flex items-center justify-between rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-left hover:border-emerald-400 cursor-pointer"
+                      >
+                        <div className="min-w-0">
+                          <div className="truncate font-bold text-slate-800 text-[11px]">{d.friendlyName}</div>
+                          <div className="text-[9.5px] text-slate-500">
+                            {d.vid ? `VID:${d.vid} PID:${d.pid || "?"}` : d.pnpClass} {d.portName ? `· ${d.portName}` : ""}
+                          </div>
+                        </div>
+                        <Cpu className={`h-3.5 w-3.5 shrink-0 ${d.hasDriver ? "text-emerald-600" : "text-amber-500"}`} />
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {printers.length > 0 && (
-                <div className="max-h-44 space-y-1.5 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50 p-2">
+                <div className="max-h-40 space-y-1.5 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50 p-2">
                   {printers.map((p) => {
                     const isLikelyThermal = isLikelyThermalWindowsPrinter(p);
                     const isSel = selectedPrinter === p.Name;
@@ -431,17 +675,14 @@ export function UsbPrinterSetupModal({
               </div>
             </div>
           ) : (
-            /* Bridge missing: live HTTPS cannot see Windows USB printers without the local helper */
             <div className="space-y-3">
               <div className="rounded-xl border border-amber-200 bg-amber-50 p-3.5 space-y-2.5">
                 <div className="text-xs font-extrabold text-amber-950">
-                  USB Printer Bridge is required for live billbadshah.in
+                  1-Time USB Printer Bridge Setup (For Live billbadshah.in Auto-Driver &amp; Direct Print)
                 </div>
                 <p className="text-[11px] text-amber-900">
-                  Windows already has your PeriPeri / 4BARCODE driver, but the
-                  website cannot talk to USB directly. Run the helper once — it
-                  starts automatically every time this laptop turns on, and the
-                  PWA reconnects as soon as the USB cable is plugged in.
+                  Chrome cannot talk directly to Windows USB printer queues without this local helper.
+                  Download and run it once — it auto-detects ALL brands, installs Windows RAW drivers automatically if needed, and starts on every boot.
                 </p>
                 <div className="flex flex-wrap items-center gap-2">
                   <a
@@ -449,7 +690,7 @@ export function UsbPrinterSetupModal({
                     download="BillBadshah-USB-Bridge.bat"
                     className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-2 font-bold text-white hover:bg-slate-800"
                   >
-                    Download USB Bridge
+                    Download USB Bridge (v8 Auto-Setup)
                   </a>
                   <button
                     type="button"
@@ -461,38 +702,27 @@ export function UsbPrinterSetupModal({
                   </button>
                 </div>
               </div>
+
               <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3.5 space-y-2.5">
                 <div className="flex items-start gap-2">
                   <ShieldCheck className="h-4 w-4 text-emerald-700 shrink-0 mt-0.5" />
                   <div>
                     <div className="text-xs font-extrabold text-emerald-950">
-                      Official Windows USB Printer Setup (1-Time, No Unverified Files)
+                      Or Use Official Windows Browser Print (Zero Helper Required)
                     </div>
                     <p className="mt-0.5 text-[11px] text-emerald-900">
-                      Works cleanly with <strong>Windows 11 Smart App Control</strong>{" "}
-                      &amp; your official <strong>PeriPeri Driver</strong> — zero
-                      security warnings for clients.
+                      Works cleanly with any Windows printer driver or use the{" "}
+                      <strong>BillBadshah POS Desktop (.exe)</strong> app for zero-bridge native printing.
                     </p>
                   </div>
                 </div>
 
-                <ol className="list-decimal pl-4 space-y-1.5 text-[11px] text-emerald-950">
+                <ol className="list-decimal pl-4 space-y-1 text-[11px] text-emerald-950">
                   <li>
-                    <strong>Install PeriPeri Driver</strong> on the laptop and
-                    connect the USB cable.
+                    Install your printer&apos;s driver (or click Vendor Driver above) and set it as default in Windows Printers &amp; scanners ({paperWidthMm}mm width).
                   </li>
                   <li>
-                    Open Windows <strong>Settings &rarr; Bluetooth &amp; devices &rarr; Printers &amp; scanners</strong>,
-                    click your <strong>PeriPeri Printer</strong> &rarr;{" "}
-                    <strong>Set as default</strong> (Printing Preferences me
-                    paper width <strong>{paperWidthMm}mm</strong>, height{" "}
-                    <strong>300mm</strong>, mode <strong>ESC/POS</strong>).
-                  </li>
-                  <li>
-                    <strong>For Silent Zero-Click Auto-Print (Optional):</strong>{" "}
-                    Right-click your Chrome/Edge desktop icon &rarr;{" "}
-                    <strong>Properties</strong> &rarr; in <strong>Target</strong>,
-                    add a space +{" "}
+                    <strong>Optional Silent Print:</strong> Add{" "}
                     <code className="rounded bg-white px-1.5 py-0.5 font-mono font-bold text-slate-900 border border-emerald-300">
                       --kiosk-printing
                     </code>{" "}
@@ -513,7 +743,7 @@ export function UsbPrinterSetupModal({
                         </>
                       )}
                     </button>{" "}
-                    &rarr; OK, then restart Chrome from that icon.
+                    to Chrome shortcut Target.
                   </li>
                 </ol>
 
@@ -539,7 +769,7 @@ export function UsbPrinterSetupModal({
               className="flex w-full items-center justify-between py-1 text-[11px] font-bold text-slate-500 hover:text-slate-800 cursor-pointer"
             >
               <span>
-                Advanced Hardware (Virtual COM Port / Bluetooth BLE)
+                Advanced Hardware (Virtual COM Port / Bluetooth BLE / WinUSB)
               </span>
               {showAdvanced ? (
                 <ChevronUp className="h-4 w-4" />
@@ -551,8 +781,7 @@ export function UsbPrinterSetupModal({
             {showAdvanced && (
               <div className="mt-2 space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3">
                 <p className="text-[10.5px] text-slate-500">
-                  Use only if your printer uses a Serial COM port or Bluetooth BLE
-                  without a Windows Printer Driver.
+                  Use if your printer uses a direct Serial COM port or Bluetooth BLE without a Windows print queue.
                 </p>
                 <div className="flex flex-wrap gap-2">
                   {isWebSerialSupported() && (
@@ -626,7 +855,6 @@ export function UsbPrinterSetupModal({
         </div>
       </div>
 
-      {/* Printable test slip at the saved paper width when no invoice modal is open */}
       {!hasActiveInvoice && connectionSource === "BROWSER_OFFICIAL" && (
         <div id="printable-area" className="hidden print:block">
           <style>{`@media print { @page { size: ${paperWidthMm}mm auto; margin: 0; } }`}</style>
