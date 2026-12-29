@@ -40,6 +40,19 @@ export function PurchasesClient({
   const [lines, setLines] = useState<PurchaseLineDraft[]>([]);
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [purchaseSearch, setPurchaseSearch] = useState("");
+  const [purchaseFilter, setPurchaseFilter] = useState<"ALL" | "DUE" | "PAID">("ALL");
+
+  const filteredPurchases = purchases.filter((p) => {
+    if (purchaseFilter === "DUE" && p.dueAmount <= 0) return false;
+    if (purchaseFilter === "PAID" && p.dueAmount > 0) return false;
+    const q = purchaseSearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      p.purchaseNo.toLowerCase().includes(q) ||
+      p.supplierName.toLowerCase().includes(q)
+    );
+  });
 
   const filteredProducts = products
     .filter((p) => {
@@ -396,11 +409,44 @@ export function PurchasesClient({
 
           {/* Right: Recent Purchases */}
           <div className="rounded-2xl border border-slate-200 bg-white shadow-xs overflow-hidden">
-            <div className="border-b border-slate-100 bg-slate-50 px-4 py-3 text-xs font-bold text-slate-700">
-              Recent Purchase Bills ({purchases.length})
+            <div className="space-y-2 border-b border-slate-100 bg-slate-50 px-4 py-3">
+              <div className="flex items-center justify-between text-xs font-bold text-slate-700">
+                <span>
+                  Purchase Bills ({filteredPurchases.length} of {purchases.length})
+                </span>
+                <div className="flex gap-1 text-[10px]">
+                  {(
+                    [
+                      { key: "ALL", label: "All" },
+                      { key: "DUE", label: "Due" },
+                      { key: "PAID", label: "Paid ✓" },
+                    ] as const
+                  ).map((pf) => (
+                    <button
+                      key={pf.key}
+                      type="button"
+                      onClick={() => setPurchaseFilter(pf.key)}
+                      className={`rounded px-2 py-0.5 font-bold cursor-pointer ${
+                        purchaseFilter === pf.key
+                          ? "bg-slate-900 text-white"
+                          : "border border-slate-200 bg-white text-slate-600"
+                      }`}
+                    >
+                      {pf.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <input
+                type="text"
+                value={purchaseSearch}
+                onChange={(e) => setPurchaseSearch(e.target.value)}
+                placeholder="Filter by Bill No or Supplier..."
+                className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] outline-none focus:border-emerald-600"
+              />
             </div>
             <div className="divide-y divide-slate-100 max-h-[540px] overflow-y-auto">
-              {purchases.map((p) => (
+              {filteredPurchases.map((p) => (
                 <div key={p.id} className="p-3.5 text-xs hover:bg-slate-50">
                   <div className="flex items-center justify-between font-bold text-slate-900">
                     <span>
@@ -417,9 +463,9 @@ export function PurchasesClient({
                   </div>
                 </div>
               ))}
-              {purchases.length === 0 && (
+              {filteredPurchases.length === 0 && (
                 <div className="py-12 text-center text-xs text-slate-400">
-                  No purchase bills recorded yet.
+                  No purchase bills match filter.
                 </div>
               )}
             </div>

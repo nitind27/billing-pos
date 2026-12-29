@@ -239,6 +239,7 @@ export interface BusinessCategoryFeatures {
   enableBarcodeTags?: boolean;
   barcodePrefix: string;
   customUnits?: string[];
+  customCategories?: string[];
 }
 
 export interface BusinessCategoryDTO {

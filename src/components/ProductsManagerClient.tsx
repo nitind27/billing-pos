@@ -31,7 +31,12 @@ import type {
   StockMovementDTO,
   StoreDTO,
 } from "@/types/pos";
-import { isWeightUnit, normalizeCustomUnits, resolveStoreCategoryMeta } from "@/lib/categories";
+import {
+  isWeightUnit,
+  normalizeCustomCategories,
+  normalizeCustomUnits,
+  resolveStoreCategoryMeta,
+} from "@/lib/categories";
 import { formatDateTime, formatINR, generateBarcodeValue } from "@/lib/format";
 import { downloadStockCsv } from "@/lib/stock-export";
 import { playScanBeep } from "@/lib/sound";
@@ -59,6 +64,40 @@ interface StockSummary {
   lowStockCount: number;
   outOfStockCount: number;
   stockValue: number;
+  expiredCount?: number;
+  exp7Count?: number;
+  exp15Count?: number;
+  exp30Count?: number;
+}
+
+type ExpiryFilterType = "ALL" | "EXPIRED" | "7D" | "15D" | "30D";
+type ProductSortType =
+  | "CATEGORY_ASC"
+  | "NAME_ASC"
+  | "NAME_DESC"
+  | "STOCK_ASC"
+  | "STOCK_DESC"
+  | "PRICE_ASC"
+  | "PRICE_DESC"
+  | "NEWEST";
+
+function getExpiryBadge(expiryDate?: string | null): {
+  label: string;
+  tone: "expired" | "urgent" | "warn" | "normal";
+} | null {
+  if (!expiryDate) return null;
+  const parsed = new Date(expiryDate);
+  if (Number.isNaN(parsed.getTime())) return null;
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const exp = new Date(parsed);
+  exp.setHours(23, 59, 59, 999);
+  const daysLeft = Math.ceil((exp.getTime() - today.getTime()) / (24 * 60 * 60 * 1000));
+  if (daysLeft < 0) return { label: `EXPIRED (${expiryDate.slice(0, 10)})`, tone: "expired" };
+  if (daysLeft <= 7) return { label: `Exp in ${daysLeft}d`, tone: "urgent" };
+  if (daysLeft <= 15) return { label: `Exp in ${daysLeft}d`, tone: "warn" };
+  if (daysLeft <= 30) return { label: `Exp in ${daysLeft}d`, tone: "warn" };
+  return { label: `Exp: ${expiryDate.slice(0, 7)}`, tone: "normal" };
 }
 
 interface ProductsManagerClientProps {
@@ -115,6 +154,107 @@ export function ProductsManagerClient({
   const [addUnitOpen, setAddUnitOpen] = useState(false);
   const [newUnitDraft, setNewUnitDraft] = useState("");
   const [savingUnit, setSavingUnit] = useState(false);
+
+  const [customCategories, setCustomCategories] = useState<string[]>(() => {
+    const fromStore = normalizeCustomCategories(
+      store.categoryFeatures?.customCategories
+    );
+    if (typeof window !== "undefined") {
+      try {
+        const raw = window.localStorage.getItem(`bb_custom_categories_${store.id}`);
+        if (raw) {
+          return Array.from(
+            new Set([...fromStore, ...normalizeCustomCategories(JSON.parse(raw))])
+          );
+        }
+      } catch {
+        // ignore storage errors
+      }
+    }
+    return fromStore;
+  });
+  const [addCatOpen, setAddCatOpen] = useState(false);
+  const [newCatDraft, setNewCatDraft] = useState("");
+  const [savingCat, setSavingCat] = useState(false);
+
+  async function handleAddCustomCategory() {
+    const clean = newCatDraft.trim().slice(0, 40);
+    if (!clean) return;
+    setSavingCat(true);
+    try {
+      const nextLocal = Array.from(new Set([...customCategories, clean]));
+      setCustomCategories(nextLocal);
+      try {
+        window.localStorage.setItem(
+          `bb_custom_categories_${store.id}`,
+          JSON.stringify(nextLocal)
+        );
+      } catch {
+        // ignore storage errors
+      }
+      setForm((f) => ({ ...f, category: clean }));
+      setNewCatDraft("");
+      setAddCatOpen(false);
+
+      if (typeof navigator === "undefined" || navigator.onLine) {
+        const res = await fetch("/api/pos/categories", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ category: clean }),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (Array.isArray(data.customCategories)) {
+            setCustomCategories(data.customCategories);
+            try {
+              window.localStorage.setItem(
+                `bb_custom_categories_${store.id}`,
+                JSON.stringify(data.customCategories)
+              );
+            } catch {
+              // ignore storage errors
+            }
+          }
+        }
+      }
+    } finally {
+      setSavingCat(false);
+    }
+  }
+
+  async function handleRemoveCustomCategory(catToRemove: string) {
+    const nextLocal = customCategories.filter((c) => c !== catToRemove);
+    setCustomCategories(nextLocal);
+    try {
+      window.localStorage.setItem(
+        `bb_custom_categories_${store.id}`,
+        JSON.stringify(nextLocal)
+      );
+    } catch {
+      // ignore storage errors
+    }
+    if (form.category === catToRemove) {
+      setForm((f) => ({
+        ...f,
+        category: catMeta.productCategories[0] || "General",
+      }));
+    }
+    if (categoryFilter === catToRemove) {
+      setCategoryFilter("ALL");
+    }
+    if (typeof navigator === "undefined" || navigator.onLine) {
+      const res = await fetch(
+        `/api/pos/categories?category=${encodeURIComponent(catToRemove)}`,
+        { method: "DELETE" }
+      );
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data.customCategories)) {
+          setCustomCategories(data.customCategories);
+        }
+      }
+    }
+  }
 
   async function handleAddCustomUnit() {
     const clean = newUnitDraft
@@ -204,6 +344,8 @@ export function ProductsManagerClient({
   const [stockStatus, setStockStatus] = useState<
     "ALL" | "IN_STOCK" | "LOW_STOCK" | "OUT_OF_STOCK"
   >("ALL");
+  const [expiryFilter, setExpiryFilter] = useState<ExpiryFilterType>("ALL");
+  const [sortBy, setSortBy] = useState<ProductSortType>("CATEGORY_ASC");
 
   const [modalOpen, setModalOpen] = useState(false);
   const [scannerOpen, setScannerOpen] = useState(false);
@@ -250,18 +392,44 @@ export function ProductsManagerClient({
 
   const displayedProducts = useMemo(() => {
     const snapProds = offlineSync?.snapshot?.products;
-    if (!snapProds || snapProds.length === 0) return products;
-    const snapMap = new Map(snapProds.map((p) => [p.id, p]));
-    const updated = products.map((p) => snapMap.get(p.id) ?? p);
-    if (!search.trim() && categoryFilter === "ALL" && stockStatus === "ALL" && page === 1) {
-      const existingIds = new Set(updated.map((p) => p.id));
-      const offlineExtras = snapProds.filter(
-        (p) => !existingIds.has(p.id) && p.id.startsWith("offline_prod_")
-      );
-      if (offlineExtras.length > 0) return [...offlineExtras, ...updated];
+    let base = products;
+    if (snapProds && snapProds.length > 0) {
+      const snapMap = new Map(snapProds.map((p) => [p.id, p]));
+      const updated = products.map((p) => snapMap.get(p.id) ?? p);
+      if (
+        !search.trim() &&
+        categoryFilter === "ALL" &&
+        stockStatus === "ALL" &&
+        expiryFilter === "ALL" &&
+        page === 1
+      ) {
+        const existingIds = new Set(updated.map((p) => p.id));
+        const offlineExtras = snapProds.filter(
+          (p) => !existingIds.has(p.id) && p.id.startsWith("offline_prod_")
+        );
+        base = offlineExtras.length > 0 ? [...offlineExtras, ...updated] : updated;
+      } else {
+        base = updated;
+      }
     }
-    return updated;
-  }, [offlineSync, products, search, categoryFilter, stockStatus, page]);
+    return base;
+  }, [offlineSync, products, search, categoryFilter, stockStatus, expiryFilter, page]);
+
+  const allCategoryOptions = useMemo(
+    () =>
+      Array.from(
+        new Set([...catMeta.productCategories, ...customCategories])
+      ),
+    [catMeta.productCategories, customCategories]
+  );
+
+  const mergedCategoryTabs = useMemo(() => {
+    const existing = new Set(categoryCounts.map((c) => c.category));
+    const extras: CategoryCount[] = customCategories
+      .filter((c) => !existing.has(c))
+      .map((category) => ({ category, count: 0, units: 0 }));
+    return [...categoryCounts, ...extras];
+  }, [categoryCounts, customCategories]);
 
   const [form, setForm] = useState({
     name: "",
@@ -296,6 +464,8 @@ export function ProductsManagerClient({
       q: string;
       category: string;
       status: string;
+      expiry: ExpiryFilterType;
+      sort: ProductSortType;
       pageNum: number;
       append: boolean;
     }) => {
@@ -303,11 +473,35 @@ export function ProductsManagerClient({
         const pool = offlineSync?.snapshot?.products ?? [];
         if (pool.length === 0) return;
         const ql = opts.q.trim().toLowerCase();
+        const nowStart = new Date();
+        nowStart.setHours(0, 0, 0, 0);
+        const dayMs = 24 * 60 * 60 * 1000;
         const filtered = pool.filter((p) => {
           if (opts.category !== "ALL" && p.category !== opts.category) return false;
           if (opts.status === "OUT_OF_STOCK" && p.stockQty > 0) return false;
           if (opts.status === "LOW_STOCK" && (p.stockQty <= 0 || p.stockQty > p.lowStockAt)) return false;
           if (opts.status === "IN_STOCK" && p.stockQty <= 0) return false;
+          if (opts.expiry !== "ALL") {
+            if (!p.expiryDate) return false;
+            const exp = new Date(p.expiryDate);
+            if (Number.isNaN(exp.getTime())) return false;
+            if (opts.expiry === "EXPIRED" && exp.getTime() >= nowStart.getTime()) return false;
+            if (opts.expiry === "7D") {
+              const lim = new Date(nowStart.getTime() + 7 * dayMs);
+              lim.setHours(23, 59, 59, 999);
+              if (exp.getTime() < nowStart.getTime() || exp.getTime() > lim.getTime()) return false;
+            }
+            if (opts.expiry === "15D") {
+              const lim = new Date(nowStart.getTime() + 15 * dayMs);
+              lim.setHours(23, 59, 59, 999);
+              if (exp.getTime() < nowStart.getTime() || exp.getTime() > lim.getTime()) return false;
+            }
+            if (opts.expiry === "30D") {
+              const lim = new Date(nowStart.getTime() + 30 * dayMs);
+              lim.setHours(23, 59, 59, 999);
+              if (exp.getTime() < nowStart.getTime() || exp.getTime() > lim.getTime()) return false;
+            }
+          }
           if (!ql) return true;
           return (
             p.name.toLowerCase().includes(ql) ||
@@ -315,6 +509,29 @@ export function ProductsManagerClient({
             p.barcode.toLowerCase().includes(ql) ||
             p.sku.toLowerCase().includes(ql)
           );
+        });
+        filtered.sort((a, b) => {
+          switch (opts.sort) {
+            case "NAME_ASC":
+              return a.name.localeCompare(b.name);
+            case "NAME_DESC":
+              return b.name.localeCompare(a.name);
+            case "STOCK_ASC":
+              return a.stockQty - b.stockQty;
+            case "STOCK_DESC":
+              return b.stockQty - a.stockQty;
+            case "PRICE_ASC":
+              return a.sellingPrice - b.sellingPrice;
+            case "PRICE_DESC":
+              return b.sellingPrice - a.sellingPrice;
+            case "NEWEST":
+              return 0;
+            default:
+              return (
+                a.category.localeCompare(b.category) ||
+                a.name.localeCompare(b.name)
+              );
+          }
         });
         setProducts(filtered.slice(0, opts.pageNum * PAGE_SIZE));
         setTotalCount(filtered.length);
@@ -335,6 +552,8 @@ export function ProductsManagerClient({
         if (opts.q.trim()) params.set("q", opts.q.trim());
         if (opts.category !== "ALL") params.set("category", opts.category);
         if (opts.status !== "ALL") params.set("stockStatus", opts.status);
+        if (opts.expiry !== "ALL") params.set("expiryFilter", opts.expiry);
+        if (opts.sort !== "CATEGORY_ASC") params.set("sort", opts.sort);
 
         const res = await fetch(`/api/pos/products?${params.toString()}`);
         if (!res.ok) {
@@ -364,6 +583,28 @@ export function ProductsManagerClient({
   );
 
   useEffect(() => {
+    if (typeof window === "undefined") return;
+    const sp = new URLSearchParams(window.location.search);
+    const st = sp.get("stockStatus");
+    const ex = sp.get("expiryFilter");
+    if (
+      st === "LOW_STOCK" ||
+      st === "OUT_OF_STOCK" ||
+      st === "IN_STOCK"
+    ) {
+      setStockStatus(st);
+    }
+    if (
+      ex === "EXPIRED" ||
+      ex === "7D" ||
+      ex === "15D" ||
+      ex === "30D"
+    ) {
+      setExpiryFilter(ex);
+    }
+  }, []);
+
+  useEffect(() => {
     if (isInitialMountRef.current) {
       isInitialMountRef.current = false;
       return;
@@ -373,18 +614,22 @@ export function ProductsManagerClient({
         q: search,
         category: categoryFilter,
         status: stockStatus,
+        expiry: expiryFilter,
+        sort: sortBy,
         pageNum: 1,
         append: false,
       });
     }, 180);
     return () => clearTimeout(timer);
-  }, [search, categoryFilter, stockStatus, fetchProductsPage]);
+  }, [search, categoryFilter, stockStatus, expiryFilter, sortBy, fetchProductsPage]);
 
   async function refreshCurrentView() {
     await fetchProductsPage({
       q: search,
       category: categoryFilter,
       status: stockStatus,
+      expiry: expiryFilter,
+      sort: sortBy,
       pageNum: 1,
       append: false,
     });
@@ -1359,7 +1604,7 @@ export function ProductsManagerClient({
           >
             All ({stockSummary.totalSkus})
           </button>
-          {categoryCounts.map((c) => (
+          {mergedCategoryTabs.map((c) => (
             <button
               key={c.category}
               type="button"
@@ -1375,9 +1620,9 @@ export function ProductsManagerClient({
           ))}
         </div>
 
-        {/* Search & Stock Status Filters */}
+        {/* Search, Stock Status, Expiry Window & Sort Filters */}
         <div className="flex flex-wrap items-center gap-2">
-          <div className="relative flex-1 min-w-[220px]">
+          <div className="relative flex-1 min-w-[200px]">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <input
               type="text"
@@ -1401,13 +1646,19 @@ export function ProductsManagerClient({
             />
           </div>
 
-          <div className="flex items-center gap-1 text-xs">
+          <div className="flex flex-wrap items-center gap-1 text-xs">
             {(
               [
                 { key: "ALL", label: "All Stock" },
                 { key: "IN_STOCK", label: "In Stock" },
-                { key: "LOW_STOCK", label: "Low Stock" },
-                { key: "OUT_OF_STOCK", label: "Out of Stock" },
+                {
+                  key: "LOW_STOCK",
+                  label: `Low Stock${stockSummary.lowStockCount ? ` (${stockSummary.lowStockCount})` : ""}`,
+                },
+                {
+                  key: "OUT_OF_STOCK",
+                  label: `Out${stockSummary.outOfStockCount ? ` (${stockSummary.outOfStockCount})` : ""}`,
+                },
               ] as const
             ).map((s) => (
               <button
@@ -1427,6 +1678,67 @@ export function ProductsManagerClient({
               </button>
             ))}
           </div>
+
+          {/* Sort Dropdown */}
+          <select
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value as ProductSortType)}
+            className="rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs font-semibold text-slate-700 outline-none focus:border-emerald-600"
+            title="Sort Products"
+          >
+            <option value="CATEGORY_ASC">Sort: Category</option>
+            <option value="NAME_ASC">Name: A → Z</option>
+            <option value="NAME_DESC">Name: Z → A</option>
+            <option value="STOCK_ASC">Stock: Low → High</option>
+            <option value="STOCK_DESC">Stock: High → Low</option>
+            <option value="PRICE_ASC">Price: Low → High</option>
+            <option value="PRICE_DESC">Price: High → Low</option>
+            <option value="NEWEST">Newest Added</option>
+          </select>
+        </div>
+
+        {/* Expiry Filter Bar (Expired / 7 Days / 15 Days / 1 Month) */}
+        <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+          <span className="font-bold text-slate-500">Expiry Filter:</span>
+          {(
+            [
+              { key: "ALL", label: "All Expiry", count: undefined },
+              {
+                key: "EXPIRED",
+                label: "Expired",
+                count: stockSummary.expiredCount,
+              },
+              { key: "7D", label: "Expiring ≤ 7d", count: stockSummary.exp7Count },
+              { key: "15D", label: "≤ 15 Days", count: stockSummary.exp15Count },
+              { key: "30D", label: "≤ 1 Month", count: stockSummary.exp30Count },
+            ] as const
+          ).map((ef) => (
+            <button
+              key={ef.key}
+              type="button"
+              onClick={() => setExpiryFilter(ef.key)}
+              className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 font-semibold transition cursor-pointer ${
+                expiryFilter === ef.key
+                  ? ef.key === "EXPIRED"
+                    ? "border-rose-600 bg-rose-600 text-white"
+                    : ef.key === "ALL"
+                    ? "border-slate-800 bg-slate-900 text-white"
+                    : "border-amber-600 bg-amber-500 text-white"
+                  : ef.key === "EXPIRED" && (ef.count ?? 0) > 0
+                  ? "border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100"
+                  : (ef.count ?? 0) > 0
+                  ? "border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100"
+                  : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+              }`}
+            >
+              {ef.label}
+              {typeof ef.count === "number" && ef.count > 0 && (
+                <span className="rounded-full bg-black/15 px-1.5 py-0 text-[10px] font-bold">
+                  {ef.count}
+                </span>
+              )}
+            </button>
+          ))}
         </div>
       </div>
 
@@ -1524,11 +1836,28 @@ export function ProductsManagerClient({
                               </span>
                             )}
                             {p.brand && <span>· {p.brand}</span>}
-                            {p.expiryDate && (
-                              <span className="text-slate-400">
-                                · Exp: {p.expiryDate.slice(0, 7)}
-                              </span>
-                            )}
+                            {(() => {
+                              const badge = getExpiryBadge(p.expiryDate);
+                              if (!badge) return null;
+                              return (
+                                <span
+                                  className={`rounded px-1.5 py-0.5 font-bold ${
+                                    badge.tone === "expired"
+                                      ? "bg-rose-100 text-rose-700"
+                                      : badge.tone === "urgent"
+                                      ? "bg-amber-100 text-amber-800"
+                                      : badge.tone === "warn"
+                                      ? "bg-yellow-50 text-yellow-800"
+                                      : "text-slate-400"
+                                  }`}
+                                >
+                                  {badge.label}
+                                </span>
+                              );
+                            })()}
+                            <span className="text-slate-400">
+                              · Alert ≤ {p.lowStockAt}
+                            </span>
                           </div>
                         </div>
                       </div>
@@ -1653,6 +1982,8 @@ export function ProductsManagerClient({
                   q: search,
                   category: categoryFilter,
                   status: stockStatus,
+                  expiry: expiryFilter,
+                  sort: sortBy,
                   pageNum: page + 1,
                   append: true,
                 })
@@ -2083,9 +2414,19 @@ export function ProductsManagerClient({
                 </div>
 
                 <div>
-                  <label className="mb-1 block font-semibold text-slate-700">
-                    Category
-                  </label>
+                  <div className="mb-1 flex items-center justify-between">
+                    <label className="font-semibold text-slate-700">
+                      Category
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setAddCatOpen((o) => !o)}
+                      className="inline-flex items-center gap-0.5 text-[11px] font-bold text-emerald-700 hover:underline cursor-pointer"
+                    >
+                      <Plus className="h-3 w-3" />
+                      Add Category
+                    </button>
+                  </div>
                   <select
                     value={form.category}
                     onChange={(e) =>
@@ -2093,12 +2434,59 @@ export function ProductsManagerClient({
                     }
                     className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-emerald-600"
                   >
-                    {catMeta.productCategories.map((c) => (
+                    {allCategoryOptions.map((c) => (
                       <option key={c} value={c}>
                         {c}
                       </option>
                     ))}
                   </select>
+
+                  {addCatOpen && (
+                    <div className="mt-1.5 flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50/70 p-2">
+                      <input
+                        type="text"
+                        value={newCatDraft}
+                        onChange={(e) => setNewCatDraft(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            void handleAddCustomCategory();
+                          }
+                        }}
+                        placeholder="e.g. Organic Oils, Baby Care"
+                        className="min-w-0 flex-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs outline-none focus:border-emerald-600"
+                      />
+                      <button
+                        type="button"
+                        disabled={savingCat || !newCatDraft.trim()}
+                        onClick={() => void handleAddCustomCategory()}
+                        className="rounded-md bg-emerald-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
+                      >
+                        {savingCat ? "..." : "Add"}
+                      </button>
+                    </div>
+                  )}
+
+                  {customCategories.length > 0 && (
+                    <div className="mt-1.5 flex flex-wrap gap-1">
+                      {customCategories.map((cc) => (
+                        <span
+                          key={cc}
+                          className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700"
+                        >
+                          {cc}
+                          <button
+                            type="button"
+                            onClick={() => void handleRemoveCustomCategory(cc)}
+                            className="text-slate-400 hover:text-rose-600 cursor-pointer"
+                            title={`Remove custom category "${cc}"`}
+                          >
+                            ×
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
                 </div>
 
                 {(feat.hasShortcodes || feat.enableTablesKot) && (
@@ -2410,7 +2798,22 @@ export function ProductsManagerClient({
                   />
                 </div>
 
-                {feat.hasExpiryBatch ? (
+                <div>
+                  <label className="mb-1 block font-semibold text-slate-700">
+                    Low Stock Alert At (Min Qty)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={form.lowStockAt}
+                    onChange={(e) =>
+                      setForm((f) => ({ ...f, lowStockAt: e.target.value }))
+                    }
+                    placeholder="e.g. 5"
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-emerald-600"
+                  />
+                </div>
+                {(feat.hasExpiryBatch || isGrocery || form.expiryDate) && (
                   <div>
                     <label className="mb-1 block font-semibold text-slate-700">
                       Expiry Date (Optional)
@@ -2420,21 +2823,6 @@ export function ProductsManagerClient({
                       value={form.expiryDate}
                       onChange={(e) =>
                         setForm((f) => ({ ...f, expiryDate: e.target.value }))
-                      }
-                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-emerald-600"
-                    />
-                  </div>
-                ) : (
-                  <div>
-                    <label className="mb-1 block font-semibold text-slate-700">
-                      Low Stock Alert At
-                    </label>
-                    <input
-                      type="number"
-                      min={0}
-                      value={form.lowStockAt}
-                      onChange={(e) =>
-                        setForm((f) => ({ ...f, lowStockAt: e.target.value }))
                       }
                       className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-emerald-600"
                     />

@@ -52,6 +52,21 @@ export function ExpensesCashbookClient({
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [filterSearch, setFilterSearch] = useState("");
+  const [filterCategory, setFilterCategory] = useState("ALL");
+  const [filterMode, setFilterMode] = useState("ALL");
+
+  const filteredExpenses = expenses.filter((ex) => {
+    if (filterCategory !== "ALL" && ex.category !== filterCategory) return false;
+    if (filterMode !== "ALL" && ex.paymentMode !== filterMode) return false;
+    const q = filterSearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      ex.title.toLowerCase().includes(q) ||
+      ex.category.toLowerCase().includes(q) ||
+      (ex.note || "").toLowerCase().includes(q)
+    );
+  });
 
   async function reload() {
     const res = await fetch("/api/pos/expenses?days=60");
@@ -258,11 +273,44 @@ export function ExpensesCashbookClient({
 
           {/* Expense History List */}
           <div className="lg:col-span-2 rounded-2xl border border-slate-200 bg-white shadow-xs overflow-hidden">
-            <div className="border-b border-slate-100 bg-slate-50 px-4 py-3 text-xs font-bold text-slate-700">
-              Recent Expenses (Last 60 Days)
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-slate-50 px-4 py-3">
+              <div className="text-xs font-bold text-slate-700">
+                Expenses ({filteredExpenses.length} of {expenses.length})
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                <input
+                  type="text"
+                  value={filterSearch}
+                  onChange={(e) => setFilterSearch(e.target.value)}
+                  placeholder="Search title / note..."
+                  className="w-36 rounded-lg border border-slate-300 bg-white px-2.5 py-1 outline-none focus:border-emerald-600"
+                />
+                <select
+                  value={filterCategory}
+                  onChange={(e) => setFilterCategory(e.target.value)}
+                  className="rounded-lg border border-slate-300 bg-white px-2 py-1 font-semibold outline-none"
+                >
+                  <option value="ALL">All Categories</option>
+                  {EXPENSE_CATEGORIES.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  value={filterMode}
+                  onChange={(e) => setFilterMode(e.target.value)}
+                  className="rounded-lg border border-slate-300 bg-white px-2 py-1 font-semibold outline-none"
+                >
+                  <option value="ALL">All Modes</option>
+                  <option value="CASH">Cash</option>
+                  <option value="UPI">UPI</option>
+                  <option value="CARD">Card</option>
+                </select>
+              </div>
             </div>
             <div className="divide-y divide-slate-100 max-h-[520px] overflow-y-auto">
-              {expenses.map((ex) => (
+              {filteredExpenses.map((ex) => (
                 <div
                   key={ex.id}
                   className="flex items-center justify-between gap-3 px-4 py-3 text-xs hover:bg-slate-50"
@@ -289,9 +337,9 @@ export function ExpensesCashbookClient({
                   </div>
                 </div>
               ))}
-              {expenses.length === 0 && (
+              {filteredExpenses.length === 0 && (
                 <div className="py-12 text-center text-xs text-slate-400">
-                  No expenses recorded yet.
+                  No expenses match current filter.
                 </div>
               )}
             </div>

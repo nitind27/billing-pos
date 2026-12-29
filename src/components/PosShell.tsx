@@ -38,6 +38,7 @@ import {
 import { BRAND_CONFIG } from "@/lib/brand";
 import { BrandLogo } from "@/components/BrandLogo";
 import { DemoVerticalBar } from "@/components/DemoVerticalBar";
+import { HeaderNotificationBell } from "@/components/HeaderNotificationBell";
 import { HeaderPrinterButton } from "@/components/HeaderPrinterButton";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { AuthUserDTO, BusinessCategoryDTO, StoreDTO } from "@/types/pos";
@@ -345,6 +346,7 @@ export function PosShell({
         </div>
 
         <div className="flex items-center gap-2">
+          <HeaderNotificationBell />
           <HeaderPrinterButton store={store} />
           <HeaderScannerButton />
           <HeaderSyncButton fallbackOnline={online} />

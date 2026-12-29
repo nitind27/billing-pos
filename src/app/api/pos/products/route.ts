@@ -19,12 +19,51 @@ export async function GET(request: Request) {
   const category = searchParams.get("category")?.trim() ?? "";
   const size = searchParams.get("size")?.trim() ?? "";
   const stockStatus = searchParams.get("stockStatus")?.trim() ?? "ALL";
+  const expiryFilter = searchParams.get("expiryFilter")?.trim() ?? "ALL";
+  const sort = searchParams.get("sort")?.trim() ?? "CATEGORY_ASC";
   const includeInactive = searchParams.get("includeInactive") === "true";
   const page = Math.max(1, Number(searchParams.get("page") ?? 1) || 1);
   const limit = Math.min(
     100,
     Math.max(10, Number(searchParams.get("limit") ?? 30) || 30)
   );
+
+  const now = new Date();
+  const todayStart = new Date(now);
+  todayStart.setHours(0, 0, 0, 0);
+  const d7End = new Date(todayStart.getTime() + 7 * 86400000 + 86399999);
+  const d15End = new Date(todayStart.getTime() + 15 * 86400000 + 86399999);
+  const d30End = new Date(todayStart.getTime() + 30 * 86400000 + 86399999);
+
+  const expiryWhere: Prisma.ProductWhereInput =
+    expiryFilter === "EXPIRED"
+      ? { expiryDate: { lt: todayStart } }
+      : expiryFilter === "7D"
+      ? { expiryDate: { gte: todayStart, lte: d7End } }
+      : expiryFilter === "15D"
+      ? { expiryDate: { gte: todayStart, lte: d15End } }
+      : expiryFilter === "30D"
+      ? { expiryDate: { gte: todayStart, lte: d30End } }
+      : {};
+
+  const orderBy: Prisma.ProductOrderByWithRelationInput[] =
+    sort === "NAME_ASC"
+      ? [{ name: "asc" }]
+      : sort === "NAME_DESC"
+      ? [{ name: "desc" }]
+      : sort === "STOCK_ASC"
+      ? [{ stockQty: "asc" }, { name: "asc" }]
+      : sort === "STOCK_DESC"
+      ? [{ stockQty: "desc" }, { name: "asc" }]
+      : sort === "PRICE_ASC"
+      ? [{ sellingPrice: "asc" }, { name: "asc" }]
+      : sort === "PRICE_DESC"
+      ? [{ sellingPrice: "desc" }, { name: "asc" }]
+      : sort === "NEWEST"
+      ? [{ createdAt: "desc" }]
+      : stockStatus === "LOW_STOCK"
+      ? [{ stockQty: "asc" }, { name: "asc" }]
+      : [{ category: "asc" }, { name: "asc" }];
 
   const baseWhere: Prisma.ProductWhereInput = {
     storeId,
@@ -33,6 +72,7 @@ export async function GET(request: Request) {
     ...(size && size !== "ALL" ? { size } : {}),
     ...(stockStatus === "OUT_OF_STOCK" ? { stockQty: { lte: 0 } } : {}),
     ...(stockStatus === "IN_STOCK" ? { stockQty: { gt: 0 } } : {}),
+    ...expiryWhere,
     ...(q
       ? {
           OR: [
@@ -53,12 +93,12 @@ export async function GET(request: Request) {
     stockStatus === "LOW_STOCK"
       ? prisma.product.findMany({
           where: baseWhere,
-          orderBy: [{ stockQty: "asc" }, { name: "asc" }],
+          orderBy,
           take: 500,
         })
       : prisma.product.findMany({
           where: baseWhere,
-          orderBy: [{ category: "asc" }, { name: "asc" }],
+          orderBy,
           skip: (page - 1) * limit,
           take: limit,
         }),
@@ -76,6 +116,10 @@ export async function GET(request: Request) {
         lowStockCount: bigint | number | null;
         outOfStockCount: bigint | number | null;
         stockValue: number | null;
+        expiredCount: bigint | number | null;
+        exp7Count: bigint | number | null;
+        exp15Count: bigint | number | null;
+        exp30Count: bigint | number | null;
       }>
     >`
       SELECT
@@ -83,7 +127,11 @@ export async function GET(request: Request) {
         COALESCE(SUM(stockQty), 0) AS totalUnits,
         COALESCE(SUM(CASE WHEN stockQty <= lowStockAt THEN 1 ELSE 0 END), 0) AS lowStockCount,
         COALESCE(SUM(CASE WHEN stockQty <= 0 THEN 1 ELSE 0 END), 0) AS outOfStockCount,
-        COALESCE(SUM(stockQty * (CASE WHEN costPrice > 0 THEN costPrice ELSE sellingPrice END)), 0) AS stockValue
+        COALESCE(SUM(stockQty * (CASE WHEN costPrice > 0 THEN costPrice ELSE sellingPrice END)), 0) AS stockValue,
+        COALESCE(SUM(CASE WHEN expiryDate IS NOT NULL AND expiryDate < ${todayStart} THEN 1 ELSE 0 END), 0) AS expiredCount,
+        COALESCE(SUM(CASE WHEN expiryDate IS NOT NULL AND expiryDate >= ${todayStart} AND expiryDate <= ${d7End} THEN 1 ELSE 0 END), 0) AS exp7Count,
+        COALESCE(SUM(CASE WHEN expiryDate IS NOT NULL AND expiryDate >= ${todayStart} AND expiryDate <= ${d15End} THEN 1 ELSE 0 END), 0) AS exp15Count,
+        COALESCE(SUM(CASE WHEN expiryDate IS NOT NULL AND expiryDate >= ${todayStart} AND expiryDate <= ${d30End} THEN 1 ELSE 0 END), 0) AS exp30Count
       FROM \`product\`
       WHERE storeId = ${storeId} AND isActive = 1
     `,
@@ -126,6 +174,10 @@ export async function GET(request: Request) {
       lowStockCount,
       outOfStockCount,
       stockValue: Number(stockValue.toFixed(2)),
+      expiredCount: Number(agg?.expiredCount ?? 0),
+      exp7Count: Number(agg?.exp7Count ?? 0),
+      exp15Count: Number(agg?.exp15Count ?? 0),
+      exp30Count: Number(agg?.exp30Count ?? 0),
     },
   });
 }

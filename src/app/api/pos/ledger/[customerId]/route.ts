@@ -123,6 +123,11 @@ export async function POST(
       ? body.paymentMode
       : "CASH";
     const note = String(body?.note ?? "").trim() || null;
+    let entryDate: Date | undefined;
+    if (typeof body?.paymentDate === "string" && body.paymentDate.trim()) {
+      const parsed = new Date(body.paymentDate);
+      if (!Number.isNaN(parsed.getTime())) entryDate = parsed;
+    }
 
     if (amount <= 0) {
       return NextResponse.json(
@@ -199,7 +204,12 @@ export async function POST(
             amount,
             paymentMode,
             balanceAfter: nextBalance,
-            note: note || `Payment received (${paymentMode})`,
+            note:
+              note ||
+              (nextBalance <= 0
+                ? `Payment Done ✓ (${paymentMode} · Full Settled)`
+                : `Payment received (${paymentMode})`),
+            ...(entryDate ? { createdAt: entryDate } : {}),
           },
         });
 
@@ -227,6 +237,7 @@ export async function POST(
             paymentMode: "CREDIT",
             balanceAfter: nextBalance,
             note: note || "Manual credit charge",
+            ...(entryDate ? { createdAt: entryDate } : {}),
           },
         });
 

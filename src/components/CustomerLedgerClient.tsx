@@ -57,19 +57,38 @@ export function CustomerLedgerClient({
   const [filter, setFilter] = useState<
     "ALL" | "DUE" | "SETTLED" | "FIXED" | "SUPPLIER"
   >("ALL");
+  const [sortBy, setSortBy] = useState<
+    "DUE_DESC" | "DUE_ASC" | "PAID_DESC" | "NAME_ASC"
+  >("DUE_DESC");
+  const [entryFilter, setEntryFilter] = useState<"ALL" | "CREDIT" | "DEBIT">("ALL");
 
   const displayedCustomers = useMemo(() => {
     const cached = offlineSync?.snapshot?.customers;
-    if (!cached || cached.length === 0) return customers;
-    const snapMap = new Map(cached.map((c) => [c.id, c]));
-    const updated = customers.map((c) => snapMap.get(c.id) ?? c);
-    if (!search.trim() && filter === "ALL") {
-      const existingIds = new Set(updated.map((c) => c.id));
-      const extras = cached.filter((c) => !existingIds.has(c.id));
-      if (extras.length > 0) return [...extras, ...updated];
+    let list = customers;
+    if (cached && cached.length > 0) {
+      const snapMap = new Map(cached.map((c) => [c.id, c]));
+      const updated = customers.map((c) => snapMap.get(c.id) ?? c);
+      if (!search.trim() && filter === "ALL") {
+        const existingIds = new Set(updated.map((c) => c.id));
+        const extras = cached.filter((c) => !existingIds.has(c.id));
+        list = extras.length > 0 ? [...extras, ...updated] : updated;
+      } else {
+        list = updated;
+      }
     }
-    return updated;
-  }, [offlineSync, customers, search, filter]);
+    return [...list].sort((a, b) => {
+      switch (sortBy) {
+        case "DUE_ASC":
+          return a.balanceDue - b.balanceDue || a.name.localeCompare(b.name);
+        case "PAID_DESC":
+          return b.totalPaid - a.totalPaid;
+        case "NAME_ASC":
+          return a.name.localeCompare(b.name);
+        default:
+          return b.balanceDue - a.balanceDue || a.name.localeCompare(b.name);
+      }
+    });
+  }, [offlineSync, customers, search, filter, sortBy]);
 
   const [selectedCustomer, setSelectedCustomer] =
     useState<CustomerLedgerSummaryDTO | null>(null);
@@ -81,6 +100,9 @@ export function CustomerLedgerClient({
   const [entryType, setEntryType] = useState<"CREDIT" | "DEBIT">("CREDIT");
   const [entryAmount, setEntryAmount] = useState("");
   const [entryMode, setEntryMode] = useState<PaymentMode>("CASH");
+  const [entryDate, setEntryDate] = useState<string>(() =>
+    new Date().toISOString().slice(0, 10)
+  );
   const [entryNote, setEntryNote] = useState("");
   const [submittingEntry, setSubmittingEntry] = useState(false);
   const [sendingReminder, setSendingReminder] = useState<
@@ -88,6 +110,14 @@ export function CustomerLedgerClient({
   >(null);
   const [entryError, setEntryError] = useState<string | null>(null);
   const [entrySuccess, setEntrySuccess] = useState<string | null>(null);
+  const [lastPaymentReceipt, setLastPaymentReceipt] = useState<{
+    customerName: string;
+    phone: string;
+    amount: number;
+    mode: PaymentMode;
+    dateIso: string;
+    remainingDue: number;
+  } | null>(null);
 
   async function handleSendReminder(channel: "WHATSAPP" | "SMS") {
     if (!selectedCustomer) return;
@@ -164,7 +194,9 @@ export function CustomerLedgerClient({
     setLoadingPassbook(true);
     setEntryError(null);
     setEntrySuccess(null);
+    setLastPaymentReceipt(null);
     setEntryType("CREDIT");
+    setEntryDate(new Date().toISOString().slice(0, 10));
     setEntryAmount(cust.balanceDue > 0 ? String(cust.balanceDue) : "");
     setEntryNote("");
 
@@ -247,6 +279,7 @@ export function CustomerLedgerClient({
           amount: amountNum,
           paymentMode: entryMode,
           note: entryNote,
+          paymentDate: entryDate,
         }),
       });
       const data = await res.json();
@@ -255,19 +288,40 @@ export function CustomerLedgerClient({
         return;
       }
 
+      const settledMsg =
+        data.customer?.balanceDue <= 0
+          ? `Payment Done ✓ ${formatINR(amountNum)} received · Account Settled!`
+          : `Payment Done ✓ ${formatINR(amountNum)} received · Due: ${formatINR(data.customer?.balanceDue ?? 0)}`;
       setEntrySuccess(
         entryType === "CREDIT"
-          ? `Payment of ${formatINR(amountNum)} received.`
+          ? settledMsg
           : `Credit charge of ${formatINR(amountNum)} added.`
       );
+      if (entryType === "CREDIT") {
+        setLastPaymentReceipt({
+          customerName: selectedCustomer.name,
+          phone: selectedCustomer.phone,
+          amount: amountNum,
+          mode: entryMode,
+          dateIso: entryDate || new Date().toISOString().slice(0, 10),
+          remainingDue: Number(data.customer?.balanceDue ?? 0),
+        });
+      } else {
+        setLastPaymentReceipt(null);
+      }
       setEntryAmount("");
       setEntryNote("");
 
       // Refresh passbook & list without page reload
-      await Promise.all([
-        openPassbook(data.customer),
-        reloadLedger(search, filter),
-      ]);
+      setSelectedCustomer(data.customer);
+      await reloadLedger(search, filter);
+      const passRes = await fetch(`/api/pos/ledger/${data.customer.id}`);
+      if (passRes.ok) {
+        const passData = await passRes.json();
+        setSelectedCustomer(passData.customer);
+        setEntries(passData.entries);
+        setOpenInvoices(passData.openInvoices);
+      }
     } catch {
       queueOfflinePayment();
     } finally {
@@ -457,7 +511,7 @@ export function CustomerLedgerClient({
               className="w-full rounded-lg border border-slate-300 bg-slate-50 py-2 pl-9 pr-3 text-xs text-slate-900 outline-none focus:border-emerald-600 focus:bg-white"
             />
           </div>
-          <div className="flex items-center gap-1.5 text-xs">
+          <div className="flex flex-wrap items-center gap-1.5 text-xs">
             {(
               [
                 { key: "ALL", label: "All Parties" },
@@ -483,6 +537,21 @@ export function CustomerLedgerClient({
                 {f.label}
               </button>
             ))}
+
+            <select
+              value={sortBy}
+              onChange={(e) =>
+                setSortBy(
+                  e.target.value as "DUE_DESC" | "DUE_ASC" | "PAID_DESC" | "NAME_ASC"
+                )
+              }
+              className="rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs font-semibold text-slate-700 outline-none focus:border-emerald-600"
+            >
+              <option value="DUE_DESC">Sort: Highest Due</option>
+              <option value="DUE_ASC">Sort: Lowest Due</option>
+              <option value="PAID_DESC">Sort: Paid High → Low</option>
+              <option value="NAME_ASC">Sort: Name A → Z</option>
+            </select>
           </div>
         </div>
       </div>
@@ -529,15 +598,16 @@ export function CustomerLedgerClient({
                         {formatINR(c.totalPaid)}
                       </td>
                       <td className="px-4 py-3 text-right font-extrabold tabular-nums">
-                        <span
-                          className={
-                            c.balanceDue > 0
-                              ? "text-rose-600"
-                              : "text-emerald-700"
-                          }
-                        >
-                          {formatINR(c.balanceDue)}
-                        </span>
+                        {c.balanceDue <= 0 ? (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800">
+                            <CheckCircle2 className="h-3 w-3" />
+                            Payment Done
+                          </span>
+                        ) : (
+                          <span className="text-rose-600">
+                            {formatINR(c.balanceDue)}
+                          </span>
+                        )}
                       </td>
                       <td className="px-4 py-3 text-right">
                         <button
@@ -548,7 +618,7 @@ export function CustomerLedgerClient({
                           }}
                           className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 hover:border-emerald-500 hover:text-emerald-700 cursor-pointer"
                         >
-                          {c.balanceDue > 0 ? "Settle / View" : "Passbook"}
+                          {c.balanceDue > 0 ? "Settle / Receive" : "View Passbook"}
                         </button>
                       </td>
                     </tr>
@@ -659,13 +729,43 @@ export function CustomerLedgerClient({
                 </div>
               )}
               {entrySuccess && (
-                <div className="flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 font-semibold text-emerald-800">
-                  <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-                  {entrySuccess}
+                <div className="space-y-2 rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-2 font-semibold text-emerald-900">
+                  <div className="flex items-center gap-1.5">
+                    <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+                    <span>{entrySuccess}</span>
+                  </div>
+                  {lastPaymentReceipt && (
+                    <div className="flex items-center justify-between gap-2 border-t border-emerald-200 pt-1.5 text-[11px] font-medium text-emerald-800">
+                      <span>
+                        Date: <strong>{lastPaymentReceipt.dateIso}</strong> · Mode:{" "}
+                        <strong>{lastPaymentReceipt.mode}</strong>
+                      </span>
+                      {lastPaymentReceipt.phone && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const digits = lastPaymentReceipt.phone.replace(/\D/g, "");
+                            const waNum =
+                              digits.length === 10 ? `91${digits}` : digits;
+                            const msg = `Payment Done ✓ Thank you ${lastPaymentReceipt.customerName}! Received ${formatINR(lastPaymentReceipt.amount)} (${lastPaymentReceipt.mode}) on ${lastPaymentReceipt.dateIso}. Remaining Balance: ${formatINR(lastPaymentReceipt.remainingDue)}.`;
+                            window.open(
+                              `https://wa.me/${waNum}?text=${encodeURIComponent(msg)}`,
+                              "_blank",
+                              "noopener,noreferrer"
+                            );
+                          }}
+                          className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2 py-1 text-[10px] font-bold text-white hover:bg-emerald-700 cursor-pointer"
+                        >
+                          <MessageSquare className="h-3 w-3" />
+                          Send Receipt
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
 
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-3 gap-2">
                 <input
                   type="number"
                   required
@@ -674,7 +774,7 @@ export function CustomerLedgerClient({
                   value={entryAmount}
                   onChange={(e) => setEntryAmount(e.target.value)}
                   placeholder="Amount (₹)"
-                  className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-bold outline-none focus:border-emerald-600"
+                  className="rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-sm font-bold outline-none focus:border-emerald-600"
                 />
                 {entryType === "CREDIT" ? (
                   <select
@@ -682,17 +782,24 @@ export function CustomerLedgerClient({
                     onChange={(e) =>
                       setEntryMode(e.target.value as PaymentMode)
                     }
-                    className="rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs font-semibold outline-none"
+                    className="rounded-lg border border-slate-300 bg-white px-2 py-2 text-xs font-semibold outline-none"
                   >
                     <option value="CASH">Cash</option>
                     <option value="UPI">UPI</option>
                     <option value="CARD">Card</option>
                   </select>
                 ) : (
-                  <div className="flex items-center rounded-lg border border-slate-200 bg-slate-100 px-2.5 text-[11px] font-semibold text-slate-500">
-                    Added to Balance Due
+                  <div className="flex items-center rounded-lg border border-slate-200 bg-slate-100 px-2 text-[10px] font-semibold text-slate-500">
+                    Added to Due
                   </div>
                 )}
+                <input
+                  type="date"
+                  value={entryDate}
+                  onChange={(e) => setEntryDate(e.target.value)}
+                  className="rounded-lg border border-slate-300 bg-white px-2 py-2 text-[11px] font-semibold text-slate-700 outline-none focus:border-emerald-600"
+                  title="Payment / Entry Date"
+                />
               </div>
 
               {entryType === "CREDIT" && selectedCustomer.balanceDue > 0 && (
@@ -770,47 +877,97 @@ export function CustomerLedgerClient({
               </div>
             )}
 
-            {/* Passbook Entries */}
+            {/* Passbook Entry Filter + List */}
+            <div className="flex items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-3.5 py-2 text-[11px]">
+              <span className="font-bold text-slate-600">
+                Passbook ({entries.length})
+              </span>
+              <div className="flex gap-1">
+                {(
+                  [
+                    { key: "ALL", label: "All" },
+                    { key: "CREDIT", label: "Payments ✓" },
+                    { key: "DEBIT", label: "Udhaar Bills" },
+                  ] as const
+                ).map((ef) => (
+                  <button
+                    key={ef.key}
+                    type="button"
+                    onClick={() => setEntryFilter(ef.key)}
+                    className={`rounded-md px-2 py-0.5 font-semibold cursor-pointer ${
+                      entryFilter === ef.key
+                        ? "bg-slate-900 text-white"
+                        : "bg-white text-slate-600 border border-slate-200"
+                    }`}
+                  >
+                    {ef.label}
+                  </button>
+                ))}
+              </div>
+            </div>
             <div className="flex-1 overflow-y-auto divide-y divide-slate-100 px-3.5">
               {loadingPassbook ? (
                 <div className="py-10 text-center text-xs text-slate-400">
                   Loading passbook...
                 </div>
-              ) : entries.length === 0 ? (
+              ) : entries.filter(
+                  (e) => entryFilter === "ALL" || e.type === entryFilter
+                ).length === 0 ? (
                 <div className="py-10 text-center text-xs text-slate-400">
-                  No ledger transactions yet.
+                  No ledger transactions found.
                 </div>
               ) : (
-                entries.map((e) => (
-                  <div
-                    key={e.id}
-                    className="flex items-center justify-between py-2.5 text-xs"
-                  >
-                    <div>
-                      <div className="font-semibold text-slate-900">
-                        {e.note || (e.type === "DEBIT" ? "Bill Due" : "Payment Received")}
+                entries
+                  .filter((e) => entryFilter === "ALL" || e.type === entryFilter)
+                  .map((e) => (
+                    <div
+                      key={e.id}
+                      className="flex items-center justify-between py-2.5 text-xs"
+                    >
+                      <div className="min-w-0 pr-2">
+                        <div className="flex items-center gap-1.5 font-semibold text-slate-900">
+                          <span
+                            className={`rounded px-1.5 py-0.5 text-[9px] font-bold ${
+                              e.type === "CREDIT"
+                                ? "bg-emerald-100 text-emerald-800"
+                                : "bg-rose-100 text-rose-700"
+                            }`}
+                          >
+                            {e.type === "CREDIT" ? "PAYMENT DONE" : "UDHAAR DUE"}
+                          </span>
+                          <span className="truncate">
+                            {e.note || (e.type === "DEBIT" ? "Bill Due" : "Payment Received")}
+                          </span>
+                        </div>
+                        <div className="mt-0.5 text-[10px] text-slate-500">
+                          {formatDateTime(e.createdAt)} · {e.paymentMode}
+                        </div>
                       </div>
-                      <div className="text-[10px] text-slate-500">
-                        {formatDateTime(e.createdAt)} · {e.paymentMode}
+                      <div className="text-right shrink-0">
+                        <div
+                          className={`font-bold tabular-nums ${
+                            e.type === "CREDIT"
+                              ? "text-emerald-700"
+                              : "text-rose-600"
+                          }`}
+                        >
+                          {e.type === "CREDIT" ? "-" : "+"}
+                          {formatINR(e.amount)}
+                        </div>
+                        <div
+                          className={`text-[10px] tabular-nums ${
+                            e.balanceAfter <= 0
+                              ? "font-semibold text-emerald-700"
+                              : "text-slate-400"
+                          }`}
+                        >
+                          {e.balanceAfter <= 0
+                            ? "Settled ✓"
+                            : `Bal: ${formatINR(e.balanceAfter)}`}
+                        </div>
                       </div>
                     </div>
-                    <div className="text-right">
-                      <div
-                        className={`font-bold tabular-nums ${
-                          e.type === "CREDIT"
-                            ? "text-emerald-700"
-                            : "text-rose-600"
-                        }`}
-                      >
-                        {e.type === "CREDIT" ? "-" : "+"}
-                        {formatINR(e.amount)}
-                      </div>
-                      <div className="text-[10px] text-slate-400 tabular-nums">
-                        Bal: {formatINR(e.balanceAfter)}
-                      </div>
-                    </div>
-                  </div>
-                ))
+                  ))
               )}
             </div>
           </aside>

@@ -166,7 +166,7 @@ export function ProfileAccountClient({
           {/* Left: Personal Account & Password */}
           <form
             onSubmit={handleSaveProfile}
-            className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs text-xs"
+            className="min-w-0 space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs text-xs"
           >
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2">
@@ -202,15 +202,15 @@ export function ProfileAccountClient({
             </div>
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div>
+              <div className="min-w-0">
                 <label className="mb-1 block font-semibold text-slate-700">Login Email</label>
                 <input
                   disabled
                   value={initialUser.email}
-                  className="w-full rounded-lg border border-slate-200 bg-slate-100 px-3 py-2 text-sm text-slate-500"
+                  className="w-full min-w-0 rounded-lg border border-slate-200 bg-slate-100 px-3 py-2 text-sm text-slate-500"
                 />
               </div>
-              <div>
+              <div className="min-w-0">
                 <label className="mb-1 block font-semibold text-slate-700">Mobile Phone</label>
                 <input
                   value={phone}
@@ -255,7 +255,7 @@ export function ProfileAccountClient({
           {/* Right: Store Logo, Shop Name & Invoice Header Branding */}
           <form
             onSubmit={handleSaveBranding}
-            className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs text-xs"
+            className="min-w-0 space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs text-xs"
           >
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2">
@@ -313,7 +313,7 @@ export function ProfileAccountClient({
                     <ImageIcon className="h-6 w-6 text-slate-300" />
                   )}
                 </div>
-                <div className="flex-1 space-y-2">
+                <div className="min-w-0 flex-1 space-y-2">
                   <input
                     ref={logoInputRef}
                     type="file"
@@ -351,7 +351,7 @@ export function ProfileAccountClient({
             </div>
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div>
+              <div className="min-w-0">
                 <label className="mb-1 block font-semibold text-slate-700">
                   Shop / Store Name (on Bill) *
                 </label>
@@ -360,10 +360,10 @@ export function ProfileAccountClient({
                   disabled={!canManageStore}
                   value={storeForm.name}
                   onChange={(e) => setStoreForm((f) => ({ ...f, name: e.target.value }))}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-emerald-600"
+                  className="w-full min-w-0 rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-emerald-600"
                 />
               </div>
-              <div>
+              <div className="min-w-0">
                 <label className="mb-1 block font-semibold text-slate-700">
                   Business Market Type
                 </label>
@@ -376,7 +376,7 @@ export function ProfileAccountClient({
                       businessCategoryCode: e.target.value,
                     }))
                   }
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-emerald-600"
+                  className="w-full min-w-0 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-emerald-600"
                 >
                   {businessCategories.map((c) => (
                     <option key={c.code} value={c.code}>
@@ -385,7 +385,7 @@ export function ProfileAccountClient({
                   ))}
                 </select>
               </div>
-              <div>
+              <div className="min-w-0">
                 <label className="mb-1 block font-semibold text-slate-700">
                   Bill Tagline / Slogan
                 </label>
@@ -396,14 +396,14 @@ export function ProfileAccountClient({
                     setStoreForm((f) => ({ ...f, tagline: e.target.value }))
                   }
                   placeholder="e.g. Pure Quality, Best Price Since 1998"
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs outline-none focus:border-emerald-600"
+                  className="w-full min-w-0 rounded-lg border border-slate-300 px-3 py-2 text-xs outline-none focus:border-emerald-600"
                 />
               </div>
-              <div>
+              <div className="min-w-0">
                 <label className="mb-1 block font-semibold text-slate-700">
                   Invoice Prefix &amp; Signatory
                 </label>
-                <div className="flex gap-2">
+                <div className="grid grid-cols-[72px_minmax(0,1fr)] gap-2">
                   <input
                     disabled={!canManageStore}
                     value={storeForm.invoicePrefix}
@@ -414,7 +414,7 @@ export function ProfileAccountClient({
                       }))
                     }
                     placeholder="INV"
-                    className="w-20 rounded-lg border border-slate-300 px-2.5 py-2 font-mono text-xs uppercase outline-none focus:border-emerald-600"
+                    className="w-full min-w-0 rounded-lg border border-slate-300 px-2.5 py-2 font-mono text-xs uppercase outline-none focus:border-emerald-600"
                   />
                   <input
                     disabled={!canManageStore}
@@ -423,7 +423,7 @@ export function ProfileAccountClient({
                       setStoreForm((f) => ({ ...f, signatureText: e.target.value }))
                     }
                     placeholder="Signatory name (on A4 bill)"
-                    className="flex-1 rounded-lg border border-slate-300 px-2.5 py-2 text-xs outline-none focus:border-emerald-600"
+                    className="w-full min-w-0 rounded-lg border border-slate-300 px-2.5 py-2 text-xs outline-none focus:border-emerald-600"
                   />
                 </div>
               </div>

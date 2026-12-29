@@ -27,6 +27,7 @@ export interface ResolvedCategoryFeatures {
   enableBarcodeTags: boolean;
   barcodePrefix: string;
   customUnits?: string[];
+  customCategories?: string[];
 }
 
 export interface CategoryMeta {
@@ -162,6 +163,24 @@ export function normalizeCustomUnits(raw?: unknown): string[] {
   return out;
 }
 
+export function normalizeCustomCategories(raw?: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of raw) {
+    const clean = String(item ?? "")
+      .trim()
+      .replace(/\s+/g, " ")
+      .slice(0, 32);
+    const key = clean.toLowerCase();
+    if (clean && !seen.has(key)) {
+      seen.add(key);
+      out.push(clean);
+    }
+  }
+  return out;
+}
+
 export function normalizeCategoryFeatures(
   raw?: Partial<BusinessCategoryFeatures> | null,
   fallback?: Partial<BusinessCategoryFeatures> | null
@@ -216,6 +235,9 @@ export function normalizeCategoryFeatures(
     barcodePrefix:
       String(f.barcodePrefix ?? fb.barcodePrefix ?? "890").slice(0, 6) || "890",
     customUnits: normalizeCustomUnits(f.customUnits ?? fb.customUnits),
+    customCategories: normalizeCustomCategories(
+      f.customCategories ?? fb.customCategories
+    ),
   };
 }
 
