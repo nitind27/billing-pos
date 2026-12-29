@@ -437,9 +437,10 @@ function ReturnExchangeModalInner({
       (s, it) => s + it.lineTotal,
       0
     );
+    const billDisc = Math.max(0, Number(selectedInvoice.discountAmount) || 0);
     const ratio =
-      selectedInvoice.subtotal > 0 && totalLinesRaw > 0
-        ? Math.max(0, Math.min(1.5, selectedInvoice.grandTotal / totalLinesRaw))
+      billDisc > 0 && totalLinesRaw > 0
+        ? Math.max(0, Math.min(1, (totalLinesRaw - billDisc) / totalLinesRaw))
         : 1;
 
     const rLines: ReturnLineItemDTO[] = [];
@@ -902,7 +903,29 @@ function ReturnExchangeModalInner({
                               Billed: {item.qty} {item.unit}
                               {item.barcode ? ` · ${item.barcode}` : ""}
                               {prevRet > 0 ? ` (${prevRet} prev returned)` : ""} ·{" "}
-                              {formatINR(item.unitPrice)}
+                              <span className="font-semibold text-emerald-700">
+                                Return Rate: {formatINR(
+                                  Number(
+                                    (
+                                      (item.lineTotal / Math.max(0.001, item.qty)) *
+                                      (selectedInvoice.discountAmount > 0
+                                        ? Math.max(
+                                            0,
+                                            Math.min(
+                                              1,
+                                              (selectedInvoice.items.reduce((s, x) => s + x.lineTotal, 0) -
+                                                selectedInvoice.discountAmount) /
+                                                Math.max(
+                                                  0.01,
+                                                  selectedInvoice.items.reduce((s, x) => s + x.lineTotal, 0)
+                                                )
+                                            )
+                                          )
+                                        : 1)
+                                    ).toFixed(2)
+                                  )
+                                )}
+                              </span>
                             </div>
                           </div>
                           <div className="flex items-center gap-1">

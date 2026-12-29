@@ -3884,8 +3884,8 @@ export function AdminConsoleClient({
                               onClick={() =>
                                 setDialog({
                                   title: `Cancel Bill #${inv.invoiceNo}?`,
-                                  message: `Cancel bill #${inv.invoiceNo} for "${billsStore.name}"?\n\nStock quantities and customer balance due will be restored.`,
-                                  confirmLabel: "Cancel Bill",
+                                  message: `Cancel bill #${inv.invoiceNo} for "${billsStore.name}"?\n\nConfirming will mark the bill CANCELLED, add billed item quantities back into stock, and reverse any pending customer balance.`,
+                                  confirmLabel: "Yes, Cancel & Add Stock",
                                   variant: "warning",
                                   onConfirm: async () => {
                                     const res = await fetch(
@@ -3928,8 +3928,8 @@ export function AdminConsoleClient({
                             onClick={() =>
                               setDialog({
                                 title: `Delete Bill #${inv.invoiceNo}?`,
-                                message: `Permanently delete bill #${inv.invoiceNo} (${inv.customerName}) from "${billsStore.name}"?\n\nStock and any pending balance will be restored before removing this bill.`,
-                                confirmLabel: "Delete Bill",
+                                message: `Permanently delete bill #${inv.invoiceNo} (${inv.customerName}) from "${billsStore.name}"?\n\nNOTE: Deleting a bill without Product Return will NOT add products back to stock. Use Return / Cancel Bill first if items were returned.`,
+                                confirmLabel: "Delete Bill (No Stock Add)",
                                 variant: "danger",
                                 onConfirm: async () => {
                                   const res = await fetch(

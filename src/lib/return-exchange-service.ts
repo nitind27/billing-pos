@@ -88,20 +88,15 @@ export async function executeReturnExchange(params: {
     const returnedLines: ReturnLineItemDTO[] = [];
     let returnTotal = 0;
 
-    // Effective invoice discount factor so return credit reflects net paid price per rupee
+    // Refund exact billed price per unit (lineTotal / qty), proportionally adjusted ONLY for bill-level discount
+    const totalLinesSum = invoice.items.reduce(
+      (s, it) => s + Number(it.lineTotal),
+      0
+    );
+    const billDiscAmt = Math.max(0, Number(invoice.discountAmount) || 0);
     const invNetRatio =
-      Number(invoice.subtotal) > 0
-        ? Math.max(
-            0,
-            Math.min(
-              1.5,
-              Number(invoice.grandTotal) /
-                Math.max(
-                  1,
-                  invoice.items.reduce((s, it) => s + Number(it.lineTotal), 0)
-                )
-            )
-          )
+      billDiscAmt > 0 && totalLinesSum > 0
+        ? Math.max(0, Math.min(1, (totalLinesSum - billDiscAmt) / totalLinesSum))
         : 1;
 
     for (const reqItem of rawReturned) {

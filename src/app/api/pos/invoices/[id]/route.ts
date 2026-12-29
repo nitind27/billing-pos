@@ -235,23 +235,33 @@ export async function DELETE(
         throw new Error("NOT_FOUND");
       }
 
-      if (existing.status !== "CANCELLED") {
-        await reverseInvoiceStockAndDue(
-          tx,
-          existing,
-          "Invoice deleted — stock & due restored"
-        );
-      }
-
-      // Update customer billed/paid aggregates safely when deleting non-cancelled invoice
-      if (existing.customerId && existing.status !== "CANCELLED" && existing.docType === "TAX_INVOICE") {
-        const cust = await tx.customer.findUnique({ where: { id: existing.customerId } });
+      // Bill delete intentionally does NOT add products back to stock
+      // (unless items were returned separately via Return/Exchange or Bill Cancel).
+      if (
+        existing.customerId &&
+        existing.status !== "CANCELLED" &&
+        existing.docType === "TAX_INVOICE"
+      ) {
+        const cust = await tx.customer.findUnique({
+          where: { id: existing.customerId },
+        });
         if (cust) {
+          const dueRev = Math.max(0, Number(existing.dueAmount));
           await tx.customer.update({
             where: { id: cust.id },
             data: {
-              totalBilled: Math.max(0, Number((Number(cust.totalBilled) - Number(existing.grandTotal)).toFixed(2))),
-              totalPaid: Math.max(0, Number((Number(cust.totalPaid) - Number(existing.paidAmount)).toFixed(2))),
+              totalBilled: Math.max(
+                0,
+                Number((Number(cust.totalBilled) - Number(existing.grandTotal)).toFixed(2))
+              ),
+              totalPaid: Math.max(
+                0,
+                Number((Number(cust.totalPaid) - Number(existing.paidAmount)).toFixed(2))
+              ),
+              balanceDue: Math.max(
+                0,
+                Number((Number(cust.balanceDue) - dueRev).toFixed(2))
+              ),
             },
           });
         }

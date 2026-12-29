@@ -177,7 +177,7 @@ export function InvoicesHistoryClient({
       if (selectedInvoice?.id === target.id) setSelectedInvoice(null);
       setActionMsg({
         ok: true,
-        text: `Bill #${target.invoiceNo} deleted permanently ✓`,
+        text: `Bill #${target.invoiceNo} deleted permanently (product stock unchanged) ✓`,
       });
       setDeleteTarget(null);
       void offlineSync?.refreshSnapshot();
@@ -487,10 +487,10 @@ export function InvoicesHistoryClient({
         title={voidTarget ? `Cancel Bill #${voidTarget.invoiceNo}?` : "Cancel Bill?"}
         message={
           voidTarget
-            ? `Cancel bill #${voidTarget.invoiceNo} (${voidTarget.customerName})?\n\nThis will mark the bill CANCELLED, restore item stock, and reverse any balance due.`
+            ? `Cancel bill #${voidTarget.invoiceNo} (${voidTarget.customerName})?\n\nConfirming will mark this bill CANCELLED, add all billed item quantities back into stock, and reverse any balance due.`
             : ""
         }
-        confirmLabel="Cancel Bill"
+        confirmLabel="Yes, Cancel & Add Stock"
         variant="warning"
         busy={voiding}
         onCancel={() => {
@@ -504,14 +504,10 @@ export function InvoicesHistoryClient({
         title={deleteTarget ? `Delete Bill #${deleteTarget.invoiceNo}?` : "Delete Bill?"}
         message={
           deleteTarget
-            ? `Permanently delete bill #${deleteTarget.invoiceNo} (${deleteTarget.customerName})?\n\n${
-                deleteTarget.status === "CANCELLED"
-                  ? "This cancelled bill record will be removed permanently."
-                  : "Stock quantities and any pending customer balance will be restored before removing this bill."
-              }`
+            ? `Delete bill #${deleteTarget.invoiceNo} (${deleteTarget.customerName}) permanently?\n\nNOTE: Deleting a bill without a Product Return will NOT add items back into stock. If items were returned, please use Return or Cancel Bill first.`
             : ""
         }
-        confirmLabel="Delete Bill"
+        confirmLabel="Delete Bill (No Stock Add)"
         variant="danger"
         busy={deleting}
         onCancel={() => {
