@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import {
   ACTIVE_STORE_COOKIE_NAME,
   AUTH_COOKIE_NAME,
+  getSession,
   isSecureRequest,
   signAuthToken,
 } from "@/lib/auth";
@@ -10,6 +11,13 @@ import { ensureDemoShowcaseAccount } from "@/lib/demo-server";
 import { serializeStore } from "@/lib/serializers";
 
 export async function POST(request: Request) {
+  const session = await getSession();
+  if (!session || session.role !== "SUPER_ADMIN") {
+    return NextResponse.json(
+      { error: "Demo shortcut restricted to Super Admin." },
+      { status: 403 }
+    );
+  }
   try {
     const body = await request.json().catch(() => ({}));
     const verticalCode =
