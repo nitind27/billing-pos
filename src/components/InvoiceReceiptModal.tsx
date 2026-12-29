@@ -327,6 +327,12 @@ export function InvoiceReceiptModal({
   }
 
   const activeStore = invoice.store ?? store;
+  const activeLogoUrl = activeStore?.logoUrl || store?.logoUrl || null;
+  const effectiveStore: StoreDTO | null = activeStore
+    ? { ...activeStore, logoUrl: activeLogoUrl }
+    : store
+    ? { ...store, logoUrl: activeLogoUrl }
+    : null;
   const storeName = activeStore?.name ?? "BillBadshah Store";
   const upiUri = activeStore?.upiId
     ? buildUpiLink({
@@ -642,14 +648,15 @@ export function InvoiceReceiptModal({
                       style={{ maxWidth: `${previewMaxPx}px` }}
                     >
                       <div className="border-b border-dashed border-slate-400 pb-2 text-center">
-                        {activeStore?.logoUrl && (
+                        {activeLogoUrl && (
                           // eslint-disable-next-line @next/next/no-img-element
                           <img
-                            src={activeStore.logoUrl}
+                            src={activeLogoUrl}
                             alt={storeName}
-                            className={`mx-auto mb-1 rounded object-contain ${
-                              isCompact58 ? "h-10 w-10" : "h-12 w-12"
+                            className={`mx-auto mb-1.5 w-auto rounded object-contain ${
+                              isCompact58 ? "max-h-12 max-w-[140px]" : "max-h-14 max-w-[180px]"
                             }`}
+                            style={{ printColorAdjust: "exact", WebkitPrintColorAdjust: "exact" }}
                           />
                         )}
                         {invoice.docType === "ESTIMATE" && (

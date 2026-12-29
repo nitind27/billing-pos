@@ -243,6 +243,8 @@ export async function POST(request: Request) {
       paperWidthMm?: number;
       mode?: "GDI" | "RAW";
       testPrint?: boolean;
+      rawBase64?: string;
+      logoBase64?: string;
       invoice?: InvoiceDTO;
       store?: StoreDTO | null;
     };
@@ -337,11 +339,19 @@ export async function POST(request: Request) {
       body.store ?? null,
       printIs58mm
     );
-    const rawBytes = buildEscPosReceiptBytes(
-      testInvoice,
-      body.store ?? null,
-      printIs58mm ? "THERMAL_58" : "THERMAL_80"
-    );
+    const clientRaw =
+      typeof body.rawBase64 === "string" && body.rawBase64.trim()
+        ? body.rawBase64.trim()
+        : null;
+    const rawBase64Payload =
+      clientRaw ??
+      Buffer.from(
+        buildEscPosReceiptBytes(
+          testInvoice,
+          body.store ?? null,
+          printIs58mm ? "THERMAL_58" : "THERMAL_80"
+        )
+      ).toString("base64");
 
     const id = randomUUID();
     jobFile = path.join(os.tmpdir(), `bb-job-${id}.json`);
@@ -354,7 +364,8 @@ export async function POST(request: Request) {
         mode,
         widthHundredths: Math.round(paperWidthMm / 0.254),
         fontSize: printIs58mm ? 8.2 : 9.0,
-        rawBase64: Buffer.from(rawBytes).toString("base64"),
+        rawBase64: rawBase64Payload,
+        logoBase64: typeof body.logoBase64 === "string" ? body.logoBase64 : "",
         lines,
       }),
       "utf8"
@@ -435,9 +446,27 @@ $regularFont = New-Object System.Drawing.Font("Consolas", $baseSize, [System.Dra
 $boldFont = New-Object System.Drawing.Font("Consolas", $baseSize, [System.Drawing.FontStyle]::Bold)
 $largeFont = New-Object System.Drawing.Font("Consolas", $largeSize, [System.Drawing.FontStyle]::Bold)
 
-$totalLines = @($job.lines).Count
-$estHeight = [Math]::Max(200, ($totalLines * 18) + 80)
 $paperW = [int]$job.widthHundredths
+$gdiLogoBmp = $null
+$gdiLogoW = 0
+$gdiLogoH = 0
+if (-not [string]::IsNullOrWhiteSpace([string]$job.logoBase64)) {
+  try {
+    $lTxt = ([string]$job.logoBase64) -replace '^data:image/\w+;base64,', ''
+    $lMs = New-Object System.IO.MemoryStream (, [Convert]::FromBase64String($lTxt))
+    $tmpLogo = [System.Drawing.Bitmap]::FromStream($lMs)
+    $gdiLogoBmp = New-Object System.Drawing.Bitmap($tmpLogo)
+    $tmpLogo.Dispose()
+    $lMs.Dispose()
+    $maxLogoW = [float][Math]::Max(48, $paperW - 20)
+    $logoScale = [Math]::Min(1.0, [Math]::Min(($maxLogoW / [double][Math]::Max(1, $gdiLogoBmp.Width)), (48.0 / [double][Math]::Max(1, $gdiLogoBmp.Height))))
+    $gdiLogoW = [float]([Math]::Max(18, $gdiLogoBmp.Width * $logoScale))
+    $gdiLogoH = [float]([Math]::Max(18, $gdiLogoBmp.Height * $logoScale))
+  } catch { $gdiLogoBmp = $null; $gdiLogoH = 0 }
+}
+
+$totalLines = @($job.lines).Count
+$estHeight = [Math]::Max(200, ($totalLines * 18) + [int]$gdiLogoH + 85)
 $pd.DefaultPageSettings.PaperSize = New-Object System.Drawing.Printing.PaperSize("BillBadshahReceipt", $paperW, $estHeight)
 $pd.DefaultPageSettings.Margins = New-Object System.Drawing.Printing.Margins(4, 4, 6, 12)
 
@@ -447,6 +476,11 @@ $pd.add_PrintPage({
   $g = $ev.Graphics
   $y = [float]4
   $w = [float]($paperW - 10)
+  if ($gdiLogoBmp -and $gdiLogoH -gt 0) {
+    $lx = [float][Math]::Max(2, ($paperW - 10 - $gdiLogoW) / 2)
+    $g.DrawImage($gdiLogoBmp, $lx, $y, $gdiLogoW, $gdiLogoH)
+    $y += $gdiLogoH + 5
+  }
   foreach ($ln in $linesArr) {
     $f = $regularFont
     if ($ln.large) { $f = $largeFont }

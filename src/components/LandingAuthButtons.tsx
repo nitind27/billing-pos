@@ -8,7 +8,6 @@ import {
   Download,
   LayoutDashboard,
   LogOut,
-  Phone,
   Printer,
   Users,
 } from "lucide-react";
@@ -156,12 +155,21 @@ export function LandingAuthButtons({
   }
 
   const isCentered = align === "center";
+  const primaryCta =
+    "group relative inline-flex w-full items-center justify-center gap-2 overflow-hidden rounded-full sm:w-auto bg-emerald-400 px-6 py-3.5 text-sm font-bold text-emerald-950 shadow-[0_10px_40px_-8px_rgba(52,211,153,0.7)] transition hover:-translate-y-0.5 hover:bg-emerald-300";
+  const secondaryCta =
+    "inline-flex w-full items-center justify-center gap-2 rounded-full border border-white/15 bg-white/[0.06] px-5 py-3 text-sm font-semibold text-white transition hover:-translate-y-0.5 hover:border-white/30 hover:bg-white/10 sm:w-auto sm:py-3.5";
+  const tertiaryCta =
+    "inline-flex items-center gap-1.5 rounded-full px-1 py-1 text-xs font-semibold text-white/65 transition hover:text-white";
+  const shine = (
+    <span aria-hidden="true" className="bb-shine pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-white/40 blur-sm" />
+  );
 
   // Hero primary action bar
   return (
-    <div className={`space-y-3 ${isCentered ? "flex flex-col items-center" : ""}`}>
+    <div className={`flex flex-col gap-3 ${isCentered ? "items-center" : ""}`}>
       {isStaff && (
-        <div className="inline-flex flex-wrap items-center justify-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs text-emerald-200">
+        <div className="inline-flex w-fit flex-wrap items-center justify-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs text-emerald-200">
           <span>
             Signed in as <strong className="text-white">{session.user.name}</strong>
           </span>
@@ -184,10 +192,8 @@ export function LandingAuthButtons({
       >
         {isStaff ? (
           <>
-            <Link
-              href={session.user.targetUrl}
-              className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-5 py-3.5 text-sm font-extrabold text-slate-950 shadow-lg shadow-emerald-500/20 transition hover:bg-emerald-400"
-            >
+            <Link href={session.user.targetUrl} className={primaryCta}>
+              {shine}
               <LayoutDashboard className="h-4 w-4" />
               {session.user.role === "SUPER_ADMIN" && !session.user.hasActiveStore
                 ? "Open Admin Console"
@@ -195,31 +201,26 @@ export function LandingAuthButtons({
               <ArrowRight className="h-4 w-4" />
             </Link>
             {session.user.role === "SUPER_ADMIN" && session.user.hasActiveStore && (
-              <Link
-                href="/admin"
-                className="inline-flex items-center gap-2 rounded-xl border border-emerald-400/40 bg-emerald-500/15 px-4 py-3.5 text-sm font-extrabold text-emerald-200 transition hover:bg-emerald-500/25"
-              >
+              <Link href="/admin" className={secondaryCta}>
                 Admin Console
               </Link>
             )}
           </>
         ) : (
-          <Link
-            href="/login"
-            className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-5 py-3.5 text-sm font-extrabold text-slate-950 shadow-lg shadow-emerald-500/20 transition hover:bg-emerald-400"
-          >
+          <Link href="/login" className={primaryCta}>
+            {shine}
             Start Free Trial Now
-            <ArrowRight className="h-4 w-4" />
+            <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
           </Link>
         )}
 
-        <DesktopDownloadTrigger variant="hero" />
+        <DesktopDownloadTrigger variant="hero" className={secondaryCta} />
 
         <a
           href={BRAND_CONFIG.playStoreUrl}
           target="_blank"
           rel="noopener noreferrer"
-          className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-white/5 px-4 py-3.5 text-sm font-extrabold text-white transition hover:border-emerald-400/60 hover:bg-white/10"
+          className={secondaryCta}
         >
           <Download className="h-4 w-4 text-emerald-400" />
           Get Android App
@@ -227,7 +228,7 @@ export function LandingAuthButtons({
       </div>
 
       <div
-        className={`flex flex-wrap items-center gap-2 ${
+        className={`flex flex-wrap items-center gap-x-4 gap-y-1.5 ${
           isCentered ? "justify-center" : ""
         }`}
       >
@@ -235,27 +236,21 @@ export function LandingAuthButtons({
           href={BRAND_CONFIG.whatsappDemoUrl}
           target="_blank"
           rel="noopener noreferrer"
-          className="inline-flex items-center gap-1.5 rounded-xl border border-[#25D366]/40 bg-[#25D366]/10 px-3 py-2 text-xs font-bold text-emerald-200 transition hover:bg-[#25D366]/20"
+          className={tertiaryCta}
         >
           <WhatsAppIcon className="h-3.5 w-3.5 text-[#25D366]" />
           Book Live WhatsApp Demo
         </a>
 
-        <Link
-          href="/user-panel"
-          className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-400/40 bg-indigo-500/15 px-3 py-2 text-xs font-bold text-indigo-100 transition hover:bg-indigo-500/25"
-        >
+        <Link href="/user-panel" className={tertiaryCta}>
           <Users className="h-3.5 w-3.5 text-indigo-300" />
           {isCustomer
             ? `My User Panel (${session.user.name.split(" ")[0]})`
             : "Customer / User Panel"}
         </Link>
 
-        <a
-          href="#inquiry"
-          className="inline-flex items-center gap-1.5 rounded-xl border border-amber-400/40 bg-amber-500/10 px-3 py-2 text-xs font-bold text-amber-200 transition hover:bg-amber-500/20"
-        >
-          <Printer className="h-3.5 w-3.5" />
+        <a href="#inquiry" className={tertiaryCta}>
+          <Printer className="h-3.5 w-3.5 text-amber-300" />
           POS Machine &amp; Printer Quote
         </a>
       </div>

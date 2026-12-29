@@ -581,7 +581,10 @@ function New-ReceiptBitmap($job) {
       $lTxt = ([string]$job.logoBase64) -replace '^data:image/\w+;base64,', ''
       $lBytes = [Convert]::FromBase64String($lTxt)
       $lMs = New-Object System.IO.MemoryStream (, $lBytes)
-      $logoBmp = New-Object System.Drawing.Bitmap $lMs
+      $tmpLogo = [System.Drawing.Bitmap]::FromStream($lMs)
+      $logoBmp = New-Object System.Drawing.Bitmap($tmpLogo)
+      $tmpLogo.Dispose()
+      $lMs.Dispose()
       $maxW = [Math]::Min(220, $width - 24)
       $scale = [Math]::Min(1.0, [Math]::Min(($maxW / [double][Math]::Max(1, $logoBmp.Width)), (88.0 / [double][Math]::Max(1, $logoBmp.Height))))
       $logoDrawW = [Math]::Max(24, [int][Math]::Round($logoBmp.Width * $scale))
@@ -667,7 +670,7 @@ function Convert-BitmapToMonoBytes($bmp, [bool]$blackIsOne) {
       for ($x = 0; $x -lt $width; $x++) {
         $i = ($y * $stride) + ($x * 3)
         $sum = [int]$raw[$i] + [int]$raw[$i + 1] + [int]$raw[$i + 2]
-        if ($sum -lt 500) {
+        if ($sum -lt 595) {
           $byteIndex = ($y * $widthBytes) + [int][Math]::Floor($x / 8)
           $bit = 7 - ($x % 8)
           if ($blackIsOne) {
@@ -789,22 +792,26 @@ function Invoke-BridgePrint($job) {
   $boldFont = New-Object System.Drawing.Font("Consolas", $baseSize, [System.Drawing.FontStyle]::Bold)
   $largeFont = New-Object System.Drawing.Font("Consolas", $largeSize, [System.Drawing.FontStyle]::Bold)
 
+  $paperW = if ($job.widthHundredths) { [int]$job.widthHundredths } else { 216 }
   $gdiLogoBmp = $null
+  $gdiLogoW = 0
   $gdiLogoH = 0
   if (-not [string]::IsNullOrWhiteSpace([string]$job.logoBase64)) {
     try {
       $lTxt = ([string]$job.logoBase64) -replace '^data:image/\w+;base64,', ''
       $lMs = New-Object System.IO.MemoryStream (, [Convert]::FromBase64String($lTxt))
-      $gdiLogoBmp = New-Object System.Drawing.Bitmap $lMs
-      $maxW = [float]($paperW - 20)
-      $scale = [Math]::Min(1.0, [Math]::Min(($maxW / [double][Math]::Max(1, $gdiLogoBmp.Width)), (44.0 / [double][Math]::Max(1, $gdiLogoBmp.Height))))
+      $tmpLogo = [System.Drawing.Bitmap]::FromStream($lMs)
+      $gdiLogoBmp = New-Object System.Drawing.Bitmap($tmpLogo)
+      $tmpLogo.Dispose()
+      $lMs.Dispose()
+      $maxW = [float][Math]::Max(48, $paperW - 20)
+      $scale = [Math]::Min(1.0, [Math]::Min(($maxW / [double][Math]::Max(1, $gdiLogoBmp.Width)), (48.0 / [double][Math]::Max(1, $gdiLogoBmp.Height))))
       $gdiLogoW = [float]([Math]::Max(18, $gdiLogoBmp.Width * $scale))
       $gdiLogoH = [float]([Math]::Max(18, $gdiLogoBmp.Height * $scale))
     } catch { $gdiLogoBmp = $null; $gdiLogoH = 0 }
   }
   $linesArr = @($job.lines)
   $estHeight = [Math]::Max(220, ($linesArr.Count * 18) + [int]$gdiLogoH + 90)
-  $paperW = if ($job.widthHundredths) { [int]$job.widthHundredths } else { 216 }
   $pd.DefaultPageSettings.PaperSize = New-Object System.Drawing.Printing.PaperSize("BillBadshahReceipt", $paperW, $estHeight)
   $pd.DefaultPageSettings.Margins = New-Object System.Drawing.Printing.Margins(4, 4, 6, 12)
 
@@ -871,7 +878,7 @@ while ($listener.IsListening) {
 
     try {
       if ($req.HttpMethod -eq "GET" -and $path -eq "/health") {
-        $outJson = '{"ok":true,"bridge":true,"version":8,"modeDetect":true,"labels":true,"modeConfirm":true,"zpl":true,"autoSetup":true}'
+        $outJson = '{"ok":true,"bridge":true,"version":9,"modeDetect":true,"labels":true,"modeConfirm":true,"zpl":true,"autoSetup":true}'
       } elseif ($req.HttpMethod -eq "GET" -and ($path -eq "/printers" -or $path -eq "")) {
         $outJson = Get-PrintersPayload
       } elseif ($req.HttpMethod -eq "POST" -and $path -eq "/setup-printer") {

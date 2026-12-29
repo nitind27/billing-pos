@@ -15,7 +15,6 @@ import {
   QrCode,
   ShieldCheck,
   Smartphone,
-  Sparkles,
   Star,
   Store,
   UserCheck,
@@ -30,16 +29,13 @@ import {
   buildSoftwareJsonLd,
   GLOBAL_INDIA_SEO_KEYWORDS,
   SEO_CATEGORIES,
-  SEO_CITIES,
 } from "@/lib/seo-india";
 import {
   JsonLdScript,
   SeoFooter,
   SeoHeader,
 } from "@/components/SeoDirectoryChrome";
-import { SeoCitySearchBar } from "@/components/SeoCitySearchBar";
-import { LandingInteractiveShowcase } from "@/components/LandingInteractiveShowcase";
-import { LandingAuthButtons } from "@/components/LandingAuthButtons";
+import { LandingHero } from "@/components/LandingHero";
 import { PosInquiryWidget } from "@/components/PosInquiryWidget";
 
 export const metadata: Metadata = {
@@ -93,95 +89,8 @@ export default function HomePage() {
 
       <SeoHeader />
 
-      {/* 1. Flagship Marketing Hero */}
-      <section className="relative z-20 border-b border-slate-800/80 bg-[#060B16] text-white">
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 overflow-hidden"
-        >
-          <div className="absolute left-1/2 top-0 h-[420px] w-[760px] -translate-x-1/2 rounded-full bg-emerald-500/15 blur-3xl" />
-          <div className="absolute -left-24 bottom-0 h-80 w-80 rounded-full bg-sky-500/12 blur-3xl" />
-          <div className="absolute right-0 top-24 h-72 w-72 rounded-full bg-indigo-500/10 blur-3xl" />
-        </div>
-
-        <div className="relative mx-auto max-w-7xl px-4 pb-14 pt-10 sm:px-6 lg:pb-18 lg:pt-14">
-          {/* Top Centered Command Header */}
-          <div className="mx-auto max-w-4xl text-center space-y-5">
-            <div className="inline-flex items-center gap-2 rounded-full border border-emerald-400/30 bg-emerald-500/10 px-4 py-1.5 text-xs font-semibold text-emerald-300">
-              <Sparkles className="h-3.5 w-3.5" />
-              Trusted by Retail, Kirana, Garment &amp; Restaurant Owners Across {SEO_CITIES.length}+ Indian Cities
-            </div>
-
-            <h1 className="text-3xl font-extrabold leading-[1.1] tracking-tight sm:text-5xl lg:text-[3.4rem]">
-              Bill Every Customer{" "}
-              <span className="bg-gradient-to-r from-emerald-400 via-teal-300 to-sky-300 bg-clip-text text-transparent">
-                3x Faster
-              </span>{" "}
-              &mdash; Online or 100% Offline
-            </h1>
-
-            <p className="mx-auto max-w-2xl text-base leading-relaxed text-slate-300 sm:text-lg">
-              Turn any Android phone into a wireless barcode scanner, print 80mm/58mm/A4 GST
-              invoices, accept direct bank UPI QR payments, and run your billing counter smoothly
-              without internet.
-            </p>
-
-            <div className="pt-1">
-              <LandingAuthButtons variant="hero" align="center" />
-            </div>
-
-            <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2 pt-1 text-xs font-semibold text-emerald-300">
-              <span>&#10003; 100% Offline SQLite Desktop</span>
-              <span>&#10003; Direct Bank UPI QR</span>
-              <span>&#10003; 25-Day Expiry Alerts</span>
-              <span>&#10003; Free Customer User Panel</span>
-            </div>
-          </div>
-
-          {/* Highlighted Metrics Strip */}
-          <div className="mx-auto mt-8 grid max-w-3xl grid-cols-2 gap-3 sm:grid-cols-4">
-            {[
-              { val: "16+", lbl: "Business Modes" },
-              { val: "36", lbl: "States & UTs" },
-              { val: `${SEO_CITIES.length}+`, lbl: "Indian Cities" },
-              { val: "100%", lbl: "Offline Ready" },
-            ].map((stat) => (
-              <div
-                key={stat.lbl}
-                className="rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3 text-center backdrop-blur-xs"
-              >
-                <div className="text-xl font-extrabold text-emerald-400">
-                  {stat.val}
-                </div>
-                <div className="text-[11px] font-semibold text-slate-300">
-                  {stat.lbl}
-                </div>
-              </div>
-            ))}
-          </div>
-
-          {/* Directory Search Bar Positioned Above Showcase so Suggestions Float Cleanly Over UI */}
-          <div className="relative z-40 mx-auto mt-8 max-w-4xl rounded-3xl border border-white/12 bg-slate-900/75 p-4 shadow-2xl backdrop-blur-md sm:p-5">
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <div className="text-xs font-extrabold uppercase tracking-wider text-emerald-300">
-                Find BillBadshah POS for Your City, State, or Business Category
-              </div>
-              <Link
-                href="/billing-software"
-                className="text-xs font-semibold text-slate-300 hover:text-emerald-300"
-              >
-                Explore All {SEO_CITIES.length}+ Locations &rarr;
-              </Link>
-            </div>
-            <SeoCitySearchBar centered />
-          </div>
-
-          {/* Interactive Live Product Showcase Anchoring Bottom of Hero */}
-          <div className="relative z-10 mx-auto mt-8 max-w-5xl">
-            <LandingInteractiveShowcase />
-          </div>
-        </div>
-      </section>
+      {/* 1. AI Voice Billing & Automation Hero */}
+      <LandingHero />
 
       {/* 2. Dual Ecosystem: Merchant POS vs Customer User Panel */}
       <section className="mx-auto max-w-7xl px-4 py-14 sm:px-6">
