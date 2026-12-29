@@ -15,7 +15,7 @@ import { buildUpiLink, formatDateTime, formatINR } from "@/lib/format";
 import {
   autoConnectUsbThermalPrinter,
   autoPrintToPairedThermalPrinter,
-  buildEscPosReceiptBytes,
+  buildEscPosReceiptBytesWithLogo,
   getSavedPrinterLabel,
   getSavedWindowsPrinter,
   isAutoPrintPrinterEnabled,
@@ -126,7 +126,7 @@ export function InvoiceReceiptModal({
             return;
           }
         }
-        const bytes = buildEscPosReceiptBytes(invoice, store, widthMode);
+        const bytes = await buildEscPosReceiptBytesWithLogo(invoice, store, widthMode);
         const direct = await autoPrintToPairedThermalPrinter(bytes);
         if (direct.ok) {
           setSendFeedback({
@@ -265,7 +265,7 @@ export function InvoiceReceiptModal({
         }
       }
 
-      const bytes = buildEscPosReceiptBytes(invoice, store, widthMode);
+      const bytes = await buildEscPosReceiptBytesWithLogo(invoice, store, widthMode);
       // Try already-saved / paired BLE/Serial/WebUSB printer (no popup!)
       const existing = await autoPrintToPairedThermalPrinter(bytes);
       if (existing.ok) {
@@ -301,7 +301,7 @@ export function InvoiceReceiptModal({
       setAutoThermalOn(true);
       if (invoice) {
         const widthMode = widthModeForPaperMm(paperWidthMm);
-        const bytes = buildEscPosReceiptBytes(invoice, store, widthMode);
+        const bytes = await buildEscPosReceiptBytesWithLogo(invoice, store, widthMode);
         const printed = await autoPrintToPairedThermalPrinter(bytes);
         setSendFeedback(
           printed.ok

@@ -1098,6 +1098,107 @@ function uint8ToBase64(bytes: Uint8Array): string {
   return btoa(bin);
 }
 
+/**
+ * Loads store.logoUrl into a crisp high-contrast white-backed PNG + centered ESC/POS GS v 0 raster.
+ */
+export async function renderStoreLogoForPrint(
+  logoUrl: string | null | undefined,
+  paperWidthMm: number
+): Promise<{ pngBase64: string; escPosBytes: Uint8Array }> {
+  if (!logoUrl || typeof document === "undefined") {
+    return { pngBase64: "", escPosBytes: new Uint8Array(0) };
+  }
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      if (!logoUrl.startsWith("data:") && !logoUrl.startsWith("/")) {
+        el.crossOrigin = "anonymous";
+      }
+      const timer = window.setTimeout(() => reject(new Error("timeout")), 3000);
+      el.onload = () => {
+        window.clearTimeout(timer);
+        resolve(el);
+      };
+      el.onerror = () => {
+        window.clearTimeout(timer);
+        reject(new Error("img error"));
+      };
+      el.src = logoUrl;
+    });
+
+    const maxW = Math.min(224, Math.max(128, Math.round(paperWidthMm * 4)));
+    const maxH = 88;
+    const ratio = Math.min(1, maxW / (img.width || maxW), maxH / (img.height || maxH));
+    const drawW = Math.max(24, Math.round(img.width * ratio));
+    const drawH = Math.max(24, Math.round(img.height * ratio));
+    // Pad width to multiple of 8 pixels for clean ESC/POS GS v 0 alignment
+    const widthDots = Math.ceil(drawW / 8) * 8;
+
+    const canvas = document.createElement("canvas");
+    canvas.width = widthDots;
+    canvas.height = drawH;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return { pngBase64: "", escPosBytes: new Uint8Array(0) };
+
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, widthDots, drawH);
+    const offsetX = Math.floor((widthDots - drawW) / 2);
+    ctx.drawImage(img, offsetX, 0, drawW, drawH);
+
+    const pngBase64 = canvas.toDataURL("image/png").replace(/^data:image\/\w+;base64,/, "");
+
+    // Build ESC/POS GS v 0 raster command (centered)
+    const imgData = ctx.getImageData(0, 0, widthDots, drawH).data;
+    const widthBytes = widthDots / 8;
+    const raster = new Uint8Array(widthBytes * drawH);
+    for (let y = 0; y < drawH; y++) {
+      for (let x = 0; x < widthDots; x++) {
+        const idx = (y * widthDots + x) * 4;
+        const alpha = imgData[idx + 3];
+        const lum = 0.299 * imgData[idx] + 0.587 * imgData[idx + 1] + 0.114 * imgData[idx + 2];
+        if (alpha > 100 && lum < 175) {
+          raster[y * widthBytes + (x >> 3)] |= 1 << (7 - (x & 7));
+        }
+      }
+    }
+
+    const prefix = new Uint8Array([
+      0x1b, 0x40, // ESC @
+      0x1b, 0x61, 0x01, // Center align
+      0x1d, 0x76, 0x30, 0x00, // GS v 0 m=0
+      widthBytes & 0xff, (widthBytes >> 8) & 0xff,
+      drawH & 0xff, (drawH >> 8) & 0xff,
+    ]);
+    const suffix = new Uint8Array([0x0a, 0x1b, 0x61, 0x00]);
+    const escPosBytes = new Uint8Array(prefix.length + raster.length + suffix.length);
+    escPosBytes.set(prefix, 0);
+    escPosBytes.set(raster, prefix.length);
+    escPosBytes.set(suffix, prefix.length + raster.length);
+
+    return { pngBase64, escPosBytes };
+  } catch {
+    return { pngBase64: "", escPosBytes: new Uint8Array(0) };
+  }
+}
+
+export async function buildEscPosReceiptBytesWithLogo(
+  invoice: InvoiceDTO,
+  store: StoreDTO | null,
+  widthMode: ThermalWidthMode = "THERMAL_58"
+): Promise<Uint8Array> {
+  const activeSt = invoice.store ?? store;
+  const paperMm = widthMode === "THERMAL_58" ? 56 : 72;
+  const [logo, textBytes] = await Promise.all([
+    renderStoreLogoForPrint(activeSt?.logoUrl, paperMm),
+    Promise.resolve(buildEscPosReceiptBytes(invoice, store, widthMode)),
+  ]);
+  if (logo.escPosBytes.length === 0) return textBytes;
+  const combined = new Uint8Array(logo.escPosBytes.length + textBytes.length);
+  combined.set(logo.escPosBytes, 0);
+  combined.set(textBytes, logo.escPosBytes.length);
+  return combined;
+}
+
 export async function printViaWindowsLocalSpooler(opts: {
   printerName: string;
   mode?: "GDI" | "RAW";
@@ -1200,10 +1301,20 @@ export async function printViaWindowsLocalSpooler(opts: {
       printWidth,
       paperWidthMm
     );
-    const rawBytes = tsplPrinter
+    const qrStore = sampleInvoice.store ?? opts.store ?? null;
+    const logoAssets = await renderStoreLogoForPrint(qrStore?.logoUrl, paperWidthMm);
+    const rawTextBytes = tsplPrinter
       ? new Uint8Array(0)
       : buildEscPosReceiptBytes(sampleInvoice, opts.store ?? null, printWidth);
-    const qrStore = sampleInvoice.store ?? opts.store ?? null;
+    const rawBytes =
+      !tsplPrinter && logoAssets.escPosBytes.length > 0
+        ? (() => {
+            const out = new Uint8Array(logoAssets.escPosBytes.length + rawTextBytes.length);
+            out.set(logoAssets.escPosBytes, 0);
+            out.set(rawTextBytes, logoAssets.escPosBytes.length);
+            return out;
+          })()
+        : rawTextBytes;
     const qrData = qrStore?.upiId
       ? buildUpiLink({
           upiId: qrStore.upiId,
@@ -1233,6 +1344,7 @@ export async function printViaWindowsLocalSpooler(opts: {
         widthHundredths: Math.round(paperWidthMm / 0.254),
         fontSize: printWidth === "THERMAL_58" ? 8.2 : 9.0,
         rawBase64: uint8ToBase64(rawBytes),
+        logoBase64: logoAssets.pngBase64 || undefined,
         lines,
         qrData,
         qrModules,

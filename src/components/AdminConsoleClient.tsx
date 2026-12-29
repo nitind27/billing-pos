@@ -124,6 +124,34 @@ const MODULE_PERMISSION_FIELDS: Array<{
   { key: "isServiceIndustry", label: "Service Mode (No Stock Lock)", group: "CATALOG" },
 ];
 
+async function resizeLogoFileToDataUrl(file: File): Promise<string> {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = reject;
+      el.src = url;
+    });
+    const maxW = 280;
+    const maxH = 140;
+    const ratio = Math.min(1, maxW / (img.width || maxW), maxH / (img.height || maxH));
+    const w = Math.max(24, Math.round(img.width * ratio));
+    const h = Math.max(24, Math.round(img.height * ratio));
+    const canvas = document.createElement("canvas");
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("Canvas unavailable");
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, w, h);
+    ctx.drawImage(img, 0, 0, w, h);
+    return canvas.toDataURL("image/png");
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
 export function AdminConsoleClient({
   user,
   initialAdminPhone = null,
@@ -225,6 +253,7 @@ export function AdminConsoleClient({
   const [subPlanId, setSubPlanId] = useState("");
   const [subStatus, setSubStatus] = useState<SubscriptionStatus>("ACTIVE");
   const [subCategoryCode, setSubCategoryCode] = useState("GENERAL");
+  const [subLogoUrl, setSubLogoUrl] = useState("");
   const [subFeatureOverrides, setSubFeatureOverrides] =
     useState<Partial<BusinessCategoryFeatures> | null>(null);
   const [savingSub, setSavingSub] = useState(false);
@@ -263,6 +292,7 @@ export function AdminConsoleClient({
     address: "",
     gstin: "",
     upiId: "",
+    logoUrl: "",
     invoicePrefix: "VBP",
     ownerEmail: "",
     ownerPassword: "",
@@ -381,6 +411,7 @@ export function AdminConsoleClient({
       address: "",
       gstin: "",
       upiId: "",
+      logoUrl: "",
       invoicePrefix: prefix,
       ownerEmail: inq.email ?? "",
       ownerPassword: "",
@@ -413,6 +444,7 @@ export function AdminConsoleClient({
       address: "",
       gstin: "",
       upiId: "",
+      logoUrl: "",
       invoicePrefix: "VBP",
       ownerEmail: "",
       ownerPassword: "",
@@ -499,6 +531,7 @@ export function AdminConsoleClient({
         address: "",
         gstin: "",
         upiId: "",
+        logoUrl: "",
         invoicePrefix: "VBP",
         ownerEmail: "",
         ownerPassword: "",
@@ -582,6 +615,7 @@ export function AdminConsoleClient({
     setSubPlanId(store.planId ?? plans[0]?.id ?? "");
     setSubStatus(store.subscriptionStatus);
     setSubCategoryCode(store.businessCategoryCode || store.category);
+    setSubLogoUrl(store.logoUrl ?? "");
     setSubFeatureOverrides(
       store.featureOverrides ? { ...store.featureOverrides } : null
     );
@@ -630,6 +664,7 @@ export function AdminConsoleClient({
           subscriptionStatus: subStatus,
           category: mappedCategory,
           businessCategoryCode: subCategoryCode,
+          logoUrl: subLogoUrl.trim() || "",
           featureOverrides: subFeatureOverrides,
           ...(extendDays ? { extendDays } : {}),
         }),
@@ -2745,6 +2780,54 @@ export function AdminConsoleClient({
                 </div>
               </div>
 
+              {/* Shop Logo for Printed Bills (Thermal & A4) */}
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-slate-800">
+                    Shop Logo (Printed on Thermal &amp; A4 Bills)
+                  </span>
+                  {subLogoUrl && (
+                    <button
+                      type="button"
+                      onClick={() => setSubLogoUrl("")}
+                      className="text-[11px] font-bold text-rose-600 hover:underline cursor-pointer"
+                    >
+                      Remove Logo
+                    </button>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-3">
+                  {subLogoUrl && (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={subLogoUrl}
+                      alt={subStore.name}
+                      className="h-12 w-12 rounded-lg border border-slate-200 bg-white object-contain p-1"
+                    />
+                  )}
+                  <label className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-bold text-slate-700 hover:bg-slate-100 cursor-pointer">
+                    Upload Logo File
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        const dataUrl = await resizeLogoFileToDataUrl(file).catch(() => "");
+                        if (dataUrl) setSubLogoUrl(dataUrl);
+                      }}
+                    />
+                  </label>
+                  <input
+                    value={subLogoUrl}
+                    onChange={(e) => setSubLogoUrl(e.target.value)}
+                    placeholder="Or paste Logo URL (https://...)"
+                    className="min-w-[180px] flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs outline-none"
+                  />
+                </div>
+              </div>
+
               {/* Per-Store Module Permissions Matrix */}
               <div className="rounded-xl border border-indigo-200 bg-indigo-50/40 p-3.5 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -3380,6 +3463,43 @@ export function AdminConsoleClient({
                     placeholder="Shop 12, Ring Road"
                     className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-emerald-600"
                   />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    Shop Logo (Printed on Thermal &amp; A4 Bills - Optional)
+                  </label>
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    {form.logoUrl && (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={form.logoUrl}
+                        alt="Logo preview"
+                        className="h-10 w-10 rounded-lg border border-slate-200 bg-white object-contain p-0.5"
+                      />
+                    )}
+                    <label className="rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100 cursor-pointer">
+                      Choose Logo File
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={async (e) => {
+                          const file = e.target.files?.[0];
+                          if (!file) return;
+                          const dataUrl = await resizeLogoFileToDataUrl(file).catch(() => "");
+                          if (dataUrl) setForm((f) => ({ ...f, logoUrl: dataUrl }));
+                        }}
+                      />
+                    </label>
+                    <input
+                      value={form.logoUrl}
+                      onChange={(e) =>
+                        setForm((f) => ({ ...f, logoUrl: e.target.value }))
+                      }
+                      placeholder="Or paste Logo URL (https://...)"
+                      className="min-w-[180px] flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-emerald-600"
+                    />
+                  </div>
                 </div>
               </div>
 

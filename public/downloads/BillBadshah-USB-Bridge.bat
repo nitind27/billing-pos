@@ -574,8 +574,24 @@ function New-ReceiptBitmap($job) {
   $measureBmp.Dispose()
   if ($qrSizeDots -gt 0 -and -not $hasQrMarker) { $wrapped.Add([pscustomobject]@{ qr = $true }) }
 
+  $logoBmp = $null
+  $logoBlockH = 0
+  if (-not [string]::IsNullOrWhiteSpace([string]$job.logoBase64)) {
+    try {
+      $lTxt = ([string]$job.logoBase64) -replace '^data:image/\w+;base64,', ''
+      $lBytes = [Convert]::FromBase64String($lTxt)
+      $lMs = New-Object System.IO.MemoryStream (, $lBytes)
+      $logoBmp = New-Object System.Drawing.Bitmap $lMs
+      $maxW = [Math]::Min(220, $width - 24)
+      $scale = [Math]::Min(1.0, [Math]::Min(($maxW / [double][Math]::Max(1, $logoBmp.Width)), (88.0 / [double][Math]::Max(1, $logoBmp.Height))))
+      $logoDrawW = [Math]::Max(24, [int][Math]::Round($logoBmp.Width * $scale))
+      $logoDrawH = [Math]::Max(24, [int][Math]::Round($logoBmp.Height * $scale))
+      $logoBlockH = $logoDrawH + 10
+    } catch { $logoBmp = $null; $logoBlockH = 0 }
+  }
+
   $qrBlock = $qrSizeDots + 24
-  $height = 16
+  $height = 16 + $logoBlockH
   foreach ($ln in $wrapped) {
     if ($ln.qr) { $height += $qrBlock }
     elseif ($ln.font -eq $titleFont) { $height += $lineHeight + 8 }
@@ -590,6 +606,13 @@ function New-ReceiptBitmap($job) {
 
   $qrX = 0; $qrY = -1
   $y = 12
+  if ($logoBmp -and $logoBlockH -gt 0) {
+    try {
+      $lx = [int][Math]::Floor(($width - $logoDrawW) / 2)
+      $g.DrawImage($logoBmp, $lx, $y, $logoDrawW, $logoDrawH)
+      $y += $logoBlockH
+    } finally { $logoBmp.Dispose() }
+  }
   foreach ($ln in $wrapped) {
     if ($ln.qr) {
       $qrX = [int][Math]::Floor(($width - $qrSizeDots) / 2)
@@ -766,8 +789,21 @@ function Invoke-BridgePrint($job) {
   $boldFont = New-Object System.Drawing.Font("Consolas", $baseSize, [System.Drawing.FontStyle]::Bold)
   $largeFont = New-Object System.Drawing.Font("Consolas", $largeSize, [System.Drawing.FontStyle]::Bold)
 
+  $gdiLogoBmp = $null
+  $gdiLogoH = 0
+  if (-not [string]::IsNullOrWhiteSpace([string]$job.logoBase64)) {
+    try {
+      $lTxt = ([string]$job.logoBase64) -replace '^data:image/\w+;base64,', ''
+      $lMs = New-Object System.IO.MemoryStream (, [Convert]::FromBase64String($lTxt))
+      $gdiLogoBmp = New-Object System.Drawing.Bitmap $lMs
+      $maxW = [float]($paperW - 20)
+      $scale = [Math]::Min(1.0, [Math]::Min(($maxW / [double][Math]::Max(1, $gdiLogoBmp.Width)), (44.0 / [double][Math]::Max(1, $gdiLogoBmp.Height))))
+      $gdiLogoW = [float]([Math]::Max(18, $gdiLogoBmp.Width * $scale))
+      $gdiLogoH = [float]([Math]::Max(18, $gdiLogoBmp.Height * $scale))
+    } catch { $gdiLogoBmp = $null; $gdiLogoH = 0 }
+  }
   $linesArr = @($job.lines)
-  $estHeight = [Math]::Max(200, ($linesArr.Count * 18) + 80)
+  $estHeight = [Math]::Max(220, ($linesArr.Count * 18) + [int]$gdiLogoH + 90)
   $paperW = if ($job.widthHundredths) { [int]$job.widthHundredths } else { 216 }
   $pd.DefaultPageSettings.PaperSize = New-Object System.Drawing.Printing.PaperSize("BillBadshahReceipt", $paperW, $estHeight)
   $pd.DefaultPageSettings.Margins = New-Object System.Drawing.Printing.Margins(4, 4, 6, 12)
@@ -777,6 +813,11 @@ function Invoke-BridgePrint($job) {
     $g = $ev.Graphics
     $y = [float]4
     $w = [float]($paperW - 10)
+    if ($gdiLogoBmp -and $gdiLogoH -gt 0) {
+      $lx = [float][Math]::Max(2, ($paperW - 10 - $gdiLogoW) / 2)
+      $g.DrawImage($gdiLogoBmp, $lx, $y, $gdiLogoW, $gdiLogoH)
+      $y += $gdiLogoH + 5
+    }
     foreach ($ln in $linesArr) {
       $f = $regularFont
       if ($ln.large) { $f = $largeFont }

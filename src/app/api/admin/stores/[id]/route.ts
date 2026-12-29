@@ -3,6 +3,7 @@ import { StoreCategory, type SubscriptionStatus } from "@prisma/client";
 import { cookies } from "next/headers";
 import { ACTIVE_STORE_COOKIE_NAME, getSession } from "@/lib/auth";
 import { hydrateStoreCategoryFeatures } from "@/lib/business-categories-server";
+import { normalizeAndCacheImageUrl } from "@/lib/product-image-service";
 import { prisma } from "@/lib/prisma";
 import { serializeStore } from "@/lib/serializers";
 import { deleteStoreCompletely } from "@/lib/store-cleanup-server";
@@ -41,6 +42,13 @@ export async function PATCH(
       );
     }
 
+    const normalizedLogo =
+      body.logoUrl !== undefined
+        ? await normalizeAndCacheImageUrl(body.logoUrl, `logo_${id}`).catch(
+            () => null
+          )
+        : undefined;
+
     const updated = await prisma.store.update({
       where: { id },
       data: {
@@ -57,6 +65,7 @@ export async function PATCH(
         ...(typeof body.gstin === "string"
           ? { gstin: body.gstin.trim().toUpperCase() || null }
           : {}),
+        ...(normalizedLogo !== undefined ? { logoUrl: normalizedLogo } : {}),
         ...(typeof body.gstEnabled === "boolean"
           ? { gstEnabled: body.gstEnabled }
           : {}),

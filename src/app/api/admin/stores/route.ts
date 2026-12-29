@@ -10,6 +10,7 @@ import {
   resolveStoreCategoryMeta,
 } from "@/lib/categories";
 import { ensureOfflineSyncTable } from "@/lib/offline-sync-server";
+import { normalizeAndCacheImageUrl } from "@/lib/product-image-service";
 import { prisma } from "@/lib/prisma";
 import { serializeStore } from "@/lib/serializers";
 import { sendStoreOnboardingNotifications } from "@/lib/store-onboarding-mailer";
@@ -114,6 +115,7 @@ export async function POST(request: Request) {
         .slice(0, 6) || "INV";
     const gstEnabled = body?.gstEnabled !== false;
     const taxInclusive = body?.taxInclusive !== false;
+    const rawLogoUrl = typeof body?.logoUrl === "string" ? body.logoUrl.trim() : "";
 
     if (!name || !ownerName || !phone || !ownerEmail || ownerPassword.length < 6) {
       return NextResponse.json(
@@ -186,6 +188,10 @@ export async function POST(request: Request) {
       ? new Date(Date.now() + selectedPlan.durationDays * 24 * 60 * 60 * 1000)
       : null;
 
+    const resolvedLogoUrl = rawLogoUrl
+      ? await normalizeAndCacheImageUrl(rawLogoUrl, `logo_${slug}`).catch(() => rawLogoUrl)
+      : null;
+
     const created = await prisma.$transaction(async (tx) => {
       const store = await tx.store.create({
         data: {
@@ -206,6 +212,7 @@ export async function POST(request: Request) {
           gstin,
           upiId,
           upiName: name,
+          logoUrl: resolvedLogoUrl,
           invoicePrefix,
           gstEnabled,
           taxInclusive,
