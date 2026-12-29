@@ -11,7 +11,7 @@ import {
   X,
 } from "lucide-react";
 import type { InvoiceDTO, StoreDTO } from "@/types/pos";
-import { buildUpiLink, formatDateTime, formatINR } from "@/lib/format";
+import { buildUpiLink, computeInvoiceSavings, formatDateTime, formatINR } from "@/lib/format";
 import {
   autoConnectUsbThermalPrinter,
   autoPrintToPairedThermalPrinter,
@@ -347,13 +347,8 @@ export function InvoiceReceiptModal({
   const cgst = Number((invoice.taxAmount / 2).toFixed(2));
   const sgst = Number((invoice.taxAmount - cgst).toFixed(2));
   const totalQty = invoice.items.reduce((sum, i) => sum + i.qty, 0);
-  const mrpSavings = Math.max(
-    0,
-    invoice.items.reduce(
-      (sum, i) => sum + Math.max(0, i.mrp - i.unitPrice) * i.qty,
-      0
-    ) + invoice.discountAmount
-  );
+  const savings = computeInvoiceSavings(invoice);
+  const mrpSavings = savings.totalSaved;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-3 sm:p-5 backdrop-blur-xs">
@@ -750,6 +745,16 @@ export function InvoiceReceiptModal({
                                     <span>
                                       {item.qty}
                                       {unitSuffix} × {item.unitPrice.toFixed(0)}
+                                      {item.mrp > item.unitPrice && (
+                                        <span className="ml-1 text-[8.5px] text-slate-400 line-through">
+                                          MRP {item.mrp.toFixed(0)}
+                                        </span>
+                                      )}
+                                      {item.discountPct > 0 && (
+                                        <span className="ml-1 text-[8.5px] font-semibold text-emerald-700">
+                                          (-{item.discountPct}%)
+                                        </span>
+                                      )}
                                     </span>
                                     <span className="font-bold text-slate-900 whitespace-nowrap">
                                       {item.lineTotal.toFixed(2)}
@@ -799,7 +804,12 @@ export function InvoiceReceiptModal({
                                     : ""}
                                 </td>
                                 <td className="py-1 text-right whitespace-nowrap tabular-nums">
-                                  {item.unitPrice.toFixed(0)}
+                                  <div>{item.unitPrice.toFixed(0)}</div>
+                                  {item.mrp > item.unitPrice && (
+                                    <div className="text-[8.5px] text-slate-400 line-through">
+                                      {item.mrp.toFixed(0)}
+                                    </div>
+                                  )}
                                 </td>
                                 <td className="py-1 text-right font-semibold whitespace-nowrap tabular-nums">
                                   {item.lineTotal.toFixed(2)}
@@ -883,8 +893,13 @@ export function InvoiceReceiptModal({
                           </>
                         )}
                         {mrpSavings > 0 && (
-                          <div className="mt-1 rounded bg-emerald-50 px-1.5 py-1 text-center text-[9.5px] font-bold text-emerald-800">
-                            YOU SAVED {formatINR(mrpSavings)} ON THIS BILL!
+                          <div className="mt-1 rounded border border-emerald-200 bg-emerald-50 px-2 py-1 text-center text-[9.5px] font-extrabold text-emerald-800">
+                            <div>YOU SAVED {formatINR(mrpSavings)} ON THIS BILL!</div>
+                            {savings.mrpSavings > 0 && savings.totalDiscountSavings > 0 && (
+                              <div className="text-[8.5px] font-semibold text-emerald-700">
+                                MRP Off {formatINR(savings.mrpSavings)} + Discount {formatINR(savings.totalDiscountSavings)}
+                              </div>
+                            )}
                           </div>
                         )}
                       </div>
@@ -1174,8 +1189,13 @@ export function InvoiceReceiptModal({
                       </>
                     )}
                     {mrpSavings > 0 && (
-                      <div className="rounded bg-emerald-100/70 px-2 py-1 text-center text-[10.5px] font-bold text-emerald-800">
-                        Total MRP Savings: {formatINR(mrpSavings)}
+                      <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-center text-[11px] font-extrabold text-emerald-800">
+                        <div>YOU SAVED {formatINR(mrpSavings)}!</div>
+                        {savings.mrpSavings > 0 && savings.totalDiscountSavings > 0 && (
+                          <div className="text-[9.5px] font-semibold text-emerald-700">
+                            MRP Off {formatINR(savings.mrpSavings)} + Discount {formatINR(savings.totalDiscountSavings)}
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>

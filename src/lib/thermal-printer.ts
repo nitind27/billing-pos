@@ -1,6 +1,6 @@
 import QRCode from "qrcode";
 import type { InvoiceDTO, StoreDTO } from "@/types/pos";
-import { buildUpiLink, formatDateTime } from "@/lib/format";
+import { buildUpiLink, computeInvoiceSavings, formatDateTime } from "@/lib/format";
 import {
   matchPrinterCatalog,
   type PrinterModelProfile,
@@ -271,6 +271,12 @@ export function buildEscPosReceiptBytes(
   if (invoice.dueAmount > 0 || invoice.paymentMode === "CREDIT") {
     out.push(padTwoCol("Paid Now", `Rs.${invoice.paidAmount.toFixed(2)}`, cols) + "\n");
     out.push(padTwoCol("Balance Due", `Rs.${invoice.dueAmount.toFixed(2)}`, cols) + "\n");
+  }
+  const savings = computeInvoiceSavings(invoice);
+  if (savings.totalSaved > 0) {
+    out.push("\x1B\x45\x01");
+    out.push(padTwoCol("YOU SAVED", `Rs.${savings.totalSaved.toFixed(2)}`, cols) + "\n");
+    out.push("\x1B\x45\x00");
   }
 
   out.push(`${sep}\n`);
@@ -1075,6 +1081,14 @@ export function buildPrintReadableLines(
     lines.push({
       text: padLine("Balance Due", `₹${invoice.dueAmount.toFixed(2)}`),
       bold: true,
+    });
+  }
+  const savings = computeInvoiceSavings(invoice);
+  if (savings.totalSaved > 0) {
+    lines.push({
+      text: `*** YOU SAVED ₹${savings.totalSaved.toFixed(2)} ***`,
+      bold: true,
+      center: true,
     });
   }
   lines.push({ text: sep });

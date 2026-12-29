@@ -88,3 +88,52 @@ export function buildUpiLink(params: {
   });
   return `upi://pay?${query.toString()}`;
 }
+
+export interface InvoiceSavingsBreakdown {
+  mrpTotal: number;
+  mrpSavings: number;
+  itemDiscountSavings: number;
+  billDiscountSavings: number;
+  totalDiscountSavings: number;
+  totalSaved: number;
+}
+
+export function computeInvoiceSavings(invoice: {
+  discountAmount?: number | null;
+  items: Array<{
+    qty: number;
+    mrp?: number | null;
+    unitPrice: number;
+    discountPct?: number | null;
+  }>;
+}): InvoiceSavingsBreakdown {
+  let mrpTotal = 0;
+  let mrpSavings = 0;
+  let itemDiscountSavings = 0;
+
+  for (const item of invoice.items) {
+    const qty = Number(item.qty) || 0;
+    const rate = Number(item.unitPrice) || 0;
+    const mrp = Math.max(Number(item.mrp) || 0, rate);
+    const discPct = Math.min(100, Math.max(0, Number(item.discountPct) || 0));
+
+    mrpTotal += mrp * qty;
+    mrpSavings += Math.max(0, mrp - rate) * qty;
+    itemDiscountSavings += rate * qty * (discPct / 100);
+  }
+
+  const billDiscountSavings = Math.max(0, Number(invoice.discountAmount) || 0);
+  const totalDiscountSavings = Number(
+    (itemDiscountSavings + billDiscountSavings).toFixed(2)
+  );
+  const totalSaved = Number((mrpSavings + totalDiscountSavings).toFixed(2));
+
+  return {
+    mrpTotal: Number(mrpTotal.toFixed(2)),
+    mrpSavings: Number(mrpSavings.toFixed(2)),
+    itemDiscountSavings: Number(itemDiscountSavings.toFixed(2)),
+    billDiscountSavings: Number(billDiscountSavings.toFixed(2)),
+    totalDiscountSavings,
+    totalSaved,
+  };
+}
