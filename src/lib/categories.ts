@@ -26,6 +26,7 @@ export interface ResolvedCategoryFeatures {
   enableVoiceBilling: boolean;
   enableBarcodeTags: boolean;
   barcodePrefix: string;
+  customUnits?: string[];
 }
 
 export interface CategoryMeta {
@@ -143,6 +144,24 @@ export function isProductWeightSold(
   return Boolean(allowDecimalQty);
 }
 
+export function normalizeCustomUnits(raw?: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of raw) {
+    const clean = String(item ?? "")
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9\-_./ ]/g, "")
+      .slice(0, 20);
+    if (clean && !seen.has(clean)) {
+      seen.add(clean);
+      out.push(clean);
+    }
+  }
+  return out;
+}
+
 export function normalizeCategoryFeatures(
   raw?: Partial<BusinessCategoryFeatures> | null,
   fallback?: Partial<BusinessCategoryFeatures> | null
@@ -196,6 +215,7 @@ export function normalizeCategoryFeatures(
     ),
     barcodePrefix:
       String(f.barcodePrefix ?? fb.barcodePrefix ?? "890").slice(0, 6) || "890",
+    customUnits: normalizeCustomUnits(f.customUnits ?? fb.customUnits),
   };
 }
 
@@ -291,7 +311,7 @@ export const DEFAULT_BUSINESS_CATEGORIES: CategoryMeta[] = [
       "1L",
       "per kg",
     ],
-    unitPresets: ["pcs", "pack", "kg", "g", "ltr", "ml", "box", "dozen"],
+    unitPresets: ["pcs", "pack", "kg", "g", "ltr", "ml", "box", "dozen", "tin", "jar"],
     defaultHsn: "2106",
     defaultGstRate: 5,
     features: normalizeCategoryFeatures({
@@ -921,7 +941,7 @@ export const DEFAULT_BUSINESS_CATEGORIES: CategoryMeta[] = [
       "Services",
     ],
     sizePresets: ["Standard", "Small", "Medium", "Large"],
-    unitPresets: ["pcs", "pack", "box", "set", "kg", "ltr", "service"],
+    unitPresets: ["pcs", "pack", "box", "set", "kg", "ltr", "tin", "jar", "service"],
     defaultHsn: "9999",
     defaultGstRate: 18,
     features: normalizeCategoryFeatures({

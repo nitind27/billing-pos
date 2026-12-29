@@ -31,7 +31,7 @@ import type {
   StockMovementDTO,
   StoreDTO,
 } from "@/types/pos";
-import { isWeightUnit, resolveStoreCategoryMeta } from "@/lib/categories";
+import { isWeightUnit, normalizeCustomUnits, resolveStoreCategoryMeta } from "@/lib/categories";
 import { formatDateTime, formatINR, generateBarcodeValue } from "@/lib/format";
 import { downloadStockCsv } from "@/lib/stock-export";
 import { playScanBeep } from "@/lib/sound";
@@ -96,6 +96,108 @@ export function ProductsManagerClient({
     useState<StockSummary>(initialStockSummary);
   const [page, setPage] = useState(1);
   const [loadingList, setLoadingList] = useState(false);
+  const [customUnits, setCustomUnits] = useState<string[]>(() => {
+    const fromStore = normalizeCustomUnits(store.categoryFeatures?.customUnits);
+    if (typeof window !== "undefined") {
+      try {
+        const raw = window.localStorage.getItem(`bb_custom_units_${store.id}`);
+        if (raw) {
+          return Array.from(
+            new Set([...fromStore, ...normalizeCustomUnits(JSON.parse(raw))])
+          );
+        }
+      } catch {
+        // ignore storage errors
+      }
+    }
+    return fromStore;
+  });
+  const [addUnitOpen, setAddUnitOpen] = useState(false);
+  const [newUnitDraft, setNewUnitDraft] = useState("");
+  const [savingUnit, setSavingUnit] = useState(false);
+
+  async function handleAddCustomUnit() {
+    const clean = newUnitDraft
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9\-_./ ]/g, "")
+      .slice(0, 20);
+    if (!clean) return;
+    setSavingUnit(true);
+    try {
+      const nextLocal = customUnits.includes(clean)
+        ? customUnits
+        : [...customUnits, clean];
+      setCustomUnits(nextLocal);
+      try {
+        window.localStorage.setItem(
+          `bb_custom_units_${store.id}`,
+          JSON.stringify(nextLocal)
+        );
+      } catch {
+        // ignore storage errors
+      }
+      setForm((f) => ({
+        ...f,
+        unit: clean,
+        allowDecimalQty: isWeightUnit(clean),
+      }));
+      setNewUnitDraft("");
+      setAddUnitOpen(false);
+
+      if (typeof navigator === "undefined" || navigator.onLine) {
+        const res = await fetch("/api/pos/units", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ unit: clean }),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (Array.isArray(data.customUnits)) {
+            setCustomUnits(data.customUnits);
+            try {
+              window.localStorage.setItem(
+                `bb_custom_units_${store.id}`,
+                JSON.stringify(data.customUnits)
+              );
+            } catch {
+              // ignore storage errors
+            }
+          }
+        }
+      }
+    } finally {
+      setSavingUnit(false);
+    }
+  }
+
+  async function handleRemoveCustomUnit(unitToRemove: string) {
+    const nextLocal = customUnits.filter((u) => u !== unitToRemove);
+    setCustomUnits(nextLocal);
+    try {
+      window.localStorage.setItem(
+        `bb_custom_units_${store.id}`,
+        JSON.stringify(nextLocal)
+      );
+    } catch {
+      // ignore storage errors
+    }
+    if (form.unit === unitToRemove) {
+      setForm((f) => ({ ...f, unit: "pcs", allowDecimalQty: false }));
+    }
+    if (typeof navigator === "undefined" || navigator.onLine) {
+      const res = await fetch(
+        `/api/pos/units?unit=${encodeURIComponent(unitToRemove)}`,
+        { method: "DELETE" }
+      );
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data.customUnits)) {
+          setCustomUnits(data.customUnits);
+        }
+      }
+    }
+  }
 
   const [search, setSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("ALL");
@@ -2046,13 +2148,26 @@ export function ProductsManagerClient({
                 </div>
 
                 <div>
-                  <label className="mb-1 block font-semibold text-slate-700">
-                    Billing Unit
-                  </label>
+                  <div className="mb-1 flex items-center justify-between gap-2">
+                    <label className="font-semibold text-slate-700">
+                      Billing Unit
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setAddUnitOpen((v) => !v)}
+                      className="text-[11px] font-bold text-emerald-700 hover:underline cursor-pointer"
+                    >
+                      {addUnitOpen ? "Close" : "+ Add Custom Unit"}
+                    </button>
+                  </div>
                   <select
                     value={form.unit}
                     onChange={(e) => {
                       const nextUnit = e.target.value;
+                      if (nextUnit === "__ADD_CUSTOM__") {
+                        setAddUnitOpen(true);
+                        return;
+                      }
                       setForm((f) => ({
                         ...f,
                         unit: nextUnit,
@@ -2071,13 +2186,77 @@ export function ProductsManagerClient({
                         "pack",
                         "kg",
                         "box",
+                        "tin",
+                        "jar",
+                        ...customUnits,
+                        ...(form.unit ? [form.unit] : []),
                       ])
                     ).map((u) => (
                       <option key={u} value={u}>
                         {u}
                       </option>
                     ))}
+                    <option value="__ADD_CUSTOM__">+ Add Custom Unit...</option>
                   </select>
+                  {addUnitOpen && (
+                    <div className="mt-1.5 flex items-center gap-1.5">
+                      <input
+                        value={newUnitDraft}
+                        onChange={(e) => setNewUnitDraft(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            void handleAddCustomUnit();
+                          }
+                        }}
+                        placeholder="e.g. bottle, crate, can, pouch"
+                        className="flex-1 rounded-lg border border-emerald-400 bg-emerald-50/40 px-2.5 py-1.5 text-xs outline-none focus:border-emerald-600"
+                      />
+                      <button
+                        type="button"
+                        disabled={savingUnit || !newUnitDraft.trim()}
+                        onClick={() => void handleAddCustomUnit()}
+                        className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
+                      >
+                        {savingUnit ? "..." : "Add"}
+                      </button>
+                    </div>
+                  )}
+                  {customUnits.length > 0 && (
+                    <div className="mt-1.5 flex flex-wrap items-center gap-1">
+                      <span className="text-[10px] font-semibold text-slate-400">
+                        Your Units:
+                      </span>
+                      {customUnits.map((cu) => (
+                        <span
+                          key={cu}
+                          className="inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800"
+                        >
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setForm((f) => ({
+                                ...f,
+                                unit: cu,
+                                allowDecimalQty: isWeightUnit(cu),
+                              }))
+                            }
+                            className="cursor-pointer hover:underline"
+                          >
+                            {cu}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleRemoveCustomUnit(cu)}
+                            title={`Remove "${cu}"`}
+                            className="text-rose-500 hover:text-rose-700 cursor-pointer"
+                          >
+                            ×
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
                 </div>
 
                 {feat.hasLooseWeight && (

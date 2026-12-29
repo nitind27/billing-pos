@@ -238,6 +238,7 @@ export interface BusinessCategoryFeatures {
   enableVoiceBilling?: boolean;
   enableBarcodeTags?: boolean;
   barcodePrefix: string;
+  customUnits?: string[];
 }
 
 export interface BusinessCategoryDTO {

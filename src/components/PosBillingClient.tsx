@@ -3923,11 +3923,31 @@ export function PosBillingClient({
                 className="rounded-lg border border-slate-300 px-2.5 py-2 text-xs font-bold"
               />
               <input
+                list="bb-loose-units"
                 value={looseForm.unit}
                 onChange={(e) => setLooseForm((f) => ({ ...f, unit: e.target.value }))}
-                placeholder="Unit (kg/pcs)"
+                placeholder="Unit (kg/pcs/tin/jar)"
                 className="rounded-lg border border-slate-300 px-2.5 py-2 text-xs"
               />
+              <datalist id="bb-loose-units">
+                {Array.from(
+                  new Set([
+                    ...catMeta.unitPresets,
+                    ...(store.categoryFeatures?.customUnits ?? []),
+                    "pcs",
+                    "pack",
+                    "kg",
+                    "g",
+                    "ltr",
+                    "ml",
+                    "box",
+                    "tin",
+                    "jar",
+                  ])
+                ).map((u) => (
+                  <option key={u} value={u} />
+                ))}
+              </datalist>
               <input
                 type="number"
                 step="0.5"
