@@ -23,62 +23,52 @@ export function JsonLdScript({ data }: { data: Record<string, unknown> }) {
 
 export function SeoHeader() {
   return (
-    <header className="sticky top-0 z-30 border-b border-slate-800 bg-slate-950/95 text-white backdrop-blur">
-      <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
-        <Link href="/">
+    <header className="sticky top-0 z-30 border-b border-slate-800/90 bg-slate-950/95 text-white backdrop-blur">
+      <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-4 py-2 sm:px-6">
+        <Link href="/" className="shrink-0">
           <BrandLogo
-            sizeClass="h-10 w-10"
+            sizeClass="h-9 w-9"
             showWordmark
-            wordmarkSize="text-lg"
+            wordmarkSize="text-base"
             subtitle="All-India GST Billing & Service POS"
           />
         </Link>
 
-        <nav className="flex flex-wrap items-center gap-2 text-xs font-semibold sm:gap-3">
+        <nav className="flex items-center gap-1.5 overflow-x-auto bb-no-scrollbar text-[11.5px] font-semibold sm:gap-2">
           <Link
             href="/billing-software"
-            className="rounded-lg px-2.5 py-1.5 text-slate-200 transition hover:bg-slate-800"
+            className="whitespace-nowrap rounded-lg px-2 py-1.5 text-slate-200 transition hover:bg-slate-800"
           >
-            All Categories &amp; Cities
+            Categories &amp; Cities
           </Link>
           <Link
             href="/user-panel"
-            className="rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-2.5 py-1.5 text-indigo-200 transition hover:bg-indigo-500/25"
+            className="whitespace-nowrap rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-2.5 py-1.5 text-indigo-200 transition hover:bg-indigo-500/25"
           >
             User Panel
           </Link>
           <Link
             href="/inquiry"
-            className="rounded-lg border border-amber-500/40 bg-amber-500/15 px-2.5 py-1.5 text-amber-200 transition hover:bg-amber-500/25"
+            className="whitespace-nowrap rounded-lg border border-amber-500/40 bg-amber-500/15 px-2.5 py-1.5 text-amber-200 transition hover:bg-amber-500/25"
           >
-            POS Hardware Inquiry
+            Hardware Inquiry
           </Link>
           <Link
             href="/billing-software/gst-billing-software-india"
-            className="hidden rounded-lg px-2.5 py-1.5 text-slate-300 transition hover:bg-slate-800 sm:inline-block"
+            className="hidden whitespace-nowrap rounded-lg px-2 py-1.5 text-slate-300 transition hover:bg-slate-800 xl:inline-block"
           >
             GST Billing
           </Link>
-          <Link
-            href="/billing-software/service-billing-software-india"
-            className="hidden rounded-lg px-2.5 py-1.5 text-slate-300 transition hover:bg-slate-800 md:inline-block"
-          >
-            Service Billing
-          </Link>
-          <Link
-            href="/privacy-policy"
-            className="hidden rounded-lg px-2.5 py-1.5 text-slate-300 transition hover:bg-slate-800 lg:inline-block"
-          >
-            Privacy
-          </Link>
           <a
             href={`tel:${BRAND_CONFIG.supportPhoneTel}`}
-            className="hidden items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-emerald-300 hover:bg-slate-800 md:inline-flex"
+            className="hidden whitespace-nowrap items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-emerald-300 hover:bg-slate-800 lg:inline-flex"
           >
-            <Phone className="h-3.5 w-3.5" />
+            <Phone className="h-3 w-3" />
             {BRAND_CONFIG.supportPhone}
           </a>
-          <LandingAuthButtons variant="header" />
+          <div className="shrink-0">
+            <LandingAuthButtons variant="header" />
+          </div>
         </nav>
       </div>
     </header>

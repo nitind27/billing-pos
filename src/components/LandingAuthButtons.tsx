@@ -99,10 +99,10 @@ export function LandingAuthButtons({
           ? "Admin Console"
           : "Open Store POS";
       return (
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1.5 whitespace-nowrap">
           <Link
             href={session.user.targetUrl}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-emerald-500"
+            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-emerald-600 px-3 py-1.5 text-[11.5px] font-bold text-white shadow-sm transition hover:bg-emerald-500"
           >
             <LayoutDashboard className="h-3.5 w-3.5" />
             {label}
@@ -113,7 +113,7 @@ export function LandingAuthButtons({
             onClick={handleSignOut}
             disabled={loggingOut}
             title={`Signed in as ${session.user.name} — Sign Out`}
-            className="inline-flex items-center gap-1 rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-2 text-xs font-semibold text-slate-300 transition hover:bg-slate-800 hover:text-white cursor-pointer disabled:opacity-50"
+            className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-[11.5px] font-semibold text-slate-300 transition hover:bg-slate-800 hover:text-white cursor-pointer disabled:opacity-50"
           >
             <LogOut className="h-3.5 w-3.5" />
             <span className="hidden sm:inline">Sign Out</span>
@@ -146,7 +146,7 @@ export function LandingAuthButtons({
     return (
       <Link
         href="/login"
-        className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-emerald-500"
+        className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-emerald-600 px-3 py-1.5 text-[11.5px] font-bold text-white shadow-sm transition hover:bg-emerald-500"
       >
         Open Software / Sign In
         <ArrowRight className="h-3.5 w-3.5" />

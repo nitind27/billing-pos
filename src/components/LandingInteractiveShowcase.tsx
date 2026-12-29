@@ -220,11 +220,11 @@ export function LandingInteractiveShowcase() {
         <div className="relative grid overflow-hidden rounded-[calc(1.75rem-1px)] bg-[#07130f] lg:grid-cols-[250px_1fr] xl:grid-cols-[290px_1fr]">
           {/* Feature rail */}
           <div className="flex min-w-0 flex-col border-b border-white/10 bg-black/25 lg:border-b-0 lg:border-r">
-            <div className="hidden items-center justify-between px-5 pb-2 pt-5 lg:flex">
-              <span className="text-[11px] font-bold uppercase tracking-[0.18em] text-emerald-200/70">
+            <div className="hidden items-center justify-between px-4 pb-1.5 pt-3.5 lg:flex">
+              <span className="text-[10.5px] font-bold uppercase tracking-[0.18em] text-emerald-200/70">
                 Explore features
               </span>
-              <span className="font-mono text-[11px] text-white/40">
+              <span className="font-mono text-[10.5px] text-white/40">
                 0{state.index + 1}/0{FEATURES.length}
               </span>
             </div>
@@ -233,7 +233,7 @@ export function LandingInteractiveShowcase() {
               aria-label="BillBadshah features"
               aria-orientation="vertical"
               onKeyDown={onTabKey}
-              className="grid grid-cols-2 gap-1.5 p-3 sm:grid-cols-3 lg:flex lg:flex-1 lg:flex-col lg:gap-1 lg:px-3 lg:pb-3 lg:pt-1"
+              className="grid grid-cols-2 gap-1 p-2 sm:grid-cols-3 lg:flex lg:flex-1 lg:flex-col lg:gap-0.5 lg:px-2.5 lg:pb-2.5 lg:pt-1"
             >
               {FEATURES.map((f, i) => {
                 const FIcon = f.icon;
@@ -251,12 +251,12 @@ export function LandingInteractiveShowcase() {
                     aria-controls="hero-feature-panel"
                     tabIndex={active ? 0 : -1}
                     onClick={() => select(i)}
-                    className={`group relative flex min-w-0 cursor-pointer items-center gap-2 overflow-hidden rounded-2xl px-2 py-2 text-left transition-all duration-300 focus-visible:outline-2 focus-visible:outline-emerald-300 lg:flex-1 lg:gap-3 lg:px-3.5 lg:py-2.5 ${
+                    className={`group relative flex min-w-0 cursor-pointer items-center gap-2 overflow-hidden rounded-xl px-2 py-1.5 text-left transition-all duration-300 focus-visible:outline-2 focus-visible:outline-emerald-300 lg:flex-1 lg:gap-2.5 lg:px-3 lg:py-2 ${
                       active ? "bg-white/[0.08]" : "bg-white/[0.02] hover:bg-white/[0.04] lg:bg-transparent lg:hover:bg-white/[0.04]"
                     }`}
                   >
                     <span
-                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl transition-all duration-300 lg:h-10 lg:w-10"
+                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl transition-all duration-300"
                       style={{
                         background: active ? f.accent : `${f.accent}1a`,
                         color: active ? "#04110c" : f.accent,
@@ -303,7 +303,7 @@ export function LandingInteractiveShowcase() {
             id="hero-feature-panel"
             role="tabpanel"
             aria-labelledby={`hero-tab-${feature.id}`}
-            className="relative flex min-w-0 flex-col p-4 sm:p-6"
+            className="relative flex min-w-0 flex-col p-3.5 sm:p-4"
           >
             <div
               aria-hidden="true"
@@ -319,10 +319,10 @@ export function LandingInteractiveShowcase() {
                     <Icon className="h-3.5 w-3.5" />
                     {feature.kicker}
                   </div>
-                  <h3 className="mt-1.5 text-xl font-bold tracking-tight text-white sm:text-2xl">
+                  <h3 className="mt-1 text-lg font-bold tracking-tight text-white sm:text-xl">
                     {feature.headline}
                   </h3>
-                  <p className="mt-1.5 text-[13px] leading-relaxed text-white/60 sm:text-sm">
+                  <p className="mt-1 text-xs leading-relaxed text-white/60 sm:text-[13px]">
                     {feature.description}
                   </p>
                 </div>
@@ -332,7 +332,7 @@ export function LandingInteractiveShowcase() {
                 </span>
               </div>
 
-              <div className="mt-5 flex flex-1 flex-col justify-center lg:min-h-[326px]">
+              <div className="mt-3 flex flex-1 flex-col justify-center lg:min-h-[250px]">
                 {feature.id === "voice" && (
                   <VoiceScene
                     tick={tick}
@@ -350,7 +350,7 @@ export function LandingInteractiveShowcase() {
                 {feature.id === "connect" && <ConnectScene tick={tick} />}
               </div>
 
-              <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-white/10 pt-4">
+              <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-white/10 pt-3">
                 {feature.points.map((p, i) => (
                   <span
                     key={p}
