@@ -23,7 +23,31 @@ export default function LoginPage() {
   const [rememberMe, setRememberMe] = useState(true);
   const [showPass, setShowPass] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [demoLoading, setDemoLoading] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  async function launchDemoShowcase(verticalCode = "ALL_PANELS") {
+    setError(null);
+    setDemoLoading(verticalCode);
+    try {
+      const res = await fetch("/api/auth/demo", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ verticalCode }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "Could not launch demo showcase.");
+        return;
+      }
+      router.push(data.redirectTo || "/pos");
+      router.refresh();
+    } catch {
+      setError("Network error starting demo. Please try again.");
+    } finally {
+      setDemoLoading(null);
+    }
+  }
 
   useEffect(() => {
     try {
@@ -230,12 +254,58 @@ export default function LoginPage() {
 
             <button
               type="submit"
-              disabled={loading}
+              disabled={loading || Boolean(demoLoading)}
               className="w-full rounded-xl bg-emerald-600 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-700 disabled:opacity-60 cursor-pointer"
             >
               {loading ? "Signing in..." : "Sign In to Software"}
             </button>
           </form>
+
+          {/* 1-Click Client Presentation Demo Box */}
+          <div className="mt-5 rounded-2xl border border-indigo-200 bg-gradient-to-br from-indigo-50/80 to-emerald-50/70 p-4 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-extrabold text-slate-900">
+                Live Client Presentation Demo
+              </span>
+              <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-bold text-indigo-800">
+                All Verticals Ready
+              </span>
+            </div>
+            <p className="text-[11px] leading-relaxed text-slate-600">
+              Demo Login: <code className="font-bold text-slate-900">demo@billbadshah.in</code>{" "}
+              / <code className="font-bold text-slate-900">Demo@1234</code>
+            </p>
+            <button
+              type="button"
+              disabled={Boolean(demoLoading)}
+              onClick={() => void launchDemoShowcase("ALL_PANELS")}
+              className="w-full rounded-xl bg-slate-950 py-2 text-xs font-extrabold text-emerald-300 transition hover:bg-slate-800 disabled:opacity-60 cursor-pointer"
+            >
+              {demoLoading === "ALL_PANELS"
+                ? "Preparing All Demo Panels..."
+                : "1-Click Launch Demo (All Modules Unlocked)"}
+            </button>
+            <div className="flex flex-wrap gap-1.5 pt-0.5">
+              {[
+                { code: "GROCERY", label: "Grocery" },
+                { code: "CLOTH_RETAIL", label: "Clothing" },
+                { code: "RESTAURANT_CAFE", label: "Restaurant KOT" },
+                { code: "MEDICAL_PHARMA", label: "Medical" },
+                { code: "ELECTRONICS", label: "Electronics" },
+                { code: "SALON_SPA", label: "Salon" },
+              ].map((v) => (
+                <button
+                  key={v.code}
+                  type="button"
+                  disabled={Boolean(demoLoading)}
+                  onClick={() => void launchDemoShowcase(v.code)}
+                  className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[10.5px] font-bold text-slate-700 hover:border-emerald-500 hover:text-emerald-700 cursor-pointer"
+                >
+                  {demoLoading === v.code ? "Opening..." : v.label}
+                </button>
+              ))}
+            </div>
+          </div>
 
           <div className="mt-5 space-y-2 text-center text-xs text-slate-500">
             <div className="flex flex-wrap items-center justify-center gap-3">

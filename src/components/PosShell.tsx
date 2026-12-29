@@ -37,6 +37,7 @@ import {
 } from "lucide-react";
 import { BRAND_CONFIG } from "@/lib/brand";
 import { BrandLogo } from "@/components/BrandLogo";
+import { DemoVerticalBar } from "@/components/DemoVerticalBar";
 import { HeaderPrinterButton } from "@/components/HeaderPrinterButton";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { AuthUserDTO, BusinessCategoryDTO, StoreDTO } from "@/types/pos";
@@ -279,6 +280,13 @@ export function PosShell({
   const navSections = getNavSections(catMeta, user.role);
   const navItems = navSections.flatMap((s) => s.items);
   const primaryMobileItems = navItems.slice(0, 4);
+  const isDemoMode =
+    user.email.toLowerCase() === "demo@billbadshah.in" ||
+    store.id === "demo_store_showcase";
+  const isAllPanelsDemo =
+    catMeta.features.hasLooseWeight &&
+    catMeta.features.hasSizeColor &&
+    catMeta.features.enableTablesKot;
 
   return (
     <OfflineSyncProvider store={store}>
@@ -371,6 +379,13 @@ export function PosShell({
           </button>
         </div>
       </header>
+
+      {isDemoMode && (
+        <DemoVerticalBar
+          currentCode={store.businessCategoryCode || store.category}
+          isAllUnlocked={isAllPanelsDemo}
+        />
+      )}
 
       {/* Main Software Workspace: Left Rail + Content */}
       <div className="flex flex-1 overflow-hidden">

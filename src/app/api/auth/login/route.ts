@@ -12,6 +12,11 @@ import { serializeStation } from "@/lib/scanner-bus";
 import {
   ensureOfflineSyncTable,
 } from "@/lib/offline-sync-server";
+import {
+  DEMO_USER_EMAIL,
+  DEMO_USER_PASS,
+  ensureDemoShowcaseAccount,
+} from "@/lib/demo-server";
 import { hydrateStoreCategoryFeatures } from "@/lib/business-categories-server";
 
 export async function POST(request: Request) {
@@ -28,6 +33,10 @@ export async function POST(request: Request) {
         { error: "Email and password are required." },
         { status: 400 }
       );
+    }
+
+    if (email === DEMO_USER_EMAIL && password === DEMO_USER_PASS) {
+      await ensureDemoShowcaseAccount("ALL_PANELS");
     }
 
     const user = await prisma.user.findUnique({
