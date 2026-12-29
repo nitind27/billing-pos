@@ -12,6 +12,7 @@ import {
   CheckCircle2,
   Clock,
   Crown,
+  DownloadCloud,
   Edit3,
   ExternalLink,
   Globe,
@@ -42,6 +43,7 @@ import { BRAND_CONFIG } from "@/lib/brand";
 import { BrandLogo } from "@/components/BrandLogo";
 import { AdminInquiriesPanel } from "@/components/AdminInquiriesPanel";
 import { AdminAccountSettingsPanel } from "@/components/AdminAccountSettingsPanel";
+import { AdminDesktopUpdatesPanel } from "@/components/AdminDesktopUpdatesPanel";
 import { AdminLicensesPanel } from "@/components/AdminLicensesPanel";
 import type {
   PlanInterval,
@@ -81,6 +83,7 @@ export type AdminTab =
   | "CATEGORIES"
   | "PLANS"
   | "LICENSES"
+  | "UPDATES"
   | "SETTINGS";
 
 interface AdminConsoleClientProps {
@@ -955,6 +958,13 @@ export function AdminConsoleClient({
       label: "1-Year Activation Keys",
       shortLabel: "Keys",
       icon: KeyRound,
+      section: "CONFIG",
+    },
+    {
+      id: "UPDATES",
+      label: "Desktop Updates",
+      shortLabel: "Updates",
+      icon: DownloadCloud,
       section: "CONFIG",
     },
     {
@@ -2618,6 +2628,9 @@ export function AdminConsoleClient({
         ) : activeTab === "LICENSES" ? (
           /* DESKTOP SOFTWARE 1-YEAR ACTIVATION KEYS */
           <AdminLicensesPanel stores={stores} />
+        ) : activeTab === "UPDATES" ? (
+          /* REMOTE DESKTOP SOFTWARE RELEASES (GLOBAL OR TARGETED PER STORE) */
+          <AdminDesktopUpdatesPanel stores={stores} />
         ) : activeTab === "SETTINGS" ? (
           /* SUPER ADMIN ACCOUNT, EMAIL & PASSWORD SETTINGS */
           <AdminAccountSettingsPanel
