@@ -3,7 +3,9 @@ import bcrypt from "bcryptjs";
 import { StoreCategory, UserRole } from "@prisma/client";
 import { getSession } from "@/lib/auth";
 import {
+  ensureAndListBusinessCategories,
   hydrateStoreCategoryFeatures,
+  hydrateStoreCategoryFeaturesWithList,
 } from "@/lib/business-categories-server";
 import {
   getStarterTablesForCategory,
@@ -27,7 +29,7 @@ export async function GET() {
   monthStart.setDate(1);
   monthStart.setHours(0, 0, 0, 0);
 
-  const [stores, invoiceAgg, monthlyGroups] = await Promise.all([
+  const [stores, invoiceAgg, monthlyGroups, businessCategories] = await Promise.all([
     prisma.store.findMany({
       orderBy: { createdAt: "desc" },
       include: {
@@ -55,32 +57,34 @@ export async function GET() {
       },
       _count: { id: true },
     }),
+    ensureAndListBusinessCategories(),
   ]);
 
   const monthCountMap = new Map(monthlyGroups.map((g) => [g.storeId, g._count.id]));
-  const enrichedStores = await Promise.all(
-    stores.map(async (s) => ({
-      ...serializeStore(s),
-      categoryFeatures: await hydrateStoreCategoryFeatures(s),
-      _count: {
-        products: s._count.products,
-        invoices: s._count.invoices,
-        users: s._count.users,
-        monthlyInvoices: monthCountMap.get(s.id) ?? 0,
-      },
-    }))
-  );
-
-  return NextResponse.json({
-    stores: enrichedStores,
-    stats: {
-      totalStores: stores.length,
-      activeStores: stores.filter((s) => s.isActive).length,
-      clothStores: stores.filter((s) => s.category === "CLOTH_RETAIL").length,
-      totalBills: invoiceAgg._count.id,
-      totalRevenue: Number(invoiceAgg._sum.grandTotal ?? 0),
+  const enrichedStores = stores.map((s) => ({
+    ...serializeStore(s),
+    categoryFeatures: hydrateStoreCategoryFeaturesWithList(s, businessCategories),
+    _count: {
+      products: s._count.products,
+      invoices: s._count.invoices,
+      users: s._count.users,
+      monthlyInvoices: monthCountMap.get(s.id) ?? 0,
     },
-  });
+  }));
+
+  return NextResponse.json(
+    {
+      stores: enrichedStores,
+      stats: {
+        totalStores: stores.length,
+        activeStores: stores.filter((s) => s.isActive).length,
+        clothStores: stores.filter((s) => s.category === "CLOTH_RETAIL").length,
+        totalBills: invoiceAgg._count.id,
+        totalRevenue: Number(invoiceAgg._sum.grandTotal ?? 0),
+      },
+    },
+    { headers: { "Cache-Control": "no-store, max-age=0" } }
+  );
 }
 
 export async function POST(request: Request) {

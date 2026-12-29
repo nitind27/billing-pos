@@ -7,7 +7,14 @@ import { ensureOfflineSyncTable } from "@/lib/offline-sync-server";
 import { prisma } from "@/lib/prisma";
 import type { BusinessCategoryDTO, BusinessCategoryFeatures } from "@/types/pos";
 
-let seededOnce = false;
+let cachedCategories: BusinessCategoryDTO[] | null = null;
+let cachedCategoriesAt = 0;
+const CATEGORY_CACHE_TTL_MS = 60_000;
+
+export function invalidateBusinessCategoryCache() {
+  cachedCategories = null;
+  cachedCategoriesAt = 0;
+}
 
 function parseJsonArray(raw: string, fallback: string[]): string[] {
   try {
@@ -58,44 +65,55 @@ export function serializeBusinessCategory(
 export async function ensureAndListBusinessCategories(
   forceSyncPresets = false
 ): Promise<BusinessCategoryDTO[]> {
-  await ensureOfflineSyncTable();
-
-  if (!seededOnce || forceSyncPresets) {
-    try {
-      for (const cat of DEFAULT_BUSINESS_CATEGORIES) {
-        await prisma.businessCategory
-          .upsert({
-            where: { code: cat.code },
-            update: {},
-            create: {
-              code: cat.code,
-              name: cat.label,
-              shortLabel: cat.shortLabel,
-              description: cat.description,
-              badgeColor: cat.badgeColor,
-              productCategoriesJson: JSON.stringify(cat.productCategories),
-              sizePresetsJson: JSON.stringify(cat.sizePresets),
-              unitPresetsJson: JSON.stringify(cat.unitPresets),
-              defaultHsn: cat.defaultHsn,
-              defaultGstRate: cat.defaultGstRate,
-              featuresJson: JSON.stringify(cat.features),
-              isActive: true,
-            },
-          })
-          .catch(() => {});
-      }
-      seededOnce = true;
-    } catch {
-      // Fallback safely if DDL/seed blocked
-    }
+  if (
+    !forceSyncPresets &&
+    cachedCategories &&
+    Date.now() - cachedCategoriesAt < CATEGORY_CACHE_TTL_MS
+  ) {
+    return cachedCategories;
   }
 
+  await ensureOfflineSyncTable();
+
   try {
-    const rows = await prisma.businessCategory.findMany({
+    let rows = await prisma.businessCategory.findMany({
       orderBy: [{ createdAt: "asc" }],
     });
+    const existingCodes = new Set(rows.map((r) => r.code));
+    const missing = DEFAULT_BUSINESS_CATEGORIES.filter(
+      (cat) => !existingCodes.has(cat.code)
+    );
+
+    if (missing.length > 0 || (forceSyncPresets && rows.length === 0)) {
+      await prisma.businessCategory
+        .createMany({
+          data: missing.map((cat) => ({
+            code: cat.code,
+            name: cat.label,
+            shortLabel: cat.shortLabel,
+            description: cat.description,
+            badgeColor: cat.badgeColor,
+            productCategoriesJson: JSON.stringify(cat.productCategories),
+            sizePresetsJson: JSON.stringify(cat.sizePresets),
+            unitPresetsJson: JSON.stringify(cat.unitPresets),
+            defaultHsn: cat.defaultHsn,
+            defaultGstRate: cat.defaultGstRate,
+            featuresJson: JSON.stringify(cat.features),
+            isActive: true,
+          })),
+          skipDuplicates: true,
+        })
+        .catch(() => {});
+      rows = await prisma.businessCategory.findMany({
+        orderBy: [{ createdAt: "asc" }],
+      });
+    }
+
     if (rows.length > 0) {
-      return rows.map(serializeBusinessCategory);
+      const serialized = rows.map(serializeBusinessCategory);
+      cachedCategories = serialized;
+      cachedCategoriesAt = Date.now();
+      return serialized;
     }
   } catch {
     // Fall back to static defaults
@@ -118,16 +136,18 @@ export async function ensureAndListBusinessCategories(
   }));
 }
 
-export async function hydrateStoreCategoryFeatures(store: {
-  category: "CLOTH_RETAIL" | "GROCERY" | "GENERAL";
-  businessCategoryCode: string | null;
-  featureOverridesJson?: string | null;
-  plan?: {
-    allowCreditLedger?: boolean;
-    allowBarcodeTags?: boolean;
-  } | null;
-}): Promise<BusinessCategoryFeatures> {
-  const categories = await ensureAndListBusinessCategories();
+export function hydrateStoreCategoryFeaturesWithList(
+  store: {
+    category: "CLOTH_RETAIL" | "GROCERY" | "GENERAL";
+    businessCategoryCode: string | null;
+    featureOverridesJson?: string | null;
+    plan?: {
+      allowCreditLedger?: boolean;
+      allowBarcodeTags?: boolean;
+    } | null;
+  },
+  categories: BusinessCategoryDTO[]
+): BusinessCategoryFeatures {
   const code = store.businessCategoryCode?.trim() || store.category;
   const matched =
     categories.find((c) => c.code === code) ??
@@ -155,6 +175,19 @@ export async function hydrateStoreCategoryFeatures(store: {
   }
 
   return planConstrained;
+}
+
+export async function hydrateStoreCategoryFeatures(store: {
+  category: "CLOTH_RETAIL" | "GROCERY" | "GENERAL";
+  businessCategoryCode: string | null;
+  featureOverridesJson?: string | null;
+  plan?: {
+    allowCreditLedger?: boolean;
+    allowBarcodeTags?: boolean;
+  } | null;
+}): Promise<BusinessCategoryFeatures> {
+  const categories = await ensureAndListBusinessCategories();
+  return hydrateStoreCategoryFeaturesWithList(store, categories);
 }
 
 export async function checkStoreModulePermission(

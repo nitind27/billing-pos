@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import {
   ensureAndListBusinessCategories,
+  invalidateBusinessCategoryCache,
   serializeBusinessCategory,
 } from "@/lib/business-categories-server";
 import { DEFAULT_BUSINESS_CATEGORIES, normalizeCategoryFeatures } from "@/lib/categories";
@@ -21,6 +22,7 @@ export async function POST(request: Request) {
   try {
     const body = await request.json();
     if (body?.action === "SYNC_PRESETS") {
+      invalidateBusinessCategoryCache();
       const categories = await ensureAndListBusinessCategories(true);
       return NextResponse.json({ categories });
     }
@@ -91,6 +93,7 @@ export async function POST(request: Request) {
       },
     });
 
+    invalidateBusinessCategoryCache();
     return NextResponse.json({ category: serializeBusinessCategory(row) });
   } catch (error) {
     console.error("Save business category error:", error);
@@ -115,5 +118,6 @@ export async function DELETE(request: Request) {
     );
   }
   await prisma.businessCategory.deleteMany({ where: { code } });
+  invalidateBusinessCategoryCache();
   return NextResponse.json({ ok: true });
 }

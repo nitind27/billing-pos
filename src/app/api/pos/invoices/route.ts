@@ -49,9 +49,12 @@ export async function GET(request: Request) {
     },
   });
 
-  return NextResponse.json({
-    invoices: invoices.map(serializeInvoice),
-  });
+  return NextResponse.json(
+    {
+      invoices: invoices.map(serializeInvoice),
+    },
+    { headers: { "Cache-Control": "no-store, max-age=0" } }
+  );
 }
 
 export async function POST(request: Request) {

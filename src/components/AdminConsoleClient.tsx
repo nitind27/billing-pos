@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   ArrowRight,
+  Ban,
   Bell,
   Building2,
   CalendarClock,
@@ -15,6 +16,7 @@ import {
   DownloadCloud,
   Edit3,
   ExternalLink,
+  Eye,
   Globe,
   Inbox,
   KeyRound,
@@ -27,6 +29,7 @@ import {
   PauseCircle,
   PlayCircle,
   Plus,
+  Receipt,
   RefreshCw,
   RotateCcw,
   Search,
@@ -46,6 +49,7 @@ import { AdminAccountSettingsPanel } from "@/components/AdminAccountSettingsPane
 import { AdminDesktopUpdatesPanel } from "@/components/AdminDesktopUpdatesPanel";
 import { AdminLicensesPanel } from "@/components/AdminLicensesPanel";
 import { ConfirmModal } from "@/components/ConfirmModal";
+import { InvoiceReceiptModal } from "@/components/InvoiceReceiptModal";
 import type {
   PlanInterval,
   StoreCategory,
@@ -55,6 +59,7 @@ import type {
   AuthUserDTO,
   BusinessCategoryDTO,
   BusinessCategoryFeatures,
+  InvoiceDTO,
   StoreDTO,
   StoreReminderDTO,
   SubscriptionPlanDTO,
@@ -67,7 +72,7 @@ import type {
   InquiryStatus,
   SalesInquiryDTO,
 } from "@/lib/inquiry-server";
-import { formatDate, formatINR } from "@/lib/format";
+import { formatDate, formatDateTime, formatINR } from "@/lib/format";
 
 interface AdminStats {
   totalStores: number;
@@ -257,6 +262,15 @@ export function AdminConsoleClient({
     onConfirm: () => Promise<void> | void;
   } | null>(null);
   const [dialogBusy, setDialogBusy] = useState(false);
+  const [fetchError, setFetchError] = useState<string | null>(null);
+
+  // Store Bills / Invoices Modal (Cancel & Delete live without page refresh)
+  const [billsStore, setBillsStore] = useState<StoreDTO | null>(null);
+  const [storeBills, setStoreBills] = useState<InvoiceDTO[]>([]);
+  const [billsLoading, setBillsLoading] = useState(false);
+  const [billsError, setBillsError] = useState<string | null>(null);
+  const [billsSearch, setBillsSearch] = useState("");
+  const [previewInvoice, setPreviewInvoice] = useState<InvoiceDTO | null>(null);
 
   // Manage Store Subscription, Category & Custom Permissions Modal
   const [subStore, setSubStore] = useState<StoreDTO | null>(null);
@@ -326,39 +340,92 @@ export function AdminConsoleClient({
     }
   }
 
+  async function refreshStoresOnly() {
+    setFetchError(null);
+    const storesRes = await fetch("/api/admin/stores", { cache: "no-store" });
+    const data = await storesRes.json().catch(() => ({}));
+    if (!storesRes.ok) {
+      setFetchError(data.error || "Failed to refresh stores.");
+      return;
+    }
+    setStores(data.stores ?? []);
+    if (data.stats) setStats(data.stats);
+  }
+
   async function refreshAll() {
     setRefreshingAll(true);
+    setFetchError(null);
     try {
+      const opts: RequestInit = { cache: "no-store" };
       const [storesRes, plansRes, catsRes, remRes, inqRes] = await Promise.all([
-        fetch("/api/admin/stores"),
-        fetch("/api/admin/plans"),
-        fetch("/api/admin/categories"),
-        fetch("/api/admin/reminders"),
-        fetch("/api/admin/inquiries"),
+        fetch("/api/admin/stores", opts),
+        fetch("/api/admin/plans", opts),
+        fetch("/api/admin/categories", opts),
+        fetch("/api/admin/reminders", opts),
+        fetch("/api/admin/inquiries", opts),
       ]);
+      const failed: string[] = [];
       if (storesRes.ok) {
         const data = await storesRes.json();
-        setStores(data.stores);
-        setStats(data.stats);
+        setStores(data.stores ?? []);
+        if (data.stats) setStats(data.stats);
+      } else {
+        failed.push("Stores");
       }
       if (plansRes.ok) {
         const data = await plansRes.json();
-        setPlans(data.plans);
+        setPlans(data.plans ?? []);
+      } else {
+        failed.push("Plans");
       }
       if (catsRes.ok) {
         const data = await catsRes.json();
-        setCategories(data.categories);
+        setCategories(data.categories ?? []);
+      } else {
+        failed.push("Categories");
       }
       if (remRes.ok) {
         const data = await remRes.json();
         setReminders(data.reminders ?? []);
+      } else {
+        failed.push("Notices");
       }
       if (inqRes.ok) {
         const data = await inqRes.json();
         setInquiries(data.inquiries ?? []);
+      } else {
+        failed.push("Inquiries");
       }
+      if (failed.length > 0) {
+        setFetchError(`Some admin sections failed to refresh (${failed.join(", ")}). Please retry.`);
+      }
+    } catch {
+      setFetchError("Network error fetching live admin data. Please retry.");
     } finally {
       setRefreshingAll(false);
+    }
+  }
+
+  async function openStoreBillsModal(store: StoreDTO) {
+    setBillsStore(store);
+    setStoreBills([]);
+    setBillsSearch("");
+    setBillsError(null);
+    setBillsLoading(true);
+    try {
+      const res = await fetch(`/api/admin/stores/${store.id}/invoices`, {
+        cache: "no-store",
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setBillsError(data.error || "Could not load store bills.");
+      } else {
+        setStoreBills(data.invoices ?? []);
+      }
+    } catch {
+      setBillsError("Network error loading store bills.");
+    } finally {
+      setBillsLoading(false);
     }
   }
 
@@ -512,7 +579,7 @@ export function AdminConsoleClient({
         setFormError(data.error || "Failed to create store.");
         return;
       }
-      await refreshAll();
+      await refreshStoresOnly();
       setModalOpen(false);
       if (data.notification) {
         setOnboardingReport({
@@ -571,13 +638,23 @@ export function AdminConsoleClient({
   }
 
   async function handleToggleActive(store: StoreDTO) {
+    setFetchError(null);
+    const nextActive = !store.isActive;
+    setStores((prev) =>
+      prev.map((s) => (s.id === store.id ? { ...s, isActive: nextActive } : s))
+    );
     const res = await fetch(`/api/admin/stores/${store.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ isActive: !store.isActive }),
+      body: JSON.stringify({ isActive: nextActive }),
     });
     if (res.ok) {
-      await refreshAll();
+      await refreshStoresOnly();
+    } else {
+      setStores((prev) =>
+        prev.map((s) => (s.id === store.id ? { ...s, isActive: store.isActive } : s))
+      );
+      setFetchError(`Failed to update active status for "${store.name}".`);
     }
   }
 
@@ -593,8 +670,9 @@ export function AdminConsoleClient({
           method: "DELETE",
         });
         if (res.ok) {
+          setStores((prev) => prev.filter((s) => s.id !== store.id));
           setDialog(null);
-          await refreshAll();
+          await refreshStoresOnly();
         } else {
           const data = await res.json().catch(() => ({}));
           setDialog({
@@ -1490,6 +1568,19 @@ export function AdminConsoleClient({
               </button>
             </div>
 
+        {fetchError && (
+          <div className="mb-4 flex items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-semibold text-rose-800">
+            <span>{fetchError}</span>
+            <button
+              type="button"
+              onClick={() => void refreshAll()}
+              className="rounded-lg bg-rose-600 px-3 py-1 text-[11px] font-bold text-white hover:bg-rose-700 cursor-pointer"
+            >
+              Retry Fetch
+            </button>
+          </div>
+        )}
+
         {activeTab === "STORES" ? (
           <>
             {/* Industry Vertical Filter Strip */}
@@ -1865,6 +1956,15 @@ export function AdminConsoleClient({
                             className="rounded-xl border border-rose-200 bg-rose-50 p-2 text-rose-600 hover:bg-rose-100 cursor-pointer"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void openStoreBillsModal(store)}
+                            title="View, Cancel or Delete Store Bills"
+                            className="inline-flex items-center gap-1 rounded-xl border border-indigo-200 bg-indigo-50 px-2.5 py-2 text-[11px] font-bold text-indigo-700 hover:bg-indigo-100 cursor-pointer"
+                          >
+                            <Receipt className="h-3.5 w-3.5" />
+                            Bills
                           </button>
                           <button
                             type="button"
@@ -3664,6 +3764,221 @@ export function AdminConsoleClient({
           </div>
         </div>
       )}
+
+      {billsStore && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-[2px]">
+          <div className="flex max-h-[88vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-900 px-5 py-3.5 text-white">
+              <div>
+                <h3 className="text-sm font-extrabold">
+                  Bills &amp; Invoices &middot; {billsStore.name}
+                </h3>
+                <p className="text-[11px] text-slate-300">
+                  View, reprint, cancel, or permanently delete bills without refreshing the page
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={billsLoading}
+                  onClick={() => void openStoreBillsModal(billsStore)}
+                  className="inline-flex items-center gap-1 rounded-lg bg-slate-800 px-2.5 py-1.5 text-[11px] font-bold text-slate-200 hover:bg-slate-700 cursor-pointer"
+                >
+                  <RefreshCw className={`h-3 w-3 ${billsLoading ? "animate-spin" : ""}`} />
+                  Refresh
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBillsStore(null)}
+                  className="rounded-lg p-1.5 text-slate-300 hover:bg-slate-800 hover:text-white cursor-pointer"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="border-b border-slate-200 bg-slate-50 px-5 py-2.5">
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                <input
+                  value={billsSearch}
+                  onChange={(e) => setBillsSearch(e.target.value)}
+                  placeholder="Search bill no, customer name, or phone..."
+                  className="w-full rounded-xl border border-slate-300 bg-white py-1.5 pl-8 pr-3 text-xs outline-none focus:border-emerald-600"
+                />
+              </div>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-4">
+              {billsError && (
+                <div className="mb-3 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700">
+                  {billsError}
+                </div>
+              )}
+              {billsLoading ? (
+                <div className="py-12 text-center text-xs font-semibold text-slate-500">
+                  Loading store bills...
+                </div>
+              ) : (() => {
+                const q = billsSearch.trim().toLowerCase();
+                const list = storeBills.filter((b) =>
+                  !q
+                    ? true
+                    : b.invoiceNo.toLowerCase().includes(q) ||
+                      b.customerName.toLowerCase().includes(q) ||
+                      (b.customerPhone ?? "").toLowerCase().includes(q)
+                );
+                if (list.length === 0) {
+                  return (
+                    <div className="py-12 text-center text-xs text-slate-400">
+                      No bills found for this store.
+                    </div>
+                  );
+                }
+                return (
+                  <div className="divide-y divide-slate-100 rounded-xl border border-slate-200">
+                    {list.map((inv) => (
+                      <div
+                        key={inv.id}
+                        className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-xs hover:bg-slate-50"
+                      >
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono font-bold text-slate-900">
+                              #{inv.invoiceNo}
+                            </span>
+                            <span
+                              className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                                inv.status === "CANCELLED"
+                                  ? "bg-slate-200 text-slate-600"
+                                  : "bg-emerald-100 text-emerald-800"
+                              }`}
+                            >
+                              {inv.status}
+                            </span>
+                            <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">
+                              {inv.paymentMode}
+                            </span>
+                          </div>
+                          <div className="mt-0.5 text-[11px] text-slate-500">
+                            {inv.customerName}
+                            {inv.customerPhone ? ` (${inv.customerPhone})` : ""} ·{" "}
+                            {formatDateTime(inv.createdAt)}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <span className="mr-2 font-extrabold text-slate-900 tabular-nums">
+                            {formatINR(inv.grandTotal)}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setPreviewInvoice(inv)}
+                            className="rounded-lg border border-slate-200 px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                            title="View / Print Bill"
+                          >
+                            <Eye className="inline h-3.5 w-3.5" />
+                          </button>
+                          {inv.status !== "CANCELLED" && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setDialog({
+                                  title: `Cancel Bill #${inv.invoiceNo}?`,
+                                  message: `Cancel bill #${inv.invoiceNo} for "${billsStore.name}"?\n\nStock quantities and customer balance due will be restored.`,
+                                  confirmLabel: "Cancel Bill",
+                                  variant: "warning",
+                                  onConfirm: async () => {
+                                    const res = await fetch(
+                                      `/api/pos/invoices/${inv.id}`,
+                                      {
+                                        method: "PATCH",
+                                        headers: { "Content-Type": "application/json" },
+                                        body: JSON.stringify({ status: "CANCELLED" }),
+                                      }
+                                    );
+                                    const data = await res.json().catch(() => ({}));
+                                    if (res.ok && data.invoice) {
+                                      setStoreBills((prev) =>
+                                        prev.map((x) =>
+                                          x.id === inv.id ? data.invoice : x
+                                        )
+                                      );
+                                      setDialog(null);
+                                      void refreshStoresOnly();
+                                    } else {
+                                      setDialog({
+                                        title: "Cancel Failed",
+                                        message: data.error || "Could not cancel bill.",
+                                        variant: "warning",
+                                        alertOnly: true,
+                                        onConfirm: () => setDialog(null),
+                                      });
+                                    }
+                                  },
+                                })
+                              }
+                              className="rounded-lg border border-amber-200 bg-amber-50 p-1.5 text-amber-700 hover:bg-amber-100 cursor-pointer"
+                              title="Cancel Bill"
+                            >
+                              <Ban className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setDialog({
+                                title: `Delete Bill #${inv.invoiceNo}?`,
+                                message: `Permanently delete bill #${inv.invoiceNo} (${inv.customerName}) from "${billsStore.name}"?\n\nStock and any pending balance will be restored before removing this bill.`,
+                                confirmLabel: "Delete Bill",
+                                variant: "danger",
+                                onConfirm: async () => {
+                                  const res = await fetch(
+                                    `/api/pos/invoices/${inv.id}`,
+                                    { method: "DELETE" }
+                                  );
+                                  const data = await res.json().catch(() => ({}));
+                                  if (res.ok) {
+                                    setStoreBills((prev) =>
+                                      prev.filter((x) => x.id !== inv.id)
+                                    );
+                                    if (previewInvoice?.id === inv.id) {
+                                      setPreviewInvoice(null);
+                                    }
+                                    setDialog(null);
+                                    void refreshStoresOnly();
+                                  } else {
+                                    setDialog({
+                                      title: "Delete Failed",
+                                      message: data.error || "Could not delete bill.",
+                                      variant: "warning",
+                                      alertOnly: true,
+                                      onConfirm: () => setDialog(null),
+                                    });
+                                  }
+                                },
+                              })
+                            }
+                            className="rounded-lg border border-rose-200 bg-rose-50 p-1.5 text-rose-600 hover:bg-rose-100 cursor-pointer"
+                            title="Delete Bill Permanently"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                );
+              })()}
+            </div>
+          </div>
+        </div>
+      )}
+
+      <InvoiceReceiptModal
+        invoice={previewInvoice}
+        store={billsStore}
+        onClose={() => setPreviewInvoice(null)}
+      />
 
       <ConfirmModal
         open={Boolean(dialog)}

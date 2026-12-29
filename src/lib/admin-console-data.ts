@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import { getSession } from "@/lib/auth";
 import {
   ensureAndListBusinessCategories,
-  hydrateStoreCategoryFeatures,
+  hydrateStoreCategoryFeaturesWithList,
 } from "@/lib/business-categories-server";
 import { ensureOfflineSyncTable } from "@/lib/offline-sync-server";
 import { listSalesInquiries } from "@/lib/inquiry-server";
@@ -80,18 +80,16 @@ export async function loadAdminConsoleData() {
   );
   const storeNameMap = new Map(stores.map((s) => [s.id, s.name]));
 
-  const serializedStores = await Promise.all(
-    stores.map(async (s) => ({
-      ...serializeStore(s),
-      categoryFeatures: await hydrateStoreCategoryFeatures(s),
-      _count: {
-        products: s._count.products,
-        invoices: s._count.invoices,
-        users: s._count.users,
-        monthlyInvoices: monthCountMap.get(s.id) ?? 0,
-      },
-    }))
-  );
+  const serializedStores = stores.map((s) => ({
+    ...serializeStore(s),
+    categoryFeatures: hydrateStoreCategoryFeaturesWithList(s, businessCategories),
+    _count: {
+      products: s._count.products,
+      invoices: s._count.invoices,
+      users: s._count.users,
+      monthlyInvoices: monthCountMap.get(s.id) ?? 0,
+    },
+  }));
   const serializedPlans = plans.map(serializePlan);
   const serializedReminders = reminders.map((r) =>
     serializeReminder(

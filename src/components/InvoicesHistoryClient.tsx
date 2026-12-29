@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
-import { ArrowLeftRight, Ban, BookOpen, Eye, Printer, Search } from "lucide-react";
+import { ArrowLeftRight, Ban, BookOpen, Eye, Printer, RefreshCw, Search, Trash2 } from "lucide-react";
 import type { InvoiceDTO, StoreDTO } from "@/types/pos";
 import { formatDateTime, formatINR } from "@/lib/format";
 import { InvoiceReceiptModal } from "@/components/InvoiceReceiptModal";
@@ -25,6 +25,10 @@ export function InvoicesHistoryClient({
   const [search, setSearch] = useState("");
   const [modeFilter, setModeFilter] = useState("ALL");
   const [payStatusFilter, setPayStatusFilter] = useState("ALL");
+  const [statusFilter, setStatusFilter] = useState("ALL");
+  const [refreshing, setRefreshing] = useState(false);
+  const [actionMsg, setActionMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [deletedIds, setDeletedIds] = useState<string[]>([]);
   const [selectedInvoice, setSelectedInvoice] = useState<InvoiceDTO | null>(
     null
   );
@@ -33,26 +37,38 @@ export function InvoicesHistoryClient({
   const [returnModalOpen, setReturnModalOpen] = useState(false);
   const [voidTarget, setVoidTarget] = useState<InvoiceDTO | null>(null);
   const [voiding, setVoiding] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<InvoiceDTO | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const mergedInvoices = useMemo(() => {
-    const cached = offlineSync?.snapshot?.invoices ?? [];
-    if (cached.length === 0) return invoices;
+    const deletedSet = new Set(deletedIds);
     const byId = new Map<string, InvoiceDTO>();
-    for (const inv of invoices) {
-      byId.set(inv.id, inv);
-    }
+    const cached = offlineSync?.snapshot?.invoices ?? [];
     for (const inv of cached) {
-      byId.set(inv.id, inv);
+      if (!deletedSet.has(inv.id)) {
+        byId.set(inv.id, inv);
+      }
+    }
+    // Live state always wins over stale offline snapshot cache
+    for (const inv of invoices) {
+      if (!deletedSet.has(inv.id)) {
+        byId.set(inv.id, inv);
+      }
     }
     return Array.from(byId.values()).sort(
       (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
     );
-  }, [invoices, offlineSync?.snapshot?.invoices]);
+  }, [invoices, offlineSync?.snapshot?.invoices, deletedIds]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return mergedInvoices.filter((inv) => {
       if (modeFilter !== "ALL" && inv.paymentMode !== modeFilter) return false;
+      if (statusFilter === "CANCELLED") {
+        if (inv.status !== "CANCELLED") return false;
+      } else if (statusFilter === "ACTIVE") {
+        if (inv.status === "CANCELLED") return false;
+      }
       if (payStatusFilter !== "ALL" && inv.paymentStatus !== payStatusFilter)
         return false;
       if (!q) return true;
@@ -62,7 +78,31 @@ export function InvoicesHistoryClient({
         (inv.customerPhone ?? "").toLowerCase().includes(q)
       );
     });
-  }, [mergedInvoices, search, modeFilter, payStatusFilter]);
+  }, [mergedInvoices, search, modeFilter, payStatusFilter, statusFilter]);
+
+  async function refreshLiveInvoices() {
+    setRefreshing(true);
+    setActionMsg(null);
+    try {
+      const res = await fetch("/api/pos/invoices", { cache: "no-store" });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setActionMsg({
+          ok: false,
+          text: data.error || "Could not refresh bills list.",
+        });
+        return;
+      }
+      const fresh: InvoiceDTO[] = data.invoices ?? [];
+      setInvoices(fresh);
+      setDeletedIds([]);
+      offlineSync?.updateCachedInvoices(() => fresh);
+    } catch {
+      setActionMsg({ ok: false, text: "Network error while refreshing bills." });
+    } finally {
+      setRefreshing(false);
+    }
+  }
 
   function handleVoidInvoice(inv: InvoiceDTO) {
     setVoidTarget(inv);
@@ -71,21 +111,81 @@ export function InvoicesHistoryClient({
   async function confirmVoidInvoice() {
     if (!voidTarget) return;
     setVoiding(true);
+    setActionMsg(null);
     try {
       const res = await fetch(`/api/pos/invoices/${voidTarget.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ status: "CANCELLED" }),
       });
-      if (res.ok) {
-        const data = await res.json();
-        setInvoices((prev) =>
-          prev.map((i) => (i.id === voidTarget.id ? data.invoice : i))
-        );
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setActionMsg({
+          ok: false,
+          text: data.error || "Failed to cancel bill.",
+        });
+        setVoidTarget(null);
+        return;
       }
+      const updated: InvoiceDTO = data.invoice;
+      setInvoices((prev) => {
+        const exists = prev.some((i) => i.id === updated.id);
+        return exists
+          ? prev.map((i) => (i.id === updated.id ? updated : i))
+          : [updated, ...prev];
+      });
+      offlineSync?.updateCachedInvoices((prev) =>
+        prev.map((i) => (i.id === updated.id ? updated : i))
+      );
+      setActionMsg({
+        ok: true,
+        text: `Bill #${updated.invoiceNo} cancelled — stock & balance restored ✓`,
+      });
+      setVoidTarget(null);
+      void offlineSync?.refreshSnapshot();
+    } catch {
+      setActionMsg({ ok: false, text: "Network error cancelling bill." });
       setVoidTarget(null);
     } finally {
       setVoiding(false);
+    }
+  }
+
+  async function confirmDeleteInvoice() {
+    if (!deleteTarget) return;
+    const target = deleteTarget;
+    setDeleting(true);
+    setActionMsg(null);
+    try {
+      const res = await fetch(`/api/pos/invoices/${target.id}`, {
+        method: "DELETE",
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setActionMsg({
+          ok: false,
+          text: data.error || "Failed to delete bill.",
+        });
+        setDeleteTarget(null);
+        return;
+      }
+      setDeletedIds((prev) => [...prev, target.id]);
+      setInvoices((prev) => prev.filter((i) => i.id !== target.id));
+      offlineSync?.updateCachedInvoices((prev) =>
+        prev.filter((i) => i.id !== target.id)
+      );
+      if (selectedInvoice?.id === target.id) setSelectedInvoice(null);
+      setActionMsg({
+        ok: true,
+        text: `Bill #${target.invoiceNo} deleted permanently ✓`,
+      });
+      setDeleteTarget(null);
+      void offlineSync?.refreshSnapshot();
+    } catch {
+      setActionMsg({ ok: false, text: "Network error deleting bill." });
+      setDeleteTarget(null);
+    } finally {
+      setDeleting(false);
     }
   }
 
@@ -120,6 +220,16 @@ export function InvoicesHistoryClient({
               <BookOpen className="h-3.5 w-3.5" />
               Customer Ledger
             </Link>
+            <button
+              type="button"
+              disabled={refreshing}
+              onClick={() => void refreshLiveInvoices()}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60 cursor-pointer"
+              title="Fetch latest bills without reloading page"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`} />
+              Refresh
+            </button>
             <div className="text-xs font-semibold text-slate-600">
               Showing {filtered.length} bills
             </div>
@@ -152,6 +262,16 @@ export function InvoicesHistoryClient({
           </select>
 
           <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 outline-none"
+          >
+            <option value="ALL">All Bills</option>
+            <option value="ACTIVE">Active Bills Only</option>
+            <option value="CANCELLED">Cancelled Bills Only</option>
+          </select>
+
+          <select
             value={payStatusFilter}
             onChange={(e) => setPayStatusFilter(e.target.value)}
             className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 outline-none"
@@ -162,6 +282,18 @@ export function InvoicesHistoryClient({
             <option value="DUE">Full Due</option>
           </select>
         </div>
+
+        {actionMsg && (
+          <div
+            className={`rounded-xl border px-3.5 py-2 text-xs font-semibold ${
+              actionMsg.ok
+                ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                : "border-rose-200 bg-rose-50 text-rose-800"
+            }`}
+          >
+            {actionMsg.text}
+          </div>
+        )}
       </div>
 
       <div className="flex-1 overflow-auto p-4 sm:p-6">
@@ -275,6 +407,12 @@ export function InvoicesHistoryClient({
                                       x.id === inv.id ? { ...x, status: "CANCELLED" as const } : x
                                     ),
                                   ]);
+                                  offlineSync?.updateCachedInvoices((prev) => [
+                                    data.invoice,
+                                    ...prev.map((x) =>
+                                      x.id === inv.id ? { ...x, status: "CANCELLED" as const } : x
+                                    ),
+                                  ]);
                                   setSelectedInvoice(data.invoice);
                                 }
                               }}
@@ -298,13 +436,21 @@ export function InvoicesHistoryClient({
                           <button
                             type="button"
                             onClick={() => handleVoidInvoice(inv)}
-                            className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 cursor-pointer"
+                            className="rounded-lg p-1.5 text-slate-400 hover:bg-amber-50 hover:text-amber-600 cursor-pointer"
                             title="Cancel / Void Bill"
                           >
                             <Ban className="h-3.5 w-3.5" />
                           </button>
                         </>
                       )}
+                      <button
+                        type="button"
+                        onClick={() => setDeleteTarget(inv)}
+                        className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 cursor-pointer"
+                        title="Delete Bill Permanently"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
                     </div>
                   </td>
                 </tr>
@@ -341,15 +487,37 @@ export function InvoicesHistoryClient({
         title={voidTarget ? `Cancel Bill #${voidTarget.invoiceNo}?` : "Cancel Bill?"}
         message={
           voidTarget
-            ? `Cancel bill #${voidTarget.invoiceNo} (${voidTarget.customerName})?\n\nThis will restore item stock and reverse any balance due.`
+            ? `Cancel bill #${voidTarget.invoiceNo} (${voidTarget.customerName})?\n\nThis will mark the bill CANCELLED, restore item stock, and reverse any balance due.`
             : ""
         }
         confirmLabel="Cancel Bill"
+        variant="warning"
         busy={voiding}
         onCancel={() => {
           if (!voiding) setVoidTarget(null);
         }}
         onConfirm={confirmVoidInvoice}
+      />
+
+      <ConfirmModal
+        open={Boolean(deleteTarget)}
+        title={deleteTarget ? `Delete Bill #${deleteTarget.invoiceNo}?` : "Delete Bill?"}
+        message={
+          deleteTarget
+            ? `Permanently delete bill #${deleteTarget.invoiceNo} (${deleteTarget.customerName})?\n\n${
+                deleteTarget.status === "CANCELLED"
+                  ? "This cancelled bill record will be removed permanently."
+                  : "Stock quantities and any pending customer balance will be restored before removing this bill."
+              }`
+            : ""
+        }
+        confirmLabel="Delete Bill"
+        variant="danger"
+        busy={deleting}
+        onCancel={() => {
+          if (!deleting) setDeleteTarget(null);
+        }}
+        onConfirm={confirmDeleteInvoice}
       />
     </div>
   );

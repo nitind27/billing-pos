@@ -65,6 +65,7 @@ interface OfflineSyncContextValue {
     clientOpId?: string;
   }) => QueuedOfflineOp;
   updateCachedProducts: (updater: (prev: ProductDTO[]) => ProductDTO[]) => void;
+  updateCachedInvoices: (updater: (prev: InvoiceDTO[]) => InvoiceDTO[]) => void;
   prependCachedInvoice: (invoice: InvoiceDTO) => void;
   prependCachedReturn: (ret: ReturnExchangeDTO) => void;
   updateCachedCustomers: (
@@ -357,6 +358,30 @@ export function OfflineSyncProvider({
     [store]
   );
 
+  const updateCachedInvoices = useCallback(
+    (updater: (prev: InvoiceDTO[]) => InvoiceDTO[]) => {
+      setSnapshot((prev) => {
+        const base: OfflineSnapshot = prev ?? {
+          store,
+          products: [],
+          customers: [],
+          invoices: [],
+          returns: [],
+          cachedAt: new Date().toISOString(),
+        };
+        const next = {
+          ...base,
+          invoices: updater(base.invoices),
+          cachedAt: new Date().toISOString(),
+        };
+        saveOfflineSnapshot(store.id, next);
+        void idbSaveSnapshot(store.id, next);
+        return next;
+      });
+    },
+    [store]
+  );
+
   const prependCachedInvoice = useCallback(
     (invoice: InvoiceDTO) => {
       setSnapshot((prev) => {
@@ -575,6 +600,7 @@ export function OfflineSyncProvider({
       openSyncModal: () => setModalOpen(true),
       enqueueOp,
       updateCachedProducts,
+      updateCachedInvoices,
       prependCachedInvoice,
       prependCachedReturn,
       updateCachedCustomers,
@@ -591,6 +617,7 @@ export function OfflineSyncProvider({
       syncing,
       enqueueOp,
       updateCachedProducts,
+      updateCachedInvoices,
       prependCachedInvoice,
       prependCachedReturn,
       updateCachedCustomers,

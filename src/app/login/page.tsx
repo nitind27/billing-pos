@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import {
   Eye,
   EyeOff,
@@ -17,7 +16,6 @@ import { BrandLogo } from "@/components/BrandLogo";
 const REMEMBER_EMAIL_KEY = "bb_remember_email";
 
 export default function LoginPage() {
-  const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [rememberMe, setRememberMe] = useState(true);
@@ -64,8 +62,8 @@ export default function LoginPage() {
       } catch {
         // ignore storage errors
       }
-      router.push(data.redirectTo || "/pos");
-      router.refresh();
+      // Full navigation ensures fresh auth cookies reach server components in one round-trip
+      window.location.assign(data.redirectTo || "/pos");
     } catch {
       setError("Network error. Please try again.");
     } finally {

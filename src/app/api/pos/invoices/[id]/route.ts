@@ -1,8 +1,82 @@
 import { NextResponse } from "next/server";
+import type { Prisma } from "@prisma/client";
 import { getEffectiveStoreId, getSession } from "@/lib/auth";
 import { executeInvoiceCreation } from "@/lib/invoice-service";
 import { prisma } from "@/lib/prisma";
 import { serializeInvoice } from "@/lib/serializers";
+
+async function reverseInvoiceStockAndDue(
+  tx: Prisma.TransactionClient,
+  existing: {
+    id: string;
+    storeId: string;
+    invoiceNo: string;
+    docType: string;
+    customerId: string | null;
+    dueAmount: Prisma.Decimal;
+    items: Array<{ productId: string | null; qty: Prisma.Decimal }>;
+  },
+  reasonNote: string
+) {
+  if (existing.docType !== "ESTIMATE") {
+    for (const item of existing.items) {
+      if (item.productId) {
+        const prod = await tx.product.findFirst({
+          where: { id: item.productId, storeId: existing.storeId },
+        });
+        if (prod) {
+          const nextStock = Number(
+            (Number(prod.stockQty) + Number(item.qty)).toFixed(3)
+          );
+          await tx.product.update({
+            where: { id: prod.id },
+            data: { stockQty: nextStock },
+          });
+          await tx.stockMovement.create({
+            data: {
+              storeId: existing.storeId,
+              productId: prod.id,
+              type: "RETURN",
+              qtyDelta: Number(item.qty),
+              balanceAfter: nextStock,
+              reference: existing.invoiceNo,
+              note: reasonNote,
+            },
+          });
+        }
+      }
+    }
+  }
+
+  if (existing.customerId && Number(existing.dueAmount) > 0) {
+    const customer = await tx.customer.findUnique({
+      where: { id: existing.customerId },
+    });
+    if (customer) {
+      const dueRev = Number(existing.dueAmount);
+      const nextBal = Math.max(
+        0,
+        Number((Number(customer.balanceDue) - dueRev).toFixed(2))
+      );
+      await tx.customer.update({
+        where: { id: customer.id },
+        data: { balanceDue: nextBal },
+      });
+      await tx.ledgerEntry.create({
+        data: {
+          storeId: existing.storeId,
+          customerId: customer.id,
+          invoiceId: existing.id,
+          type: "CREDIT",
+          amount: dueRev,
+          paymentMode: "CASH",
+          balanceAfter: nextBal,
+          note: `${reasonNote} — #${existing.invoiceNo}`,
+        },
+      });
+    }
+  }
+}
 
 export async function GET(
   _request: Request,
@@ -10,13 +84,13 @@ export async function GET(
 ) {
   const session = await getSession();
   const storeId = await getEffectiveStoreId(session);
-  if (!session || !storeId) {
+  if (!session || (!storeId && session.role !== "SUPER_ADMIN")) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
   const { id } = await context.params;
   const invoice = await prisma.invoice.findFirst({
-    where: { id, storeId },
+    where: storeId ? { id, storeId } : { id },
     include: {
       items: true,
       cashier: { select: { name: true } },
@@ -37,7 +111,7 @@ export async function PATCH(
 ) {
   const session = await getSession();
   const storeId = await getEffectiveStoreId(session);
-  if (!session || !storeId) {
+  if (!session || (!storeId && session.role !== "SUPER_ADMIN")) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
@@ -47,7 +121,7 @@ export async function PATCH(
 
     if (body?.action === "CONVERT_ESTIMATE") {
       const existingEst = await prisma.invoice.findFirst({
-        where: { id, storeId },
+        where: storeId ? { id, storeId } : { id },
         include: { items: true },
       });
       if (!existingEst || existingEst.docType !== "ESTIMATE") {
@@ -57,7 +131,7 @@ export async function PATCH(
         );
       }
       const created = await executeInvoiceCreation({
-        storeId,
+        storeId: existingEst.storeId,
         userId: session.userId,
         body: {
           docType: "TAX_INVOICE",
@@ -93,78 +167,31 @@ export async function PATCH(
 
     const updated = await prisma.$transaction(async (tx) => {
       const existing = await tx.invoice.findFirst({
-        where: { id, storeId },
+        where: storeId ? { id, storeId } : { id },
         include: { items: true },
       });
       if (!existing) {
         throw new Error("NOT_FOUND");
       }
       if (existing.status === "CANCELLED") {
-        return existing;
-      }
-
-      if (existing.docType !== "ESTIMATE") {
-        for (const item of existing.items) {
-        if (item.productId) {
-          const prod = await tx.product.findFirst({
-            where: { id: item.productId, storeId },
-          });
-          if (prod) {
-            const nextStock = Number(
-              (Number(prod.stockQty) + Number(item.qty)).toFixed(3)
-            );
-            await tx.product.update({
-              where: { id: prod.id },
-              data: { stockQty: nextStock },
-            });
-            await tx.stockMovement.create({
-              data: {
-                storeId,
-                productId: prod.id,
-                type: "RETURN",
-                qtyDelta: Number(item.qty),
-                balanceAfter: nextStock,
-                reference: existing.invoiceNo,
-                note: "Invoice cancelled — stock restored",
-              },
-            });
-          }
-        }
-      }
-      }
-
-      // Reverse customer due if invoice had balance due
-      if (existing.customerId && Number(existing.dueAmount) > 0) {
-        const customer = await tx.customer.findUnique({
-          where: { id: existing.customerId },
+        return tx.invoice.findUniqueOrThrow({
+          where: { id: existing.id },
+          include: {
+            items: true,
+            cashier: { select: { name: true } },
+            store: true,
+          },
         });
-        if (customer) {
-          const dueRev = Number(existing.dueAmount);
-          const nextBal = Math.max(
-            0,
-            Number((Number(customer.balanceDue) - dueRev).toFixed(2))
-          );
-          await tx.customer.update({
-            where: { id: customer.id },
-            data: { balanceDue: nextBal },
-          });
-          await tx.ledgerEntry.create({
-            data: {
-              storeId,
-              customerId: customer.id,
-              invoiceId: existing.id,
-              type: "CREDIT",
-              amount: dueRev,
-              paymentMode: "CASH",
-              balanceAfter: nextBal,
-              note: `Cancelled Invoice #${existing.invoiceNo} — due reversed`,
-            },
-          });
-        }
       }
+
+      await reverseInvoiceStockAndDue(
+        tx,
+        existing,
+        "Invoice cancelled — stock & due reversed"
+      );
 
       return tx.invoice.update({
-        where: { id },
+        where: { id: existing.id },
         data: { status: "CANCELLED", dueAmount: 0 },
         include: {
           items: true,
@@ -176,9 +203,77 @@ export async function PATCH(
 
     return NextResponse.json({ invoice: serializeInvoice(updated) });
   } catch (error) {
+    if (error instanceof Error && error.message === "NOT_FOUND") {
+      return NextResponse.json({ error: "Invoice not found." }, { status: 404 });
+    }
     console.error("Cancel invoice error:", error);
     return NextResponse.json(
       { error: "Failed to cancel invoice." },
+      { status: 500 }
+    );
+  }
+}
+
+export async function DELETE(
+  _request: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  const session = await getSession();
+  const storeId = await getEffectiveStoreId(session);
+  if (!session || (!storeId && session.role !== "SUPER_ADMIN")) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  try {
+    const { id } = await context.params;
+    const deleted = await prisma.$transaction(async (tx) => {
+      const existing = await tx.invoice.findFirst({
+        where: storeId ? { id, storeId } : { id },
+        include: { items: true },
+      });
+      if (!existing) {
+        throw new Error("NOT_FOUND");
+      }
+
+      if (existing.status !== "CANCELLED") {
+        await reverseInvoiceStockAndDue(
+          tx,
+          existing,
+          "Invoice deleted — stock & due restored"
+        );
+      }
+
+      // Update customer billed/paid aggregates safely when deleting non-cancelled invoice
+      if (existing.customerId && existing.status !== "CANCELLED" && existing.docType === "TAX_INVOICE") {
+        const cust = await tx.customer.findUnique({ where: { id: existing.customerId } });
+        if (cust) {
+          await tx.customer.update({
+            where: { id: cust.id },
+            data: {
+              totalBilled: Math.max(0, Number((Number(cust.totalBilled) - Number(existing.grandTotal)).toFixed(2))),
+              totalPaid: Math.max(0, Number((Number(cust.totalPaid) - Number(existing.paidAmount)).toFixed(2))),
+            },
+          });
+        }
+      }
+
+      await tx.ledgerEntry.deleteMany({ where: { invoiceId: existing.id } });
+      await tx.invoice.delete({ where: { id: existing.id } });
+      return existing;
+    });
+
+    return NextResponse.json({
+      ok: true,
+      deletedInvoiceId: deleted.id,
+      storeId: deleted.storeId,
+    });
+  } catch (error) {
+    if (error instanceof Error && error.message === "NOT_FOUND") {
+      return NextResponse.json({ error: "Invoice not found." }, { status: 404 });
+    }
+    console.error("Delete invoice error:", error);
+    return NextResponse.json(
+      { error: "Failed to delete invoice." },
       { status: 500 }
     );
   }
