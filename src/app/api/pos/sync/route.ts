@@ -27,69 +27,105 @@ interface QueuedSyncOperation {
 }
 
 /**
- * GET /api/pos/sync
- * Downloads a full store snapshot (store profile, active products, customers, recent invoices)
- * for local offline caching & immediate POS operation without internet.
+ * Shared full-store snapshot builder so both GET and POST /api/pos/sync return identical
+ * state plus complete ID lists for accurate two-way deletion mirroring.
  */
-export async function GET() {
-  const session = await getSession();
-  const storeId = await getEffectiveStoreId(session);
-  if (!session || !storeId) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-
-  await ensureOfflineSyncTable();
-
-  const [store, products, customers, invoices, returns, recentSyncs] =
-    await Promise.all([
-      prisma.store.findUnique({
-        where: { id: storeId },
-        include: { plan: true },
-      }),
-      prisma.product.findMany({
-        where: { storeId, isActive: true },
-        orderBy: [{ category: "asc" }, { name: "asc" }],
-      }),
-      prisma.customer.findMany({
-        where: { storeId },
-        orderBy: [{ balanceDue: "desc" }, { updatedAt: "desc" }],
-        include: {
-          _count: { select: { invoices: true, ledgerEntries: true } },
-        },
-      }),
-      prisma.invoice.findMany({
+async function buildStoreSyncSnapshot(storeId: string) {
+  const [
+    store,
+    products,
+    customers,
+    invoices,
+    allInvoiceIds,
+    returns,
+    allReturnIds,
+    expenses,
+    allExpenseIds,
+    purchases,
+    allPurchaseIds,
+    recentSyncs,
+  ] = await Promise.all([
+    prisma.store.findUnique({
+      where: { id: storeId },
+      include: { plan: true },
+    }),
+    prisma.product.findMany({
+      where: { storeId, isActive: true },
+      orderBy: [{ category: "asc" }, { name: "asc" }],
+    }),
+    prisma.customer.findMany({
+      where: { storeId },
+      orderBy: [{ balanceDue: "desc" }, { updatedAt: "desc" }],
+      include: {
+        _count: { select: { invoices: true, ledgerEntries: true } },
+      },
+    }),
+    prisma.invoice.findMany({
+      where: { storeId },
+      orderBy: { createdAt: "desc" },
+      take: 250,
+      include: {
+        items: true,
+        cashier: { select: { name: true } },
+        store: true,
+      },
+    }),
+    prisma.invoice.findMany({
+      where: { storeId },
+      select: { id: true },
+    }),
+    prisma.returnExchange
+      .findMany({
         where: { storeId },
         orderBy: { createdAt: "desc" },
         take: 100,
-        include: {
-          items: true,
-          cashier: { select: { name: true } },
-          store: true,
-        },
-      }),
-      prisma.returnExchange
-        .findMany({
-          where: { storeId },
-          orderBy: { createdAt: "desc" },
-          take: 60,
-        })
-        .catch(() => []),
-      prisma.offlineSyncLog
-        .findMany({
-          where: { storeId },
-          orderBy: { syncedAt: "desc" },
-          take: 25,
-        })
-        .catch(() => []),
-    ]
-  );
+      })
+      .catch(() => []),
+    prisma.returnExchange
+      .findMany({
+        where: { storeId },
+        select: { id: true },
+      })
+      .catch(() => []),
+    prisma.expense
+      .findMany({
+        where: { storeId },
+        orderBy: { spentAt: "desc" },
+        take: 250,
+      })
+      .catch(() => []),
+    prisma.expense
+      .findMany({
+        where: { storeId },
+        select: { id: true },
+      })
+      .catch(() => []),
+    prisma.purchase
+      .findMany({
+        where: { storeId },
+        orderBy: { purchasedAt: "desc" },
+        take: 150,
+        include: { items: true },
+      })
+      .catch(() => []),
+    prisma.purchase
+      .findMany({
+        where: { storeId },
+        select: { id: true },
+      })
+      .catch(() => []),
+    prisma.offlineSyncLog
+      .findMany({
+        where: { storeId },
+        orderBy: { syncedAt: "desc" },
+        take: 25,
+      })
+      .catch(() => []),
+  ]);
 
-  if (!store) {
-    return NextResponse.json({ error: "Store not found." }, { status: 404 });
-  }
+  if (!store) return null;
 
-  return NextResponse.json({
-    ok: true,
+  return {
     serverTime: new Date().toISOString(),
     store: serializeStore(store),
     products: products.map(serializeProduct),
@@ -110,7 +146,49 @@ export async function GET() {
       _count: c._count,
     })),
     invoices: invoices.map(serializeInvoice),
+    invoiceIds: allInvoiceIds.map((r) => r.id),
     returns: returns.map(serializeReturnExchange),
+    returnIds: allReturnIds.map((r) => r.id),
+    expenses: expenses.map((ex) => ({
+      id: ex.id,
+      storeId: ex.storeId,
+      category: ex.category,
+      title: ex.title,
+      amount: Number(ex.amount),
+      paymentMode: ex.paymentMode,
+      note: ex.note,
+      spentAt: ex.spentAt.toISOString(),
+    })),
+    expenseIds: allExpenseIds.map((r) => r.id),
+    purchases: purchases.map((pu) => ({
+      id: pu.id,
+      storeId: pu.storeId,
+      purchaseNo: pu.purchaseNo,
+      supplierName: pu.supplierName,
+      supplierPhone: pu.supplierPhone,
+      supplierGstin: pu.supplierGstin,
+      subtotal: Number(pu.subtotal),
+      taxAmount: Number(pu.taxAmount),
+      grandTotal: Number(pu.grandTotal),
+      paidAmount: Number(pu.paidAmount),
+      dueAmount: Number(pu.dueAmount),
+      paymentMode: pu.paymentMode,
+      notes: pu.notes,
+      purchasedAt: pu.purchasedAt.toISOString(),
+      items: pu.items.map((it) => ({
+        id: it.id,
+        productId: it.productId,
+        productName: it.productName,
+        barcode: it.barcode,
+        unit: it.unit,
+        qty: Number(it.qty),
+        costPrice: Number(it.costPrice),
+        gstRate: Number(it.gstRate),
+        taxAmount: Number(it.taxAmount),
+        lineTotal: Number(it.lineTotal),
+      })),
+    })),
+    purchaseIds: allPurchaseIds.map((r) => r.id),
     recentSyncs: recentSyncs.map((s) => ({
       clientOpId: s.clientOpId,
       opType: s.opType,
@@ -119,7 +197,28 @@ export async function GET() {
       errorMsg: s.errorMsg,
       syncedAt: s.syncedAt.toISOString(),
     })),
-  });
+  };
+}
+
+/**
+ * GET /api/pos/sync
+ * Downloads a full store snapshot (store profile, active products, customers, invoices,
+ * returns, expenses, purchases & complete ID sets) for local caching & deletion sync.
+ */
+export async function GET() {
+  const session = await getSession();
+  const storeId = await getEffectiveStoreId(session);
+  if (!session || !storeId) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  await ensureOfflineSyncTable();
+  const snapshot = await buildStoreSyncSnapshot(storeId);
+  if (!snapshot) {
+    return NextResponse.json({ error: "Store not found." }, { status: 404 });
+  }
+
+  return NextResponse.json({ ok: true, ...snapshot });
 }
 
 /**
@@ -401,61 +500,16 @@ export async function POST(request: Request) {
   }
 
   // Return fresh snapshot so client cache matches server immediately after sync
-  const [store, products, customers, invoices, returns] = await Promise.all([
-    prisma.store.findUnique({ where: { id: storeId }, include: { plan: true } }),
-    prisma.product.findMany({
-      where: { storeId, isActive: true },
-      orderBy: [{ category: "asc" }, { name: "asc" }],
-    }),
-    prisma.customer.findMany({
-      where: { storeId },
-      orderBy: [{ balanceDue: "desc" }, { updatedAt: "desc" }],
-      include: { _count: { select: { invoices: true, ledgerEntries: true } } },
-    }),
-    prisma.invoice.findMany({
-      where: { storeId },
-      orderBy: { createdAt: "desc" },
-      take: 100,
-      include: {
-        items: true,
-        cashier: { select: { name: true } },
-        store: true,
-      },
-    }),
-    prisma.returnExchange
-      .findMany({
-        where: { storeId },
-        orderBy: { createdAt: "desc" },
-        take: 60,
-      })
-      .catch(() => []),
-  ]);
+  const snapshot = await buildStoreSyncSnapshot(storeId);
+  if (!snapshot) {
+    return NextResponse.json({ error: "Store not found." }, { status: 404 });
+  }
 
   return NextResponse.json({
     ok: failed.length === 0,
     syncedIds,
     skippedDuplicates,
     failed,
-    serverTime: new Date().toISOString(),
-    store: store ? serializeStore(store) : null,
-    products: products.map(serializeProduct),
-    customers: customers.map((c) => ({
-      id: c.id,
-      partyType: c.partyType === "SUPPLIER" ? "SUPPLIER" : "CUSTOMER",
-      name: c.name,
-      phone: c.phone,
-      gstin: c.gstin,
-      address: c.address,
-      creditLimit: Number(c.creditLimit ?? 0),
-      isFixed: Boolean(c.isFixed),
-      notes: c.notes,
-      totalBilled: Number(c.totalBilled),
-      totalPaid: Number(c.totalPaid),
-      balanceDue: Number(c.balanceDue),
-      updatedAt: c.updatedAt.toISOString(),
-      _count: c._count,
-    })),
-    invoices: invoices.map(serializeInvoice),
-    returns: returns.map(serializeReturnExchange),
+    ...snapshot,
   });
 }
