@@ -502,6 +502,62 @@ function Get-ReceiptPaperWidthMm($job) {
   return [Math]::Min(72, [Math]::Max(40, $requested))
 }
 
+function Get-ReceiptCells([string]$text) {
+  $trimmed = ([string]$text).Trim()
+  if ([string]::IsNullOrWhiteSpace($trimmed)) { return @('') }
+  if ($trimmed -notmatch '\s{2,}') { return @($trimmed) }
+  return @([regex]::Split($trimmed, '\s{2,}') | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+}
+
+function Get-ReceiptColumnWidths([int]$count, [double]$width) {
+  $ratios = switch ($count) {
+    5 { @(0.46, 0.10, 0.14, 0.15, 0.15) }
+    4 { @(0.46, 0.16, 0.18, 0.20) }
+    3 { @(0.50, 0.25, 0.25) }
+    2 { @(0.62, 0.38) }
+    default { @() }
+  }
+  if ($ratios.Count -eq 0) { return @() }
+  $widths = New-Object System.Collections.Generic.List[double]
+  $used = 0.0
+  for ($i = 0; $i -lt ($ratios.Count - 1); $i++) {
+    $part = [Math]::Floor($width * [double]$ratios[$i])
+    $widths.Add($part)
+    $used += $part
+  }
+  $widths.Add([Math]::Max(8, $width - $used))
+  return $widths
+}
+
+function Draw-ReceiptCells($g, $cells, $font, [double]$x, [double]$y, [double]$w, [double]$h) {
+  $count = @($cells).Count
+  if ($count -le 1) {
+    $sf = New-Object System.Drawing.StringFormat
+    $sf.FormatFlags = [System.Drawing.StringFormatFlags]::NoWrap
+    $sf.LineAlignment = [System.Drawing.StringAlignment]::Center
+    $rect = New-Object System.Drawing.RectangleF $x, $y, $w, $h
+    $g.DrawString([string]$cells[0], $font, [System.Drawing.Brushes]::Black, $rect, $sf)
+    return
+  }
+  $widths = @(Get-ReceiptColumnWidths $count $w)
+  $cx = $x
+  for ($i = 0; $i -lt $count; $i++) {
+    $cw = [double]$widths[$i]
+    $sf = New-Object System.Drawing.StringFormat
+    $sf.FormatFlags = [System.Drawing.StringFormatFlags]::NoWrap
+    $sf.LineAlignment = [System.Drawing.StringAlignment]::Center
+    $sf.Alignment = if ($i -eq 0) { [System.Drawing.StringAlignment]::Near } else { [System.Drawing.StringAlignment]::Far }
+    $useFont = $font
+    $cell = [string]$cells[$i]
+    while ($g.MeasureString($cell, $useFont).Width -gt ($cw - 2) -and $useFont.Size -gt 7) {
+      $useFont = New-Object System.Drawing.Font($useFont.FontFamily, ($useFont.Size - 0.6), $useFont.Style, $useFont.Unit)
+    }
+    $rect = New-Object System.Drawing.RectangleF $cx, $y, $cw, $h
+    $g.DrawString($cell, $useFont, [System.Drawing.Brushes]::Black, $rect, $sf)
+    $cx += $cw
+  }
+}
+
 function New-ReceiptBitmap($job) {
   $paperWidthMm = Get-ReceiptPaperWidthMm $job
   $width = $paperWidthMm * 8
@@ -510,18 +566,18 @@ function New-ReceiptBitmap($job) {
     $lines = @([pscustomobject]@{ text = 'BillBadshah Receipt'; bold = $true; center = $true; large = $true })
   }
 
-  # 203 dpi: 1 px = 1 dot (0.125 mm). Text must be >= ~20 dots tall to be readable.
+  # 203 dpi: 1 px = 1 dot (0.125 mm). Arial matches grocery tax-invoice receipts.
   # Keep in sync with receiptColumnsForPaperMm() in src/lib/thermal-printer.ts.
   if ($paperWidthMm -ge 64) {
-    $titleSize = 32; $bodySize = 22; $lineHeight = 30; $qrCell = 6
+    $titleSize = 26; $bodySize = 20; $lineHeight = 26; $qrCell = 6
   } elseif ($paperWidthMm -ge 50) {
-    $titleSize = 28; $bodySize = 20; $lineHeight = 27; $qrCell = 5
+    $titleSize = 23; $bodySize = 18; $lineHeight = 24; $qrCell = 5
   } else {
-    $titleSize = 24; $bodySize = 18; $lineHeight = 24; $qrCell = 4
+    $titleSize = 20; $bodySize = 16; $lineHeight = 21; $qrCell = 4
   }
-  $titleFont = New-Object System.Drawing.Font('Consolas', $titleSize, [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel)
-  $boldFont = New-Object System.Drawing.Font('Consolas', $bodySize, [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel)
-  $regularFont = New-Object System.Drawing.Font('Consolas', $bodySize, [System.Drawing.FontStyle]::Regular, [System.Drawing.GraphicsUnit]::Pixel)
+  $titleFont = New-Object System.Drawing.Font('Arial', $titleSize, [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel)
+  $boldFont = New-Object System.Drawing.Font('Arial', $bodySize, [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel)
+  $regularFont = New-Object System.Drawing.Font('Arial', $bodySize, [System.Drawing.FontStyle]::Regular, [System.Drawing.GraphicsUnit]::Pixel)
   $maxTextWidth = $width - 16
 
   $qrRows = @($job.qrModules | Where-Object { $_ })
@@ -631,13 +687,28 @@ function New-ReceiptBitmap($job) {
       $y += $qrBlock
       continue
     }
-    $rowH = if ($ln.font -eq $titleFont) { $lineHeight + 8 } else { $lineHeight }
-    $sf = New-Object System.Drawing.StringFormat
-    $sf.FormatFlags = [System.Drawing.StringFormatFlags]::NoWrap
-    if ($ln.center) { $sf.Alignment = [System.Drawing.StringAlignment]::Center }
-    else { $sf.Alignment = [System.Drawing.StringAlignment]::Near }
-    $rect = New-Object System.Drawing.RectangleF 8, $y, ($width - 16), ($rowH + 4)
-    $g.DrawString([string]$ln.text, $ln.font, [System.Drawing.Brushes]::Black, $rect, $sf)
+    $rowH = if ($ln.font -eq $titleFont) { $lineHeight + 4 } else { $lineHeight }
+    $lineText = [string]$ln.text
+    if ($lineText -match '^-+$') {
+      $pen = New-Object System.Drawing.Pen ([System.Drawing.Color]::Black, 1)
+      $midY = [int]($y + ($rowH / 2))
+      $g.DrawLine($pen, 8, $midY, ($width - 8), $midY)
+      $pen.Dispose()
+      $y += $rowH
+      continue
+    }
+    $cells = @(Get-ReceiptCells $lineText)
+    if (-not $ln.center -and $cells.Count -ge 2) {
+      Draw-ReceiptCells $g $cells $ln.font 8 $y ($width - 16) $rowH
+    } else {
+      $sf = New-Object System.Drawing.StringFormat
+      $sf.FormatFlags = [System.Drawing.StringFormatFlags]::NoWrap
+      $sf.LineAlignment = [System.Drawing.StringAlignment]::Center
+      if ($ln.center) { $sf.Alignment = [System.Drawing.StringAlignment]::Center }
+      else { $sf.Alignment = [System.Drawing.StringAlignment]::Near }
+      $rect = New-Object System.Drawing.RectangleF 8, $y, ($width - 16), $rowH
+      $g.DrawString([string]$ln.text, $ln.font, [System.Drawing.Brushes]::Black, $rect, $sf)
+    }
     $y += $rowH
   }
 
@@ -786,11 +857,11 @@ function Invoke-BridgePrint($job) {
   }
   $pd.PrintController = New-Object System.Drawing.Printing.StandardPrintController
 
-  $baseSize = if ($job.fontSize) { [float]$job.fontSize } else { 8.2 }
-  $largeSize = $baseSize + 1.5
-  $regularFont = New-Object System.Drawing.Font("Consolas", $baseSize, [System.Drawing.FontStyle]::Regular)
-  $boldFont = New-Object System.Drawing.Font("Consolas", $baseSize, [System.Drawing.FontStyle]::Bold)
-  $largeFont = New-Object System.Drawing.Font("Consolas", $largeSize, [System.Drawing.FontStyle]::Bold)
+  $baseSize = if ($job.fontSize) { [float]$job.fontSize } else { 8.4 }
+  $largeSize = $baseSize + 1.2
+  $regularFont = New-Object System.Drawing.Font("Arial", $baseSize, [System.Drawing.FontStyle]::Regular)
+  $boldFont = New-Object System.Drawing.Font("Arial", $baseSize, [System.Drawing.FontStyle]::Bold)
+  $largeFont = New-Object System.Drawing.Font("Arial", $largeSize, [System.Drawing.FontStyle]::Bold)
 
   $paperW = if ($job.widthHundredths) { [int]$job.widthHundredths } else { 216 }
   $gdiLogoBmp = $null
@@ -845,13 +916,28 @@ function Invoke-BridgePrint($job) {
       if ($ln.center) { $sf.Alignment = [System.Drawing.StringAlignment]::Center }
       else { $sf.Alignment = [System.Drawing.StringAlignment]::Near }
       $lineText = [string]$ln.text
-      $useFont = $f
-      while ($g.MeasureString($lineText, $useFont).Width -gt $w -and $useFont.Size -gt 6) {
-        $useFont = New-Object System.Drawing.Font($useFont.FontFamily, ($useFont.Size - 0.4), $useFont.Style)
+      $rowH = [Math]::Max(14, $f.GetHeight($g) + 1)
+      if ($lineText -match '^-+$') {
+        $pen = New-Object System.Drawing.Pen ([System.Drawing.Color]::Black, 1)
+        $midY = [int]($y + ($rowH / 2))
+        $g.DrawLine($pen, 2, $midY, ($w + 2), $midY)
+        $pen.Dispose()
+        $y += $rowH
+        continue
       }
-      $rect = New-Object System.Drawing.RectangleF(2, $y, $w, 22)
-      $g.DrawString($lineText, $useFont, [System.Drawing.Brushes]::Black, $rect, $sf)
-      $y += [Math]::Max(13, $useFont.GetHeight($g) + 1)
+      $cells = @(Get-ReceiptCells $lineText)
+      if (-not $ln.center -and $cells.Count -ge 2) {
+        Draw-ReceiptCells $g $cells $f 2 $y $w $rowH
+      } else {
+        $useFont = $f
+        while ($g.MeasureString($lineText, $useFont).Width -gt $w -and $useFont.Size -gt 6) {
+          $useFont = New-Object System.Drawing.Font($useFont.FontFamily, ($useFont.Size - 0.4), $useFont.Style)
+        }
+        $rect = New-Object System.Drawing.RectangleF(2, $y, $w, $rowH)
+        $sf.LineAlignment = [System.Drawing.StringAlignment]::Center
+        $g.DrawString($lineText, $useFont, [System.Drawing.Brushes]::Black, $rect, $sf)
+      }
+      $y += $rowH
     }
     $ev.HasMorePages = $false
   })

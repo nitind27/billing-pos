@@ -24,6 +24,24 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+.bb-thermal-receipt {
+  font-family: Arial, Helvetica, "Segoe UI", sans-serif;
+  font-variant-numeric: tabular-nums;
+  color: #000;
+}
+
+.bb-thermal-receipt table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.bb-thermal-receipt th,
+.bb-thermal-receipt td {
+  vertical-align: middle;
+  line-height: 1.2;
+}
+
 /* Custom sleek scrollbars for POS software feel */
 ::-webkit-scrollbar {
   width: 6px;
@@ -180,6 +198,12 @@ body {
     background: #ffffff !important;
     color: #000000 !important;
     box-shadow: none !important;
+  }
+
+  .bb-thermal-receipt,
+  .bb-thermal-receipt * {
+    font-family: Arial, Helvetica, "Segoe UI", sans-serif !important;
+    color: #000000 !important;
   }
 
   .no-print {

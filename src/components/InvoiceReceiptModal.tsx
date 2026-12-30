@@ -671,18 +671,18 @@ export function InvoiceReceiptModal({
                     format === "A4"
                       ? `@media print { @page { size: A4; margin: 10mm; } }`
                       : `@media print { @page { size: ${paperWidthMm}mm auto; margin: 0; } .bb-thermal-receipt { width: ${paperWidthMm}mm !important; max-width: ${paperWidthMm}mm !important; padding: ${
-                          isCompact58 ? "1.5mm" : "2.5mm"
-                        } !important; font-size: ${
-                          isCompact58 ? "9pt" : "10pt"
-                        } !important; line-height: 1.35 !important; } .bb-thermal-receipt table { width: 100% !important; table-layout: fixed !important; } .bb-thermal-receipt th, .bb-thermal-receipt td { white-space: nowrap; } .bb-thermal-receipt td:first-child, .bb-thermal-receipt th:first-child { white-space: normal; } .bb-thermal-receipt img { max-width: 42mm !important; print-color-adjust: exact; -webkit-print-color-adjust: exact; } }`
+                          isCompact58 ? "1.2mm" : "2mm"
+                        } !important; font-family: Arial, Helvetica, sans-serif !important; font-size: ${
+                          isCompact58 ? "8.5pt" : "9.5pt"
+                        } !important; line-height: 1.2 !important; } .bb-thermal-receipt table { width: 100% !important; table-layout: fixed !important; } .bb-thermal-receipt th, .bb-thermal-receipt td { white-space: nowrap; vertical-align: middle !important; line-height: 1.2 !important; } .bb-thermal-receipt td:first-child, .bb-thermal-receipt th:first-child { white-space: normal; } .bb-thermal-receipt img { max-width: 42mm !important; print-color-adjust: exact; -webkit-print-color-adjust: exact; } }`
                   }</style>
                   {format !== "A4" ? (
                     /* Auto-responsive Thermal Receipt (58mm 2-line / 80mm grid) */
                     <div
-                      className={`bb-thermal-receipt mx-auto w-full rounded-md border border-slate-200 bg-white font-mono text-slate-900 shadow-sm print:mx-0 print:border-0 print:shadow-none ${
+                      className={`bb-thermal-receipt mx-auto w-full rounded-md border border-slate-200 bg-white text-slate-900 shadow-sm print:mx-0 print:border-0 print:shadow-none ${
                         isCompact58
-                          ? "p-2.5 text-[10.5px] leading-snug"
-                          : "p-4 text-[11.5px] leading-relaxed"
+                          ? "p-2 text-[10px] leading-tight"
+                          : "p-3 text-[11px] leading-tight"
                       }`}
                       style={{ maxWidth: `${previewMaxPx}px` }}
                     >
@@ -709,14 +709,14 @@ export function InvoiceReceiptModal({
                           </div>
                         )}
                         <div
-                          className={`font-bold uppercase tracking-wide break-words ${
-                            isCompact58 ? "text-sm" : "text-base"
+                          className={`font-bold uppercase break-words ${
+                            isCompact58 ? "text-[13px]" : "text-[15px]"
                           }`}
                         >
                           {storeName}
                         </div>
                         {activeStore?.tagline && (
-                          <div className="text-[9.5px] italic text-slate-600">
+                          <div className="text-[9px] text-slate-700">
                             {activeStore.tagline}
                           </div>
                         )}
@@ -778,19 +778,19 @@ export function InvoiceReceiptModal({
                           <div className="border-b border-dashed border-slate-400 py-1.5 text-[10px]">
                             <table className="w-full table-fixed border-collapse">
                               <colgroup>
-                                <col style={{ width: isCompact58 ? "38%" : "40%" }} />
+                                <col style={{ width: isCompact58 ? "40%" : "44%" }} />
                                 <col style={{ width: "12%" }} />
+                                <col style={{ width: "14%" }} />
                                 <col style={{ width: "16%" }} />
-                                <col style={{ width: "16%" }} />
-                                <col style={{ width: isCompact58 ? "18%" : "16%" }} />
+                                <col style={{ width: isCompact58 ? "18%" : "14%" }} />
                               </colgroup>
                               <thead>
                                 <tr className="border-b border-dashed border-slate-300 text-left font-bold text-slate-800">
-                                  <th className="py-1 pr-1">Particulars</th>
-                                  <th className="py-1 text-right whitespace-nowrap">Qty</th>
-                                  <th className="py-1 text-right whitespace-nowrap">MRP</th>
-                                  <th className="py-1 text-right whitespace-nowrap">Rate</th>
-                                  <th className="py-1 text-right whitespace-nowrap">Amount</th>
+                                  <th className="py-0.5 pr-1 align-middle">Particulars</th>
+                                  <th className="py-0.5 text-right align-middle whitespace-nowrap">Qty</th>
+                                  <th className="py-0.5 text-right align-middle whitespace-nowrap">MRP</th>
+                                  <th className="py-0.5 text-right align-middle whitespace-nowrap">Rate</th>
+                                  <th className="py-0.5 text-right align-middle whitespace-nowrap">Amount</th>
                                 </tr>
                               </thead>
                               <tbody>
@@ -803,28 +803,28 @@ export function InvoiceReceiptModal({
                                     invoice.discountAmount
                                   );
                                   return (
-                                    <tr key={item.id} className="align-top">
-                                      <td className="py-1 pr-1 font-semibold uppercase leading-tight break-words text-slate-900">
+                                    <tr key={item.id} className="align-middle">
+                                      <td className="py-0.5 pr-1 align-middle font-semibold uppercase leading-tight break-words text-slate-900">
                                         {item.productName}
-                                        {item.packSize ? ` (${item.packSize})` : ""}
+                                        {item.packSize ? ` ${item.packSize}` : ""}
                                         {isCompact58 ? unitSuffix : ""}
                                         {itemSaving.totalSaved > 0 && (
-                                          <div className="text-[8.5px] font-bold normal-case text-emerald-700">
+                                          <div className="text-[8px] font-bold normal-case leading-tight text-emerald-700">
                                             Saved: Rs.{itemSaving.totalSaved.toFixed(2)}
                                           </div>
                                         )}
                                       </td>
-                                      <td className="py-1 text-right whitespace-nowrap tabular-nums text-slate-800">
+                                      <td className="py-0.5 text-right align-middle whitespace-nowrap tabular-nums text-slate-800">
                                         {item.qty}
                                         {isCompact58 ? "" : unitSuffix}
                                       </td>
-                                      <td className="py-1 text-right whitespace-nowrap tabular-nums text-slate-600">
+                                      <td className="py-0.5 text-right align-middle whitespace-nowrap tabular-nums text-slate-700">
                                         {itemSaving.effectiveMrp.toFixed(1)}
                                       </td>
-                                      <td className="py-1 text-right whitespace-nowrap tabular-nums">
+                                      <td className="py-0.5 text-right align-middle whitespace-nowrap tabular-nums">
                                         {item.unitPrice.toFixed(2)}
                                       </td>
-                                      <td className="py-1 text-right font-bold whitespace-nowrap tabular-nums text-slate-900">
+                                      <td className="py-0.5 text-right align-middle font-bold whitespace-nowrap tabular-nums text-slate-900">
                                         {item.lineTotal.toFixed(2)}
                                       </td>
                                     </tr>
@@ -966,7 +966,7 @@ export function InvoiceReceiptModal({
                                 </div>
                                 <div
                                   className={`flex justify-between border-t border-slate-300 pt-0.5 font-extrabold ${
-                                    isCompact58 ? "text-xs" : "text-sm"
+                                    isCompact58 ? "text-[11px]" : "text-[12px]"
                                   }`}
                                 >
                                   <span>Net Amt :</span>

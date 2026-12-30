@@ -188,10 +188,10 @@ function formatReceiptQty(qty: number): string {
 }
 
 function groceryColumnWidths(cols: number) {
-  const qtyW = cols >= 42 ? 5 : 4;
+  const qtyW = 4;
   const mrpW = cols >= 40 ? 6 : 5;
-  let rateW = cols >= 40 ? 7 : 6;
-  let amtW = cols >= 36 ? 8 : 7;
+  let rateW = cols >= 40 ? 6 : 6;
+  let amtW = cols >= 36 ? 7 : 7;
   let nameW = cols - qtyW - mrpW - rateW - amtW - 4;
   while (nameW < 11 && amtW > 6) {
     amtW -= 1;
@@ -315,6 +315,8 @@ export function buildEscPosReceiptBytes(
 
   const out: string[] = [
     "\x1B\x40", // ESC @ Init
+    "\x1B\x4D\x00", // Font A: standard receipt sans
+    "\x1B\x32", // Default line spacing so rows stay on one baseline
     "\x1B\x61\x01", // Center
     "\x1B\x45\x01", // Bold ON
     `${storeName}\n`,
@@ -540,7 +542,7 @@ export function widthModeForPaperMm(mm: number): ThermalWidthMode {
   return mm >= 64 ? "THERMAL_80" : "THERMAL_58";
 }
 
-/** Must match the bridge font steps (22/20/18 px Consolas at 8 dots per mm). */
+/** Must match the bridge font steps (Arial receipt sizes at 8 dots per mm). */
 export function receiptColumnsForPaperMm(mm: number): number {
   const widthMm = clampPaperWidthMm(mm);
   const charDots = widthMm >= 64 ? 12.45 : widthMm >= 50 ? 11.32 : 10.19;
@@ -1288,7 +1290,6 @@ export function buildPrintReadableLines(
     lines.push({
       text: padLine("Net Amt :", `Rs.${invoice.grandTotal.toFixed(2)}`),
       bold: true,
-      large: true,
     });
     lines.push({ text: sep });
     lines.push({ text: "Payment Details :", bold: true });
@@ -1378,7 +1379,6 @@ export function buildPrintReadableLines(
     lines.push({
       text: padLine("NET PAYABLE", `Rs.${invoice.grandTotal.toFixed(2)}`),
       bold: true,
-      large: true,
     });
     if (invoice.dueAmount > 0 || invoice.paymentMode === "CREDIT") {
       lines.push({ text: padLine("Paid Now", `₹${invoice.paidAmount.toFixed(2)}`) });
@@ -1798,7 +1798,7 @@ export async function printViaWindowsLocalSpooler(opts: {
         mode: opts.mode === "GDI" ? "GDI" : "RAW",
         paperWidthMm,
         widthHundredths: Math.round(paperWidthMm / 0.254),
-        fontSize: printWidth === "THERMAL_58" ? 8.2 : 9.0,
+        fontSize: printWidth === "THERMAL_58" ? 8.2 : 8.8,
         rawBase64: uint8ToBase64(rawBytes),
         logoBase64: logoAssets.pngBase64 || undefined,
         lines,
