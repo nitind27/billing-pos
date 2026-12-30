@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { BellRing, Radio } from "lucide-react";
+import { BellRing, Radio, X } from "lucide-react";
 
 export interface StoreRealtimePayload {
   id?: string;
@@ -10,6 +10,12 @@ export interface StoreRealtimePayload {
   action?: string;
   title?: string;
   summary?: string;
+  kitchenTitle?: string;
+  kitchenSummary?: string;
+  actorUserId?: string;
+  actorRole?: string;
+  targetRoles?: string[];
+  suppressToast?: boolean;
   entityId?: string;
   ts?: number;
 }
@@ -28,7 +34,15 @@ export function subscribeStoreRealtime(
   return () => window.removeEventListener(STORE_REALTIME_EVENT, handler);
 }
 
-export function StoreRealtimeBridge({ storeId }: { storeId: string }) {
+export function StoreRealtimeBridge({
+  storeId,
+  userId,
+  userRole,
+}: {
+  storeId: string;
+  userId: string;
+  userRole: string;
+}) {
   const [connected, setConnected] = useState(false);
   const [toast, setToast] = useState<StoreRealtimePayload | null>(null);
 
@@ -36,6 +50,7 @@ export function StoreRealtimeBridge({ storeId }: { storeId: string }) {
     if (!storeId || typeof EventSource === "undefined") return;
     let disposed = false;
     let toastTimer: ReturnType<typeof setTimeout> | null = null;
+    const myRole = String(userRole || "").toUpperCase();
     const es = new EventSource(`/api/pos/realtime/stream?storeId=${encodeURIComponent(storeId)}`);
 
     es.addEventListener("ready", () => {
@@ -53,8 +68,28 @@ export function StoreRealtimeBridge({ storeId }: { storeId: string }) {
       window.dispatchEvent(
         new CustomEvent<StoreRealtimePayload>(STORE_REALTIME_EVENT, { detail: payload })
       );
-      if (payload.title && (payload.type === "order" || payload.type === "bill")) {
-        setToast(payload);
+
+      const isSelf = Boolean(payload.actorUserId && payload.actorUserId === userId);
+      const roleAllowed =
+        !Array.isArray(payload.targetRoles) ||
+        payload.targetRoles.includes(myRole);
+
+      if (
+        !payload.suppressToast &&
+        !isSelf &&
+        roleAllowed &&
+        payload.type === "order" &&
+        (payload.title || payload.kitchenTitle)
+      ) {
+        const displayPayload: StoreRealtimePayload =
+          myRole === "CHEF"
+            ? {
+                ...payload,
+                title: payload.kitchenTitle || payload.title,
+                summary: payload.kitchenSummary || undefined,
+              }
+            : payload;
+        setToast(displayPayload);
         if (toastTimer) clearTimeout(toastTimer);
         toastTimer = setTimeout(() => {
           if (!disposed) setToast(null);
@@ -72,7 +107,7 @@ export function StoreRealtimeBridge({ storeId }: { storeId: string }) {
       es.close();
       setConnected(false);
     };
-  }, [storeId]);
+  }, [storeId, userId, userRole]);
 
   return (
     <>
@@ -93,7 +128,7 @@ export function StoreRealtimeBridge({ storeId }: { storeId: string }) {
           <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-emerald-100 text-emerald-700">
             <BellRing className="h-3.5 w-3.5" />
           </span>
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <div className="truncate text-xs font-extrabold text-slate-900">
               {toast.title}
             </div>
@@ -103,6 +138,14 @@ export function StoreRealtimeBridge({ storeId }: { storeId: string }) {
               </div>
             )}
           </div>
+          <button
+            type="button"
+            onClick={() => setToast(null)}
+            className="rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
+            title="Dismiss"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
         </div>
       )}
     </>

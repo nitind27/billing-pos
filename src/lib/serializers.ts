@@ -238,6 +238,14 @@ export function serializeReturnExchange(row: ReturnExchange): ReturnExchangeDTO 
   };
 }
 
+export function parseGuestCountFromNotes(notes?: string | null): number | undefined {
+  if (!notes) return undefined;
+  const m = /(\d+)\s+Guest/i.exec(notes);
+  if (!m) return undefined;
+  const n = Number(m[1]);
+  return Number.isFinite(n) && n > 0 ? n : undefined;
+}
+
 export function serializeKitchenOrder(k: KitchenOrder): KitchenOrderDTO {
   let items: KitchenOrderItemDTO[] = [];
   try {
@@ -246,6 +254,14 @@ export function serializeKitchenOrder(k: KitchenOrder): KitchenOrderDTO {
   } catch {
     items = [];
   }
+  const guestCount = parseGuestCountFromNotes(k.notes);
+  const mergedTableNames =
+    k.tableName && k.tableName.includes("+")
+      ? k.tableName
+          .split("+")
+          .map((s) => s.trim())
+          .filter(Boolean)
+      : undefined;
   return {
     id: k.id,
     storeId: k.storeId,
@@ -263,6 +279,8 @@ export function serializeKitchenOrder(k: KitchenOrder): KitchenOrderDTO {
     subtotal: Number(k.subtotal),
     totalAmount: Number(k.totalAmount),
     notes: k.notes,
+    guestCount,
+    mergedTableNames,
     invoiceId: k.invoiceId,
     createdBy: k.createdBy,
     createdAt: k.createdAt.toISOString(),

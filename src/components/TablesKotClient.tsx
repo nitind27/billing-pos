@@ -86,11 +86,17 @@ export function TablesKotClient({
   const [customSabjiInput, setCustomSabjiInput] = useState("");
   const [editingTable, setEditingTable] = useState<DiningTableDTO | null>(null);
   const [settlePayMode, setSettlePayMode] = useState<"CASH" | "UPI" | "CARD">("CASH");
+  const [mergedTableIds, setMergedTableIds] = useState<string[]>([]);
+  const [settlingKotId, setSettlingKotId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   function tableKots(t: DiningTableDTO) {
     if (t.activeKots && t.activeKots.length > 0) return t.activeKots;
     return t.activeKot ? [t.activeKot] : [];
+  }
+
+  function usedSeatsOnTable(t: DiningTableDTO): number {
+    return tableKots(t).reduce((s, k) => s + (k.guestCount || 1), 0);
   }
 
   function openTableModal(t: DiningTableDTO) {
@@ -100,6 +106,8 @@ export function TablesKotClient({
     setBookingStep(kots.length > 0 ? 2 : 1);
     setSeatLabel("");
     setCustomerPhone("");
+    setGuestCount("2");
+    setMergedTableIds([]);
     setKotDraft([]);
     setKotNotes("");
     setThaliSabjis([]);
@@ -374,21 +382,23 @@ export function TablesKotClient({
             body: JSON.stringify({
               tableId: selectedTable.id,
               tableName: selectedTable.tableName,
+              mergedTableIds,
               orderType: "DINE_IN",
               channel: "COUNTER",
               station,
               customerName: customerNameForSeat,
               customerPhone: customerPhone.trim() || null,
-              guestCount: Number(guestCount) || 2,
+              guestCount: Math.max(1, Number(guestCount) || 2),
               notes: kotNotes.trim() || null,
               items: itemsPayload,
             }),
           });
 
+      const data = await res.json().catch(() => ({}));
       if (res.ok) {
-        const data = await res.json().catch(() => ({}));
         setKotDraft([]);
         setKotNotes("");
+        setMergedTableIds([]);
         if (data?.order?.id) {
           setSelectedKotId(data.order.id);
         }
@@ -396,6 +406,8 @@ export function TablesKotClient({
           `KOT sent to ${station} for ${customerNameForSeat}!`
         );
         await refreshTables();
+      } else {
+        setFeedback(data.error || "Could not fire KOT.");
       }
     } finally {
       setBusy(false);
@@ -407,7 +419,7 @@ export function TablesKotClient({
     kot: KitchenOrderDTO,
     mode: "CASH" | "UPI" | "CARD"
   ) {
-    setBusy(true);
+    setSettlingKotId(kot.id);
     try {
       const res = await fetch("/api/pos/invoices", {
         method: "POST",
@@ -437,36 +449,13 @@ export function TablesKotClient({
         }),
       });
       const data = await res.json();
-      if (res.ok) {
-        const custLabel = kot.customerName || `Table ${table.tableName}`;
-        const invNo = data.invoice?.invoiceNo || "PAID";
-        setFeedback(
-          `✓ Payment Done (${mode}): ${custLabel} -> Final Bill ${invNo} (${formatINR(kot.totalAmount)})`
-        );
-        setPaidCounterBills((prev) => [
-          {
-            invoiceNo: invNo,
-            customerName: custLabel,
-            tableName: table.tableName,
-            paymentMode: mode,
-            total: kot.totalAmount,
-          },
-          ...prev.slice(0, 9),
-        ]);
-        if (selectedTable?.id === table.id) {
-          const remaining = tableKots(table).filter((k) => k.id !== kot.id);
-          if (remaining.length > 0) {
-            setSelectedKotId(remaining[0].id);
-          } else {
-            setSelectedTable(null);
-          }
-        }
-        await refreshTables();
-      } else {
+      if (!res.ok) {
         setFeedback(data.error || "Failed to settle table bill.");
+      } else {
+        setFeedback(null);
       }
     } finally {
-      setBusy(false);
+      setSettlingKotId(null);
     }
   }
 
@@ -516,7 +505,10 @@ export function TablesKotClient({
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={refreshTables}
+            onClick={() => {
+              setFeedback(null);
+              void refreshTables();
+            }}
             className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-bold hover:bg-slate-700 cursor-pointer"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
@@ -536,15 +528,30 @@ export function TablesKotClient({
       </div>
 
       {feedback && (
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-bold text-emerald-800">
-          {feedback}
+        <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-bold text-emerald-800">
+          <span>{feedback}</span>
+          <button
+            type="button"
+            onClick={() => setFeedback(null)}
+            className="rounded p-0.5 text-emerald-700 hover:bg-emerald-100 cursor-pointer"
+            title="Dismiss"
+          >
+            ✕
+          </button>
         </div>
       )}
 
       {canSettle && (() => {
-        const pendingOrders = tables.flatMap((t) =>
-          tableKots(t).map((k) => ({ table: t, kot: k }))
-        );
+        const seenKotIds = new Set<string>();
+        const pendingOrders: Array<{ table: DiningTableDTO; kot: KitchenOrderDTO }> = [];
+        for (const t of tables) {
+          for (const k of tableKots(t)) {
+            if (!seenKotIds.has(k.id)) {
+              seenKotIds.add(k.id);
+              pendingOrders.push({ table: t, kot: k });
+            }
+          }
+        }
         const q = customerSearch.trim().toLowerCase();
         const filteredPending = pendingOrders.filter(({ table, kot }) => {
           if (!q) return true;
@@ -589,7 +596,7 @@ export function TablesKotClient({
                             {kot.customerName || `Table ${table.tableName}`}
                           </div>
                           <div className="text-[10.5px] font-bold text-slate-600">
-                            {table.tableName} ({table.areaName}) · {table.guestCount || table.capacity || 2} Guests · {kot.kotNo}
+                            {kot.tableName || table.tableName} ({table.areaName}) · {kot.guestCount || table.guestCount || 1} Guests · {kot.kotNo}
                           </div>
                         </div>
                         <span className="font-black text-emerald-700 text-sm tabular-nums">
@@ -605,7 +612,7 @@ export function TablesKotClient({
                         <button
                           key={pm}
                           type="button"
-                          disabled={busy}
+                          disabled={settlingKotId === kot.id}
                           onClick={() => settleSpecificKot(table, kot, pm)}
                           className={`rounded-lg py-1.5 text-[11px] font-extrabold text-white cursor-pointer disabled:opacity-50 ${
                             pm === "UPI"
@@ -957,8 +964,8 @@ export function TablesKotClient({
                   <div className="flex items-center justify-between font-bold text-slate-900">
                     <span>
                       {kots.length > 1
-                        ? `${kots.length} Parties`
-                        : kots[0].kotNo}
+                        ? `${kots.length} Parties (${usedSeatsOnTable(t)}/${t.capacity} Seats)`
+                        : `${kots[0].kotNo} · ${kots[0].guestCount || t.guestCount || 1} Guests`}
                     </span>
                     <span className="text-emerald-700">
                       {formatINR(combinedTotal)}
@@ -1215,19 +1222,95 @@ export function TablesKotClient({
                       ))}
                       <input
                         type="number"
+                        min={1}
                         value={guestCount}
                         onChange={(e) => setGuestCount(e.target.value)}
                         className="w-20 rounded-xl border border-slate-300 bg-white px-3 py-2 text-center font-bold"
                       />
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setBookingStep(2)}
-                    className="w-full rounded-xl bg-emerald-600 py-3 text-sm font-extrabold text-white hover:bg-emerald-700 cursor-pointer"
-                  >
-                    Step 2: Pick Menu &amp; Fixed Thali Items →
-                  </button>
+                  {(() => {
+                    const vacantMergeCandidates = tables.filter(
+                      (t) =>
+                        t.id !== selectedTable.id &&
+                        t.status === "VACANT" &&
+                        tableKots(t).length === 0
+                    );
+                    const alreadySeated = usedSeatsOnTable(selectedTable);
+                    const extraCap = mergedTableIds.reduce((sum, id) => {
+                      const mt = tables.find((x) => x.id === id);
+                      return sum + (mt?.capacity ?? 0);
+                    }, 0);
+                    const effectiveCap = selectedTable.capacity + extraCap;
+                    const remainingSeats = Math.max(0, effectiveCap - alreadySeated);
+                    const reqGuests = Math.max(1, Number(guestCount) || 0);
+                    const overLimit = reqGuests > remainingSeats;
+                    const combinedLabel = [
+                      selectedTable.tableName,
+                      ...mergedTableIds
+                        .map((id) => tables.find((x) => x.id === id)?.tableName)
+                        .filter(Boolean),
+                    ].join(" + ");
+
+                    return (
+                      <>
+                        {vacantMergeCandidates.length > 0 && alreadySeated === 0 && (
+                          <div className="rounded-xl border border-slate-200 bg-white p-3 space-y-2">
+                            <div className="flex items-center justify-between">
+                              <span className="font-extrabold text-slate-800">
+                                Merge Extra Table (Badi Family ke liye)
+                              </span>
+                              <span className="text-[11px] font-bold text-emerald-700">
+                                {combinedLabel} ({effectiveCap} seats)
+                              </span>
+                            </div>
+                            <div className="flex flex-wrap gap-1.5">
+                              {vacantMergeCandidates.map((vt) => {
+                                const picked = mergedTableIds.includes(vt.id);
+                                return (
+                                  <button
+                                    key={vt.id}
+                                    type="button"
+                                    onClick={() =>
+                                      setMergedTableIds((prev) =>
+                                        picked
+                                          ? prev.filter((id) => id !== vt.id)
+                                          : [...prev, vt.id]
+                                      )
+                                    }
+                                    className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold cursor-pointer ${
+                                      picked
+                                        ? "border-emerald-600 bg-emerald-600 text-white"
+                                        : "border-slate-300 bg-slate-50 text-slate-700 hover:bg-slate-100"
+                                    }`}
+                                  >
+                                    {picked ? "✓ " : "+ "}
+                                    {vt.tableName} ({vt.capacity} seats)
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+                        {overLimit && (
+                          <div className="rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-[11.5px] font-extrabold text-rose-700">
+                            Seat limit exceeded: {combinedLabel} me sirf {remainingSeats} seat available hai (Capacity: {effectiveCap}, Seated: {alreadySeated}).
+                            {vacantMergeCandidates.length > 0 && alreadySeated === 0
+                              ? " Upar se aur table merge karein ya guests kam karein."
+                              : ""}
+                          </div>
+                        )}
+                        <button
+                          type="button"
+                          disabled={overLimit}
+                          onClick={() => setBookingStep(2)}
+                          className="w-full rounded-xl bg-emerald-600 py-3 text-sm font-extrabold text-white hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                        >
+                          Step 2: Pick Menu &amp; Fixed Thali Items →
+                        </button>
+                      </>
+                    );
+                  })()}
                 </div>
               </div>
             ) : (

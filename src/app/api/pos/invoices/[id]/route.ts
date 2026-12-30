@@ -163,8 +163,10 @@ export async function PATCH(
         storeId: existingEst.storeId,
         type: "bill",
         action: "CREATED",
-        title: `Bill ${created.invoice.invoiceNo}`,
-        summary: `${created.invoice.customerName} • ₹${Number(created.invoice.grandTotal).toFixed(0)}`,
+        actorUserId: session.userId,
+        actorRole: session.role,
+        targetRoles: [],
+        suppressToast: true,
         entityId: created.invoice.id,
       });
       return NextResponse.json(created);
@@ -214,7 +216,10 @@ export async function PATCH(
       storeId: updated.storeId,
       type: "bill",
       action: "UPDATED",
-      title: `Bill ${updated.invoiceNo} cancelled`,
+      actorUserId: session.userId,
+      actorRole: session.role,
+      targetRoles: [],
+      suppressToast: true,
       entityId: updated.id,
     });
 
@@ -293,7 +298,10 @@ export async function DELETE(
       storeId: deleted.storeId,
       type: "bill",
       action: "DELETED",
-      title: `Bill ${deleted.invoiceNo} deleted`,
+      actorUserId: session.userId,
+      actorRole: session.role,
+      targetRoles: [],
+      suppressToast: true,
       entityId: deleted.id,
     });
 

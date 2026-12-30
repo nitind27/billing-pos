@@ -179,7 +179,8 @@ export async function POST(request: Request) {
         storeId,
         type: "table",
         action: "UPDATED",
-        title: `Table ${fromT.tableName} → ${toT.tableName}`,
+        suppressToast: true,
+        targetRoles: [],
       });
       return NextResponse.json({ ok: true });
     }
@@ -200,7 +201,8 @@ export async function POST(request: Request) {
         storeId,
         type: "table",
         action: "UPDATED",
-        title: `Table ${tableName} updated`,
+        suppressToast: true,
+        targetRoles: [],
         entityId: tableId,
       });
       return NextResponse.json({ ok: true });
@@ -220,7 +222,8 @@ export async function POST(request: Request) {
         storeId,
         type: "table",
         action: "UPDATED",
-        title: `Table status ${status}`,
+        suppressToast: true,
+        targetRoles: [],
         entityId: tableId,
       });
       return NextResponse.json({ ok: true });
@@ -240,7 +243,8 @@ export async function POST(request: Request) {
       storeId,
       type: "table",
       action: "CREATED",
-      title: `Table ${created.tableName} added`,
+      suppressToast: true,
+      targetRoles: [],
       entityId: created.id,
     });
     return NextResponse.json({ table: serializeDiningTable(created) }, { status: 201 });
@@ -275,7 +279,10 @@ export async function DELETE(request: Request) {
   const openKot = await prisma.kitchenOrder.findFirst({
     where: {
       storeId,
-      tableId: id,
+      OR: [
+        { tableId: id },
+        ...(existing.currentKotId ? [{ id: existing.currentKotId }] : []),
+      ],
       invoiceId: null,
       status: { in: ["PREPARING", "READY", "SERVED"] },
     },
@@ -294,7 +301,8 @@ export async function DELETE(request: Request) {
     storeId,
     type: "table",
     action: "DELETED",
-    title: `Table ${existing.tableName} deleted`,
+    suppressToast: true,
+    targetRoles: [],
     entityId: id,
   });
   return NextResponse.json({ ok: true });

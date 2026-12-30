@@ -1,6 +1,6 @@
 import { getEffectiveStoreId, getSession, verifyAuthToken } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { type StoreStreamEvent, subscribeStoreEvents } from "@/lib/store-bus";
+import { type StoreStreamEvent, subscribeStoreEvents, wasRecentlyPublishedEntity } from "@/lib/store-bus";
 
 export async function GET(request: Request) {
   const url = new URL(request.url);
@@ -42,6 +42,10 @@ export async function GET(request: Request) {
         }
       };
 
+      const viewerUserId = session.userId;
+      const viewerRole = String(session.role || "").toUpperCase();
+      const isChefViewer = viewerRole === "CHEF";
+
       const pushStoreEvent = (ev: StoreStreamEvent) => {
         if (sentIds.has(ev.id)) return;
         sentIds.add(ev.id);
@@ -49,7 +53,23 @@ export async function GET(request: Request) {
           const oldest = sentIds.values().next().value;
           if (typeof oldest === "string") sentIds.delete(oldest);
         }
-        sendEvent("update", ev);
+        // Scrub prices for CHEF role and evaluate toast suppression per viewer
+        const isSelf = Boolean(ev.actorUserId && ev.actorUserId === viewerUserId);
+        const roleAllowed =
+          !ev.targetRoles || ev.targetRoles.includes(viewerRole);
+        const shouldSuppressToast = Boolean(ev.suppressToast || isSelf || !roleAllowed);
+        const out: StoreStreamEvent = isChefViewer
+          ? {
+              ...ev,
+              title: ev.kitchenTitle || ev.title,
+              summary: ev.kitchenSummary || undefined,
+              suppressToast: shouldSuppressToast,
+            }
+          : {
+              ...ev,
+              suppressToast: shouldSuppressToast,
+            };
+        sendEvent("update", out);
       };
 
       // Seed baseline DB watermarks so multi-worker/external changes trigger < 1s
@@ -105,7 +125,18 @@ export async function GET(request: Request) {
             prisma.kitchenOrder.findFirst({
               where: { storeId: resolvedStoreId },
               orderBy: { updatedAt: "desc" },
-              select: { id: true, kotNo: true, channel: true, tableName: true, customerName: true, status: true, updatedAt: true },
+              select: {
+                id: true,
+                kotNo: true,
+                channel: true,
+                tableName: true,
+                customerName: true,
+                status: true,
+                totalAmount: true,
+                itemsJson: true,
+                createdBy: true,
+                updatedAt: true,
+              },
             }),
             prisma.kitchenOrder.count({ where: { storeId: resolvedStoreId } }),
             prisma.invoice.findFirst({
@@ -127,56 +158,97 @@ export async function GET(request: Request) {
             const isNew = kCnt > lastKotCount;
             lastKotMs = kMs;
             lastKotCount = kCnt;
-            pushStoreEvent({
-              id: `db-kot-${kMs}-${kCnt}`,
-              storeId: resolvedStoreId,
-              type: "order",
-              action: isNew ? "CREATED" : "UPDATED",
-              title: isNew
-                ? `New Order: ${kLatest?.tableName || kLatest?.channel || "Order"} (${kLatest?.kotNo ?? ""})`
-                : `Order Updated: ${kLatest?.kotNo ?? ""}`,
-              summary: kLatest
-                ? `${kLatest.customerName} · ${kLatest.channel} · ${kLatest.status}`
-                : undefined,
-              entityId: kLatest?.id,
-              ts: Date.now(),
-            });
+            if (kLatest && !wasRecentlyPublishedEntity(resolvedStoreId, kLatest.id)) {
+              let actorId: string | undefined;
+              let actorRole: string | undefined;
+              if (kLatest.createdBy) {
+                const actor = await prisma.user.findFirst({
+                  where: { storeId: resolvedStoreId, name: kLatest.createdBy },
+                  select: { id: true, role: true },
+                });
+                actorId = actor?.id;
+                actorRole = actor?.role;
+              }
+              let parsedItems: Array<{ qty?: number; productName?: string }> = [];
+              try {
+                const arr = JSON.parse(kLatest.itemsJson);
+                if (Array.isArray(arr)) parsedItems = arr;
+              } catch {
+                parsedItems = [];
+              }
+              const label = kLatest.tableName || kLatest.channel || "Order";
+              const menuOnly = `${label} • ${parsedItems
+                .slice(0, 6)
+                .map((i) => `${Number(i.qty ?? 1)}× ${i.productName ?? "Item"}`)
+                .join(", ")}`;
+              const isReady = kLatest.status === "READY";
+              const isDone = kLatest.status === "SERVED" || kLatest.status === "CANCELLED";
+              const targetRoles = isDone
+                ? []
+                : isReady
+                ? ["WAITER"]
+                : actorRole === "WAITER"
+                ? ["CASHIER", "CHEF", "STORE_OWNER", "MANAGER"]
+                : ["CHEF"];
+              pushStoreEvent({
+                id: `db-kot-${kMs}-${kCnt}`,
+                storeId: resolvedStoreId,
+                type: "order",
+                action: isNew ? "CREATED" : isReady ? "READY" : "UPDATED",
+                title: isReady
+                  ? `Order Ready: ${kLatest.kotNo}`
+                  : isNew
+                  ? `New Order: ${label} (${kLatest.kotNo})`
+                  : `Order Updated: ${kLatest.kotNo}`,
+                summary: `${kLatest.customerName} · ₹${Number(kLatest.totalAmount).toFixed(0)}`,
+                kitchenTitle: isReady
+                  ? `Order Ready: ${kLatest.kotNo}`
+                  : `New Kitchen KOT (${kLatest.kotNo})`,
+                kitchenSummary: menuOnly,
+                actorUserId: isReady ? undefined : actorId,
+                actorRole: isReady ? "CHEF" : actorRole,
+                targetRoles,
+                suppressToast: isDone,
+                entityId: kLatest.id,
+                ts: Date.now(),
+              });
+            }
           }
 
           const iMs = iLatest?.createdAt.getTime() ?? 0;
           if (iMs > lastInvMs || iCnt !== lastInvCount) {
-            const isNew = iCnt > lastInvCount;
             lastInvMs = iMs;
             lastInvCount = iCnt;
-            pushStoreEvent({
-              id: `db-inv-${iMs}-${iCnt}`,
-              storeId: resolvedStoreId,
-              type: "bill",
-              action: isNew ? "CREATED" : "UPDATED",
-              title: isNew
-                ? `New Bill #${iLatest?.invoiceNo ?? ""}`
-                : "Bills Updated",
-              summary: iLatest
-                ? `${iLatest.customerName} · Rs.${Number(iLatest.grandTotal).toFixed(0)}`
-                : undefined,
-              entityId: iLatest?.id,
-              ts: Date.now(),
-            });
+            if (!wasRecentlyPublishedEntity(resolvedStoreId, iLatest?.id)) {
+              pushStoreEvent({
+                id: `db-inv-${iMs}-${iCnt}`,
+                storeId: resolvedStoreId,
+                type: "bill",
+                action: "CREATED",
+                targetRoles: [],
+                suppressToast: true,
+                entityId: iLatest?.id,
+                ts: Date.now(),
+              });
+            }
           }
 
           const tMs = tLatest?.updatedAt.getTime() ?? 0;
           if (tMs > lastTblMs || tCnt !== lastTblCount) {
             lastTblMs = tMs;
             lastTblCount = tCnt;
-            pushStoreEvent({
-              id: `db-tbl-${tMs}-${tCnt}`,
-              storeId: resolvedStoreId,
-              type: "table",
-              action: "UPDATED",
-              title: tLatest ? `Table ${tLatest.tableName} · ${tLatest.status}` : "Tables Updated",
-              entityId: tLatest?.id,
-              ts: Date.now(),
-            });
+            if (!wasRecentlyPublishedEntity(resolvedStoreId, tLatest?.id)) {
+              pushStoreEvent({
+                id: `db-tbl-${tMs}-${tCnt}`,
+                storeId: resolvedStoreId,
+                type: "table",
+                action: "UPDATED",
+                targetRoles: [],
+                suppressToast: true,
+                entityId: tLatest?.id,
+                ts: Date.now(),
+              });
+            }
           }
         } catch {
           // Ignore transient DB poll errors

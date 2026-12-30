@@ -65,8 +65,9 @@ export function LiveOrdersListClient({
   );
   const [qty, setQty] = useState("1");
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (clearNotice = false) => {
     setLoading(true);
+    if (clearNotice) setMsg(null);
     try {
       const [kRes, tRes] = await Promise.all([
         fetch("/api/pos/kots", { cache: "no-store" }),
@@ -310,7 +311,7 @@ export function LiveOrdersListClient({
             </Link>
             <button
               type="button"
-              onClick={() => void refresh()}
+              onClick={() => void refresh(true)}
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
             >
               <RefreshCw
@@ -455,13 +456,21 @@ export function LiveOrdersListClient({
 
         {msg && (
           <div
-            className={`rounded-xl border px-3 py-2 text-xs font-bold ${
+            className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs font-bold ${
               msg.ok
                 ? "border-emerald-200 bg-emerald-50 text-emerald-800"
                 : "border-rose-200 bg-rose-50 text-rose-800"
             }`}
           >
-            {msg.text}
+            <span>{msg.text}</span>
+            <button
+              type="button"
+              onClick={() => setMsg(null)}
+              className="rounded p-0.5 hover:bg-black/5 cursor-pointer"
+              title="Dismiss"
+            >
+              ✕
+            </button>
           </div>
         )}
       </div>
@@ -476,7 +485,7 @@ export function LiveOrdersListClient({
                 <th className="px-4 py-3">Table / Channel</th>
                 <th className="px-4 py-3">Customer Name</th>
                 <th className="px-4 py-3">Items Ordered</th>
-                <th className="px-4 py-3 text-right">Amount</th>
+                {!isChef && <th className="px-4 py-3 text-right">Amount</th>}
                 <th className="px-4 py-3 text-center">Status</th>
                 <th className="px-4 py-3 text-right">Quick Action</th>
               </tr>
@@ -530,9 +539,11 @@ export function LiveOrdersListClient({
                         </div>
                       )}
                     </td>
-                    <td className="px-4 py-3 text-right font-black text-slate-900 tabular-nums">
-                      {formatINR(o.totalAmount)}
-                    </td>
+                    {!isChef && (
+                      <td className="px-4 py-3 text-right font-black text-slate-900 tabular-nums">
+                        {formatINR(o.totalAmount)}
+                      </td>
+                    )}
                     <td className="px-4 py-3 text-center">
                       <span
                         className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-extrabold ${

@@ -593,15 +593,21 @@ export async function executeInvoiceCreation(params: {
 
       const storeTables = await tx.diningTable.findMany({
         where: { storeId },
-        select: { id: true, tableName: true },
+        select: { id: true, tableName: true, currentKotId: true },
       });
-      const matchedTable = storeTables.find(
+      const linkedTables = storeTables.filter(
         (t) =>
+          (kotId && t.currentKotId === kotId) ||
           (tableId && t.id === tableId) ||
-          (tableName && t.tableName.trim().toLowerCase() === tableName.trim().toLowerCase())
+          (tableName &&
+            (t.tableName.trim().toLowerCase() === tableName.trim().toLowerCase() ||
+              tableName
+                .split("+")
+                .map((s) => s.trim().toLowerCase())
+                .includes(t.tableName.trim().toLowerCase())))
       );
 
-      if (matchedTable) {
+      if (linkedTables.length > 0) {
         const openStoreKots = await tx.kitchenOrder.findMany({
           where: {
             storeId,
@@ -610,24 +616,26 @@ export async function executeInvoiceCreation(params: {
             ...(kotId ? { id: { not: kotId } } : {}),
           },
           orderBy: { createdAt: "asc" },
-          select: { id: true, tableId: true, tableName: true },
+          select: { id: true, tableId: true, tableName: true, notes: true },
         });
-        const tLower = matchedTable.tableName.trim().toLowerCase();
-        const remainingKots = openStoreKots.filter(
-          (k) =>
-            k.tableId === matchedTable.id ||
-            (k.tableName && k.tableName.trim().toLowerCase() === tLower)
-        );
-        if (remainingKots.length > 0) {
-          await tx.diningTable.updateMany({
-            where: { id: matchedTable.id, storeId },
-            data: { status: "OCCUPIED", currentKotId: remainingKots[0].id },
-          });
-        } else {
-          await tx.diningTable.updateMany({
-            where: { id: matchedTable.id, storeId },
-            data: { status: "VACANT", currentKotId: null, guestCount: 0 },
-          });
+        for (const matchedTable of linkedTables) {
+          const tLower = matchedTable.tableName.trim().toLowerCase();
+          const remainingKots = openStoreKots.filter(
+            (k) =>
+              k.tableId === matchedTable.id ||
+              (k.tableName && k.tableName.trim().toLowerCase() === tLower)
+          );
+          if (remainingKots.length > 0) {
+            await tx.diningTable.updateMany({
+              where: { id: matchedTable.id, storeId },
+              data: { status: "OCCUPIED", currentKotId: remainingKots[0].id },
+            });
+          } else {
+            await tx.diningTable.updateMany({
+              where: { id: matchedTable.id, storeId },
+              data: { status: "VACANT", currentKotId: null, guestCount: 0 },
+            });
+          }
         }
       }
     }

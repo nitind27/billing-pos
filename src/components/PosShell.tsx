@@ -422,7 +422,11 @@ export function PosShell({
               (catMeta.features.enableTablesKot && !catMeta.features.hasLooseWeight)
             }
           />
-          <StoreRealtimeBridge storeId={store.id} />
+          <StoreRealtimeBridge
+            storeId={store.id}
+            userId={user.userId}
+            userRole={user.role}
+          />
           <HeaderPrinterButton store={store} />
           {catMeta.code !== "RESTAURANT_CAFE" && catMeta.code !== "HOTEL_RESORT" && (
             <HeaderScannerButton />

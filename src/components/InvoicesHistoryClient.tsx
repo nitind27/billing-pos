@@ -702,13 +702,21 @@ export function InvoicesHistoryClient({
 
         {actionMsg && (
           <div
-            className={`rounded-xl border px-3.5 py-2 text-xs font-semibold ${
+            className={`flex items-center justify-between gap-2 rounded-xl border px-3.5 py-2 text-xs font-semibold ${
               actionMsg.ok
                 ? "border-emerald-200 bg-emerald-50 text-emerald-800"
                 : "border-rose-200 bg-rose-50 text-rose-800"
             }`}
           >
-            {actionMsg.text}
+            <span>{actionMsg.text}</span>
+            <button
+              type="button"
+              onClick={() => setActionMsg(null)}
+              className="rounded p-0.5 hover:bg-black/5 cursor-pointer"
+              title="Dismiss"
+            >
+              ✕
+            </button>
           </div>
         )}
       </div>

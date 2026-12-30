@@ -78,8 +78,10 @@ export async function POST(request: Request) {
       storeId,
       type: "bill",
       action: "CREATED",
-      title: `Bill ${res.invoice.invoiceNo}`,
-      summary: `${res.invoice.customerName} • ₹${Number(res.invoice.grandTotal).toFixed(0)} (${res.invoice.paymentMode})`,
+      actorUserId: session.userId,
+      actorRole: session.role,
+      targetRoles: [],
+      suppressToast: true,
       entityId: res.invoice.id,
     });
     return NextResponse.json(res, { status: 201 });

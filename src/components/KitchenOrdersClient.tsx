@@ -208,8 +208,16 @@ export function KitchenOrdersClient({
       </div>
 
       {msg && (
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-bold text-emerald-800">
-          {msg}
+        <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-bold text-emerald-800">
+          <span>{msg}</span>
+          <button
+            type="button"
+            onClick={() => setMsg(null)}
+            className="rounded p-0.5 text-emerald-700 hover:bg-emerald-100 cursor-pointer"
+            title="Dismiss"
+          >
+            ✕
+          </button>
         </div>
       )}
 

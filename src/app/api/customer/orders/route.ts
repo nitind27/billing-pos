@@ -190,12 +190,20 @@ export async function POST(request: Request) {
       });
     });
 
+    const menuSummary = `${created.tableName || created.orderType} • ${items
+      .slice(0, 6)
+      .map((i) => `${Number(i.qty)}× ${i.productName}`)
+      .join(", ")}`;
     publishStoreEvent({
       storeId: store.id,
       type: "order",
       action: "CREATED",
       title: `New App Order (${created.kotNo})`,
       summary: `${created.customerName || "Customer"} • ₹${Number(created.totalAmount).toFixed(0)}`,
+      kitchenTitle: `New App KOT (${created.kotNo})`,
+      kitchenSummary: menuSummary,
+      targetRoles: ["CASHIER", "CHEF", "STORE_OWNER", "MANAGER"],
+      suppressToast: false,
       entityId: created.id,
     });
 

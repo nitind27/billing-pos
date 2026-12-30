@@ -439,6 +439,8 @@ export interface KitchenOrderDTO {
   subtotal: number;
   totalAmount: number;
   notes: string | null;
+  guestCount?: number;
+  mergedTableNames?: string[];
   invoiceId: string | null;
   createdBy: string | null;
   createdAt: string;
