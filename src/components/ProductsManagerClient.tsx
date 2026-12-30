@@ -1836,7 +1836,9 @@ export function ProductsManagerClient({
                         <ProductThumb
                           src={p.imageUrl}
                           alt={p.name}
-                          sizeClass="h-10 w-10"
+                          sizeClass={isHospitality ? "h-12 w-14" : "h-10 w-10"}
+                          roundedClass={isHospitality ? "rounded-xl" : "rounded-lg"}
+                          fitClass={isHospitality ? "object-cover" : "object-contain p-0.5"}
                         />
                         <div className="min-w-0">
                           <div className="font-bold text-slate-900">{p.name}</div>

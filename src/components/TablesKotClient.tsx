@@ -9,12 +9,13 @@ import {
   ReceiptText,
   RefreshCw,
   Trash2,
-  Users,
   UtensilsCrossed,
 } from "lucide-react";
 import type { DiningTableDTO, KitchenOrderDTO, ProductDTO } from "@/types/pos";
 import { formatINR } from "@/lib/format";
 import { subscribeStoreRealtime } from "@/components/StoreRealtimeBridge";
+import { HospitalityTableCard3D } from "@/components/HospitalityTableCard3D";
+import { HospitalityMenuCard } from "@/components/HospitalityMenuCard";
 
 interface TablesKotClientProps {
   initialTables: DiningTableDTO[];
@@ -904,97 +905,31 @@ export function TablesKotClient({
           </div>
         </div>
       ) : (
-      /* Tables Floor Grid */
-      <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-3 lg:grid-cols-5">
+      /* Tables Floor Grid (3D Dining Tables with Occupied vs Free Chairs) */
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5">
         {filteredTables.map((t) => {
           const kots = tableKots(t);
-          const occupied = t.status !== "VACANT" && kots.length > 0;
-          const combinedTotal = kots.reduce((s, k) => s + k.totalAmount, 0);
           return (
-            <div
+            <HospitalityTableCard3D
               key={t.id}
-              onClick={() => openTableModal(t)}
-              className={`group relative flex flex-col justify-between rounded-2xl border-2 p-4 transition cursor-pointer ${
-                occupied
-                  ? "border-amber-400 bg-amber-50/70 shadow-sm hover:border-amber-500"
-                  : "border-emerald-200 bg-white hover:border-emerald-500 hover:shadow-md"
-              }`}
-            >
-              <div className="flex items-start justify-between">
-                <div>
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                    {t.areaName}
-                  </span>
-                  <h3 className="text-xl font-black text-slate-900">{t.tableName}</h3>
-                </div>
-                <span
-                  className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
-                    occupied
-                      ? "bg-amber-200 text-amber-900"
-                      : "bg-emerald-100 text-emerald-800"
-                  }`}
-                >
-                  {occupied
-                    ? kots.length > 1
-                      ? `${kots.length} SEATS`
-                      : "RUNNING"
-                    : "VACANT"}
-                </span>
-                {canSettle && (
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
+              table={t}
+              kots={kots}
+              usedSeats={usedSeatsOnTable(t)}
+              canManage={canSettle}
+              onSelect={() => openTableModal(t)}
+              onEdit={
+                canSettle
+                  ? () => {
                       setEditingTable(t);
                       setNewTableName(t.tableName);
                       setNewAreaName(t.areaName);
                       setNewCapacity(String(t.capacity));
                       setAddTableOpen(true);
-                    }}
-                    title="Edit or Delete Table"
-                    className="ml-1 rounded-lg border border-slate-200 bg-white px-1.5 py-0.5 text-[10px] font-bold text-slate-600 hover:bg-slate-100 cursor-pointer"
-                  >
-                    Edit
-                  </button>
-                )}
-              </div>
-
-              {occupied ? (
-                <div className="mt-3 space-y-1 border-t border-amber-200/80 pt-2.5 text-xs">
-                  <div className="flex items-center justify-between font-bold text-slate-900">
-                    <span>
-                      {kots.length > 1
-                        ? `${kots.length} Parties (${usedSeatsOnTable(t)}/${t.capacity} Seats)`
-                        : `${kots[0].kotNo} · ${kots[0].guestCount || t.guestCount || 1} Guests`}
-                    </span>
-                    <span className="text-emerald-700">
-                      {formatINR(combinedTotal)}
-                    </span>
-                  </div>
-                  <div className="text-[11px] text-slate-600 truncate">
-                    {kots.map((k) => k.customerName || k.kotNo).join(" · ")}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setTransferFrom(t);
-                    }}
-                    className="mt-1 inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-white px-2 py-1 text-[10px] font-bold text-amber-900 hover:bg-amber-100 cursor-pointer"
-                  >
-                    <ArrowLeftRight className="h-3 w-3" />
-                    Transfer
-                  </button>
-                </div>
-              ) : (
-                <div className="mt-4 flex items-center justify-between text-[11px] text-slate-500">
-                  <span className="flex items-center gap-1">
-                    <Users className="h-3.5 w-3.5" /> {t.capacity} Seats
-                  </span>
-                  <span className="font-bold text-emerald-700">+ Punch KOT</span>
-                </div>
-              )}
-            </div>
+                    }
+                  : undefined
+              }
+              onTransfer={() => setTransferFrom(t)}
+            />
           );
         })}
       </div>
@@ -1354,57 +1289,42 @@ export function TablesKotClient({
                     </button>
                   ))}
                 </div>
-                <div className="grid max-h-[46vh] grid-cols-2 gap-2 overflow-y-auto">
-                  {filteredMenu.map((p) => (
-                    <button
-                      key={p.id}
-                      type="button"
-                      onClick={() =>
-                        setKotDraft((prev) => {
-                          const i = prev.findIndex((x) => x.product.id === p.id);
-                          if (i >= 0) {
-                            const next = [...prev];
-                            next[i] = { ...next[i], qty: next[i].qty + 1 };
-                            return next;
-                          }
-                          return [...prev, { product: p, qty: 1 }];
-                        })
-                      }
-                      className="flex items-center gap-2.5 rounded-xl border border-slate-200 p-2 text-left hover:border-emerald-500 hover:bg-emerald-50/40 cursor-pointer"
-                    >
-                      {p.imageUrl ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
-                          src={p.imageUrl}
-                          alt={p.name}
-                          className="h-11 w-11 shrink-0 rounded-lg border border-slate-100 object-cover bg-white"
-                          loading="lazy"
-                        />
-                      ) : (
-                        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-slate-100 bg-slate-50 text-slate-400">
-                          <UtensilsCrossed className="h-4 w-4" />
-                        </div>
-                      )}
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center justify-between gap-1">
-                          <span className="truncate text-xs font-bold text-slate-900">
-                            {p.name}
-                          </span>
-                          {p.shortcode && (
-                            <span className="shrink-0 rounded bg-slate-100 px-1.5 text-[10px] font-mono font-bold">
-                              {p.shortcode}
-                            </span>
-                          )}
-                        </div>
-                        <div className="mt-0.5 text-[10px] text-slate-400 truncate">
-                          {p.category}{p.packSize ? ` · ${p.packSize}` : ""}
-                        </div>
-                        <div className="mt-1 text-[11px] font-extrabold text-emerald-700">
-                          {formatINR(p.sellingPrice)} / {p.unit}
-                        </div>
-                      </div>
-                    </button>
-                  ))}
+                <div className="grid max-h-[48vh] grid-cols-2 gap-2.5 overflow-y-auto pr-0.5 sm:grid-cols-3">
+                  {filteredMenu.map((p) => {
+                    const draftLine = kotDraft.find((x) => x.product.id === p.id);
+                    const qtyInDraft = draftLine?.qty ?? 0;
+                    const incDraft = () =>
+                      setKotDraft((prev) => {
+                        const i = prev.findIndex((x) => x.product.id === p.id);
+                        if (i >= 0) {
+                          const next = [...prev];
+                          next[i] = { ...next[i], qty: next[i].qty + 1 };
+                          return next;
+                        }
+                        return [...prev, { product: p, qty: 1 }];
+                      });
+                    const decDraft = () =>
+                      setKotDraft((prev) =>
+                        prev
+                          .map((x) =>
+                            x.product.id === p.id
+                              ? { ...x, qty: x.qty - 1 }
+                              : x
+                          )
+                          .filter((x) => x.qty > 0)
+                      );
+                    return (
+                      <HospitalityMenuCard
+                        key={p.id}
+                        product={p}
+                        qtyInCart={qtyInDraft}
+                        variant="grid"
+                        onAdd={incDraft}
+                        onIncrement={incDraft}
+                        onDecrement={decDraft}
+                      />
+                    );
+                  })}
                 </div>
               </div>
 

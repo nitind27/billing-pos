@@ -8,6 +8,7 @@ interface ProductThumbProps {
   alt: string;
   sizeClass?: string;
   roundedClass?: string;
+  fitClass?: string;
 }
 
 export function ProductThumb({
@@ -15,6 +16,7 @@ export function ProductThumb({
   alt,
   sizeClass = "h-10 w-10",
   roundedClass = "rounded-lg",
+  fitClass = "object-contain p-0.5",
 }: ProductThumbProps) {
   const cleanSrc = typeof src === "string" ? src.trim() : "";
   if (!cleanSrc) {
@@ -35,6 +37,7 @@ export function ProductThumb({
       alt={alt}
       sizeClass={sizeClass}
       roundedClass={roundedClass}
+      fitClass={fitClass}
     />
   );
 }
@@ -44,11 +47,13 @@ function ProductThumbInner({
   alt,
   sizeClass,
   roundedClass,
+  fitClass,
 }: {
   src: string;
   alt: string;
   sizeClass: string;
   roundedClass: string;
+  fitClass: string;
 }) {
   const [failed, setFailed] = useState(false);
 
@@ -70,7 +75,7 @@ function ProductThumbInner({
       alt={alt}
       loading="lazy"
       onError={() => setFailed(true)}
-      className={`shrink-0 border border-slate-200 bg-white object-contain p-0.5 ${sizeClass} ${roundedClass}`}
+      className={`shrink-0 border border-slate-200 bg-white ${fitClass} ${sizeClass} ${roundedClass}`}
     />
   );
 }

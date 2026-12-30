@@ -66,6 +66,7 @@ import { MobileScannerModal } from "@/components/MobileScannerModal";
 import { InvoiceReceiptModal } from "@/components/InvoiceReceiptModal";
 import { UsbPrinterSetupModal } from "@/components/UsbPrinterSetupModal";
 import { ProductThumb } from "@/components/ProductThumb";
+import { HospitalityMenuCard } from "@/components/HospitalityMenuCard";
 import { QrCodeImage } from "@/components/QrCodeImage";
 import { ReturnExchangeModal } from "@/components/ReturnExchangeModal";
 import { useOfflineSync } from "@/components/OfflineSyncProvider";
@@ -2148,7 +2149,43 @@ export function PosBillingClient({
               </div>
             )}
 
-            {catalogLayout === "LIST" && displayedProducts.length > 0 && (
+            {catalogLayout === "LIST" && displayedProducts.length > 0 && isHospitality && (
+              <div className="space-y-2">
+                {displayedProducts.map((p) => {
+                  const inCart = cart.find((c) => c.product.id === p.id);
+                  const qtyInCart = inCart?.qty ?? 0;
+                  const isWeightRow = isProductWeightSold(
+                    p.unit,
+                    p.allowDecimalQty
+                  );
+                  return (
+                    <HospitalityMenuCard
+                      key={p.id}
+                      product={p}
+                      qtyInCart={qtyInCart}
+                      variant="row"
+                      isWeightRow={isWeightRow}
+                      onAdd={() => addToCart(p)}
+                      onIncrement={() => addToCart(p)}
+                      onDecrement={() =>
+                        setCart((prev) =>
+                          prev
+                            .map((c) =>
+                              c.product.id === p.id
+                                ? { ...c, qty: Number((c.qty - 1).toFixed(3)) }
+                                : c
+                            )
+                            .filter((c) => c.qty > 0)
+                        )
+                      }
+                      onOpenWeight={() => openWeightEditor(p)}
+                    />
+                  );
+                })}
+              </div>
+            )}
+
+            {catalogLayout === "LIST" && displayedProducts.length > 0 && !isHospitality && (
               <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
                 <div className="grid grid-cols-12 items-center gap-2 border-b border-slate-200 bg-slate-50 px-3 py-2 text-[10.5px] font-extrabold uppercase tracking-wider text-slate-500">
                   <div className={isHospitality ? "col-span-8 sm:col-span-8" : "col-span-6 sm:col-span-6"}>
@@ -2317,7 +2354,43 @@ export function PosBillingClient({
               </div>
             )}
 
-            {catalogLayout === "GRID" && (
+            {catalogLayout === "GRID" && isHospitality && (
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
+                {displayedProducts.map((p) => {
+                  const inCart = cart.find((c) => c.product.id === p.id);
+                  const qtyInCart = inCart?.qty ?? 0;
+                  const isWeightRow = isProductWeightSold(
+                    p.unit,
+                    p.allowDecimalQty
+                  );
+                  return (
+                    <HospitalityMenuCard
+                      key={p.id}
+                      product={p}
+                      qtyInCart={qtyInCart}
+                      variant="grid"
+                      isWeightRow={isWeightRow}
+                      onAdd={() => addToCart(p)}
+                      onIncrement={() => addToCart(p)}
+                      onDecrement={() =>
+                        setCart((prev) =>
+                          prev
+                            .map((c) =>
+                              c.product.id === p.id
+                                ? { ...c, qty: Number((c.qty - 1).toFixed(3)) }
+                                : c
+                            )
+                            .filter((c) => c.qty > 0)
+                        )
+                      }
+                      onOpenWeight={() => openWeightEditor(p)}
+                    />
+                  );
+                })}
+              </div>
+            )}
+
+            {catalogLayout === "GRID" && !isHospitality && (
             <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 xl:grid-cols-4">
               {displayedProducts.map((p) => {
                 const inCart = cart.find((c) => c.product.id === p.id);
