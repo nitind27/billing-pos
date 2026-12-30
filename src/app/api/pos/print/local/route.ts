@@ -8,6 +8,7 @@ import { randomUUID } from "node:crypto";
 import { getEffectiveStoreId, getSession } from "@/lib/auth";
 import {
   buildEscPosReceiptBytes,
+  buildPrintReadableLines,
   isTsplLabelWindowsPrinter,
 } from "@/lib/thermal-printer";
 import type { InvoiceDTO, StoreDTO } from "@/types/pos";
@@ -70,113 +71,6 @@ $usb = @(Get-CimInstance -ClassName Win32_PnPEntity | Where-Object { $_.Status -
       Boolean(d?.FriendlyName)
     ),
   };
-}
-
-function buildReadableTextLines(
-  invoice: InvoiceDTO,
-  store: StoreDTO | null,
-  is58mm: boolean
-): Array<{ text: string; bold?: boolean; center?: boolean; large?: boolean }> {
-  const activeSt = invoice.store ?? store;
-  const cols = is58mm ? 30 : 44;
-  const sep = "-".repeat(cols);
-  const storeName = (activeSt?.name || "BillBadshah Store").toUpperCase();
-
-  const padLine = (left: string, right: string) => {
-    const l = left.trim();
-    const r = right.trim();
-    if (l.length + r.length + 1 <= cols) {
-      return `${l}${" ".repeat(cols - l.length - r.length)}${r}`;
-    }
-    return `${l.slice(0, Math.max(8, cols - r.length - 1))} ${r}`;
-  };
-
-  const lines: Array<{
-    text: string;
-    bold?: boolean;
-    center?: boolean;
-    large?: boolean;
-  }> = [];
-
-  lines.push({ text: storeName, bold: true, center: true, large: true });
-  if (invoice.docType === "ESTIMATE") {
-    lines.push({ text: "** ESTIMATE / QUOTATION **", bold: true, center: true });
-  }
-  if (activeSt?.address) {
-    lines.push({ text: activeSt.address, center: true });
-  }
-  if (activeSt?.phone) {
-    lines.push({ text: `Ph: ${activeSt.phone}`, center: true });
-  }
-  if (activeSt?.gstin) {
-    lines.push({ text: `GSTIN: ${activeSt.gstin}`, bold: true, center: true });
-  }
-
-  lines.push({ text: sep });
-  lines.push({
-    text: padLine(`Bill: ${invoice.invoiceNo}`, invoice.paymentMode),
-    bold: true,
-  });
-  lines.push({
-    text: new Date(invoice.createdAt).toLocaleString("en-IN", {
-      dateStyle: "short",
-      timeStyle: "short",
-    }),
-  });
-  lines.push({
-    text: `Cust: ${invoice.customerName}${
-      invoice.customerPhone ? ` (${invoice.customerPhone})` : ""
-    }`,
-  });
-  if (invoice.tableName) {
-    lines.push({ text: `Table: ${invoice.tableName}` });
-  }
-  lines.push({ text: sep });
-
-  for (const it of invoice.items) {
-    lines.push({ text: it.productName.slice(0, cols), bold: true });
-    lines.push({
-      text: padLine(
-        ` ${it.qty} ${it.unit || "pcs"} x ₹${it.unitPrice.toFixed(2)}`,
-        `₹${it.lineTotal.toFixed(2)}`
-      ),
-    });
-  }
-
-  lines.push({ text: sep });
-  lines.push({ text: padLine("Subtotal", `₹${invoice.subtotal.toFixed(2)}`) });
-  if (invoice.discountAmount > 0) {
-    lines.push({
-      text: padLine("Discount", `-₹${invoice.discountAmount.toFixed(2)}`),
-    });
-  }
-  if (invoice.taxAmount > 0) {
-    const half = (invoice.taxAmount / 2).toFixed(2);
-    lines.push({ text: padLine("CGST + SGST", `₹${half} + ₹${half}`) });
-  }
-  lines.push({
-    text: padLine("GRAND TOTAL", `₹${invoice.grandTotal.toFixed(2)}`),
-    bold: true,
-    large: true,
-  });
-  if (invoice.dueAmount > 0 || invoice.paymentMode === "CREDIT") {
-    lines.push({
-      text: padLine("Paid Now", `₹${invoice.paidAmount.toFixed(2)}`),
-    });
-    lines.push({
-      text: padLine("Balance Due", `₹${invoice.dueAmount.toFixed(2)}`),
-      bold: true,
-    });
-  }
-  lines.push({ text: sep });
-  if (activeSt?.upiId) {
-    lines.push({ text: `UPI: ${activeSt.upiId}`, center: true });
-  }
-  lines.push({
-    text: activeSt?.footerNote || "Thank You! Visit Again",
-    center: true,
-  });
-  return lines;
 }
 
 export async function GET() {
@@ -334,10 +228,11 @@ export async function POST(request: Request) {
         ? 56
         : 72;
     const printIs58mm = paperWidthMm < 64;
-    const lines = buildReadableTextLines(
+    const lines = buildPrintReadableLines(
       testInvoice,
       body.store ?? null,
-      printIs58mm
+      printIs58mm ? "THERMAL_58" : "THERMAL_80",
+      paperWidthMm
     );
     const clientRaw =
       typeof body.rawBase64 === "string" && body.rawBase64.trim()
@@ -497,12 +392,17 @@ $pd.add_PrintPage({
     if ($ln.large) { $f = $largeFont }
     elseif ($ln.bold) { $f = $boldFont }
     $sf = New-Object System.Drawing.StringFormat
+    $sf.FormatFlags = [System.Drawing.StringFormatFlags]::NoWrap
     if ($ln.center) { $sf.Alignment = [System.Drawing.StringAlignment]::Center }
     else { $sf.Alignment = [System.Drawing.StringAlignment]::Near }
-    $rect = New-Object System.Drawing.RectangleF(2, $y, $w, 60)
-    $measured = $g.MeasureString([string]$ln.text, $f, [int]$w, $sf)
-    $g.DrawString([string]$ln.text, $f, [System.Drawing.Brushes]::Black, $rect, $sf)
-    $y += [Math]::Max(13, $measured.Height + 2)
+    $lineText = [string]$ln.text
+    $useFont = $f
+    while ($g.MeasureString($lineText, $useFont).Width -gt $w -and $useFont.Size -gt 6) {
+      $useFont = New-Object System.Drawing.Font($useFont.FontFamily, ($useFont.Size - 0.4), $useFont.Style)
+    }
+    $rect = New-Object System.Drawing.RectangleF(2, $y, $w, 22)
+    $g.DrawString($lineText, $useFont, [System.Drawing.Brushes]::Black, $rect, $sf)
+    $y += [Math]::Max(13, $useFont.GetHeight($g) + 1)
   }
   $ev.HasMorePages = $false
 })

@@ -841,12 +841,17 @@ function Invoke-BridgePrint($job) {
       if ($ln.large) { $f = $largeFont }
       elseif ($ln.bold) { $f = $boldFont }
       $sf = New-Object System.Drawing.StringFormat
+      $sf.FormatFlags = [System.Drawing.StringFormatFlags]::NoWrap
       if ($ln.center) { $sf.Alignment = [System.Drawing.StringAlignment]::Center }
       else { $sf.Alignment = [System.Drawing.StringAlignment]::Near }
-      $rect = New-Object System.Drawing.RectangleF(2, $y, $w, 60)
-      $measured = $g.MeasureString([string]$ln.text, $f, [int]$w, $sf)
-      $g.DrawString([string]$ln.text, $f, [System.Drawing.Brushes]::Black, $rect, $sf)
-      $y += [Math]::Max(13, $measured.Height + 2)
+      $lineText = [string]$ln.text
+      $useFont = $f
+      while ($g.MeasureString($lineText, $useFont).Width -gt $w -and $useFont.Size -gt 6) {
+        $useFont = New-Object System.Drawing.Font($useFont.FontFamily, ($useFont.Size - 0.4), $useFont.Style)
+      }
+      $rect = New-Object System.Drawing.RectangleF(2, $y, $w, 22)
+      $g.DrawString($lineText, $useFont, [System.Drawing.Brushes]::Black, $rect, $sf)
+      $y += [Math]::Max(13, $useFont.GetHeight($g) + 1)
     }
     $ev.HasMorePages = $false
   })

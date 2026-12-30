@@ -181,6 +181,109 @@ function cleanAscii(text: string): string {
     .trim();
 }
 
+function formatReceiptQty(qty: number): string {
+  if (!Number.isFinite(qty)) return "0";
+  const rounded = Math.round(qty * 1000) / 1000;
+  return Number.isInteger(rounded) ? String(rounded) : String(rounded);
+}
+
+function groceryColumnWidths(cols: number) {
+  const qtyW = cols >= 42 ? 5 : 4;
+  const mrpW = cols >= 40 ? 6 : 5;
+  let rateW = cols >= 40 ? 7 : 6;
+  let amtW = cols >= 36 ? 8 : 7;
+  let nameW = cols - qtyW - mrpW - rateW - amtW - 4;
+  while (nameW < 11 && amtW > 6) {
+    amtW -= 1;
+    nameW += 1;
+  }
+  while (nameW < 11 && rateW > 5) {
+    rateW -= 1;
+    nameW += 1;
+  }
+  return { nameW: Math.max(4, nameW), qtyW, mrpW, rateW, amtW };
+}
+
+function padCell(text: string, width: number, align: "left" | "right"): string {
+  const value = cleanAscii(text).slice(0, width);
+  return align === "right" ? value.padStart(width) : value.padEnd(width);
+}
+
+/** Grocery bills: item name, qty, MRP, rate and amount stay on one line. */
+export function formatGroceryReceiptRows(
+  name: string,
+  qty: string,
+  mrp: string,
+  rate: string,
+  amount: string,
+  cols: number
+): string[] {
+  const { nameW, qtyW, mrpW, rateW, amtW } = groceryColumnWidths(cols);
+  const cleanName = cleanAscii(name) || "Item";
+  const splitAt = cleanName.length > nameW ? cleanName.lastIndexOf(" ", nameW) : -1;
+  const first = splitAt >= 4 ? cleanName.slice(0, splitAt) : cleanName.slice(0, nameW);
+  const row = [
+    padCell(first, nameW, "left"),
+    padCell(qty, qtyW, "right"),
+    padCell(mrp, mrpW, "right"),
+    padCell(rate, rateW, "right"),
+    padCell(amount, amtW, "right"),
+  ].join(" ").slice(0, cols);
+  const lines = [row];
+  let rest = (splitAt >= 4 ? cleanName.slice(splitAt + 1) : cleanName.slice(nameW)).trim();
+  while (rest) {
+    lines.push(rest.slice(0, cols));
+    rest = rest.slice(cols).trim();
+  }
+  return lines;
+}
+
+export function formatGroceryReceiptHeader(cols: number): string {
+  const { nameW } = groceryColumnWidths(cols);
+  return formatGroceryReceiptRows(
+    nameW >= 11 ? "Particulars" : "Item",
+    "Qty",
+    "MRP",
+    "Rate",
+    cols >= 36 ? "Amount" : "Amt",
+    cols
+  )[0];
+}
+
+function formatPlainReceiptRows(
+  name: string,
+  qty: string,
+  rate: string,
+  amount: string,
+  cols: number
+): string[] {
+  const qtyW = 5;
+  const rateW = cols >= 40 ? 8 : 7;
+  const amtW = cols >= 40 ? 9 : 8;
+  const nameW = Math.max(6, cols - qtyW - rateW - amtW - 3);
+  const cleanName = cleanAscii(name) || "Item";
+  const splitAt = cleanName.length > nameW ? cleanName.lastIndexOf(" ", nameW) : -1;
+  const first = splitAt >= 4 ? cleanName.slice(0, splitAt) : cleanName.slice(0, nameW);
+  const lines = [
+    [
+      padCell(first, nameW, "left"),
+      padCell(qty, qtyW, "right"),
+      padCell(rate, rateW, "right"),
+      padCell(amount, amtW, "right"),
+    ].join(" "),
+  ];
+  let rest = (splitAt >= 4 ? cleanName.slice(splitAt + 1) : cleanName.slice(nameW)).trim();
+  while (rest) {
+    lines.push(rest.slice(0, cols));
+    rest = rest.slice(cols).trim();
+  }
+  return lines;
+}
+
+function formatPlainReceiptHeader(cols: number): string {
+  return formatPlainReceiptRows("Item", "Qty", "Rate", "Amt", cols)[0];
+}
+
 function padTwoCol(left: string, right: string, width: number): string {
   const l = cleanAscii(left);
   const r = cleanAscii(right);
@@ -267,16 +370,23 @@ export function buildEscPosReceiptBytes(
 
   if (isGrocery) {
     out.push("\x1B\x45\x01");
-    out.push("Particulars\n");
-    out.push(padTwoCol(" Qty    MRP    Rate", "Amount", cols) + "\n");
+    out.push(`${formatGroceryReceiptHeader(cols)}\n`);
     out.push("\x1B\x45\x00");
     out.push(`${sep}\n`);
     for (const it of invoice.items) {
-      out.push(`${cleanAscii(it.productName).slice(0, cols)}\n`);
       const itSav = computeItemCustomerSaving(it, invoice.subtotal, invoice.discountAmount);
-      const mrpTxt = itSav.effectiveMrp.toFixed(1);
-      const rateTxt = it.unitPrice.toFixed(2);
-      out.push(padTwoCol(` ${it.qty}  ${mrpTxt}  ${rateTxt}`, it.lineTotal.toFixed(2), cols) + "\n");
+      const unit = it.unit && it.unit !== "pcs" ? ` ${it.unit}` : "";
+      const itemName = `${it.productName}${it.packSize ? ` ${it.packSize}` : ""}${unit}`;
+      for (const row of formatGroceryReceiptRows(
+        itemName,
+        formatReceiptQty(it.qty),
+        itSav.effectiveMrp.toFixed(1),
+        it.unitPrice.toFixed(2),
+        it.lineTotal.toFixed(2),
+        cols
+      )) {
+        out.push(`${row}\n`);
+      }
       if (itSav.totalSaved > 0.01) {
         out.push(` Saved: Rs.${itSav.totalSaved.toFixed(2)}\n`);
       }
@@ -316,11 +426,20 @@ export function buildEscPosReceiptBytes(
       out.push(padTwoCol(`NET ${gstBreakup.totals.taxableValue.toFixed(1)} ${gstBreakup.totals.cgst.toFixed(2)} ${gstBreakup.totals.sgst.toFixed(2)}`, gstBreakup.totals.netAmount.toFixed(2), cols) + "\n");
     }
   } else {
+    out.push("\x1B\x45\x01");
+    out.push(`${formatPlainReceiptHeader(cols)}\n`);
+    out.push("\x1B\x45\x00");
     for (const it of invoice.items) {
-      out.push(`${cleanAscii(it.productName).slice(0, cols)}\n`);
-      const leftDetail = ` ${it.qty} ${cleanAscii(it.unit || "pcs")} x Rs.${it.unitPrice.toFixed(2)}`;
-      const rightAmt = `Rs.${it.lineTotal.toFixed(2)}`;
-      out.push(padTwoCol(leftDetail, rightAmt, cols) + "\n");
+      const unit = it.unit && it.unit !== "pcs" ? ` ${it.unit}` : "";
+      for (const row of formatPlainReceiptRows(
+        `${it.productName}${unit}`,
+        formatReceiptQty(it.qty),
+        it.unitPrice.toFixed(2),
+        it.lineTotal.toFixed(2),
+        cols
+      )) {
+        out.push(`${row}\n`);
+      }
     }
 
     out.push(`${sep}\n`);
@@ -1130,17 +1249,22 @@ export function buildPrintReadableLines(
   lines.push({ text: sep });
 
   if (isGrocery) {
-    lines.push({ text: "Particulars", bold: true });
-    lines.push({ text: padLine(" Qty    MRP    Rate", "Amount"), bold: true });
+    lines.push({ text: formatGroceryReceiptHeader(cols), bold: true });
     lines.push({ text: sep });
     for (const it of invoice.items) {
-      lines.push({ text: it.productName.slice(0, cols), bold: true });
       const itSav = computeItemCustomerSaving(it, invoice.subtotal, invoice.discountAmount);
-      lines.push({
-        text: padLine(
-          ` ${it.qty}  ${itSav.effectiveMrp.toFixed(1)}  ${it.unitPrice.toFixed(2)}`,
-          it.lineTotal.toFixed(2)
-        ),
+      const unit = it.unit && it.unit !== "pcs" ? ` ${it.unit}` : "";
+      const itemName = `${it.productName}${it.packSize ? ` ${it.packSize}` : ""}${unit}`;
+      const rows = formatGroceryReceiptRows(
+        itemName,
+        formatReceiptQty(it.qty),
+        itSav.effectiveMrp.toFixed(1),
+        it.unitPrice.toFixed(2),
+        it.lineTotal.toFixed(2),
+        cols
+      );
+      rows.forEach((text, idx) => {
+        lines.push({ text, bold: idx === 0 });
       });
       if (itSav.totalSaved > 0.01) {
         lines.push({ text: ` Saved: Rs.${itSav.totalSaved.toFixed(2)}` });
@@ -1220,15 +1344,18 @@ export function buildPrintReadableLines(
       text: `Terms: ${activeSt?.footerNote || "Goods exchangeable with original invoice"}`,
     });
   } else {
-    lines.push({ text: padLine("Item", "Qty  Rate   Amt"), bold: true });
+    lines.push({ text: formatPlainReceiptHeader(cols), bold: true });
 
     for (const it of invoice.items) {
-      lines.push({ text: it.productName.slice(0, cols), bold: true });
-      lines.push({
-        text: padLine(
-          ` ${it.qty} ${it.unit || "pcs"}`,
-          `${it.unitPrice.toFixed(0)}  ${it.lineTotal.toFixed(2)}`
-        ),
+      const unit = it.unit && it.unit !== "pcs" ? ` ${it.unit}` : "";
+      formatPlainReceiptRows(
+        `${it.productName}${unit}`,
+        formatReceiptQty(it.qty),
+        it.unitPrice.toFixed(2),
+        it.lineTotal.toFixed(2),
+        cols
+      ).forEach((text, idx) => {
+        lines.push({ text, bold: idx === 0 });
       });
     }
 
@@ -1311,10 +1438,13 @@ export async function renderStoreLogoForPrint(
     let loadSrc = logoUrl.trim();
     if (!loadSrc) return { pngBase64: "", escPosBytes: new Uint8Array(0) };
     if (loadSrc.startsWith("//")) loadSrc = `https:${loadSrc}`;
+    if (loadSrc.startsWith("/") && typeof window !== "undefined") {
+      loadSrc = `${window.location.origin}${loadSrc}`;
+    }
 
     if (!loadSrc.startsWith("data:")) {
       try {
-        const fetched = await fetch(loadSrc);
+        const fetched = await fetch(loadSrc, { credentials: "same-origin", cache: "force-cache" });
         if (fetched.ok) {
           const blob = await fetched.blob();
           loadSrc = await new Promise<string>((resolve) => {
@@ -1706,11 +1836,12 @@ export async function printViaWindowsLocalSpooler(opts: {
       const rawBytes =
         logoAssets.escPosBytes.length > 0
           ? (() => {
+              const body = stripLeadingEscInit(rawTextBytes);
               const out = new Uint8Array(
-                logoAssets.escPosBytes.length + rawTextBytes.length
+                logoAssets.escPosBytes.length + body.length
               );
               out.set(logoAssets.escPosBytes, 0);
-              out.set(rawTextBytes, logoAssets.escPosBytes.length);
+              out.set(body, logoAssets.escPosBytes.length);
               return out;
             })()
           : rawTextBytes;

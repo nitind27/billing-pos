@@ -95,11 +95,10 @@ export function InvoiceReceiptModal({
   const rawLogoForThermal = invoice?.store?.logoUrl || store?.logoUrl || null;
   useEffect(() => {
     let active = true;
-    if (!rawLogoForThermal) {
-      setBwLogoSrc(null);
-      return;
-    }
-    renderStoreLogoForPrint(rawLogoForThermal, paperWidthMm)
+    const logoTask = rawLogoForThermal
+      ? renderStoreLogoForPrint(rawLogoForThermal, paperWidthMm)
+      : Promise.resolve({ pngBase64: "", escPosBytes: new Uint8Array(0) });
+    logoTask
       .then((res) => {
         if (!active) return;
         setBwLogoSrc(res.pngBase64 ? `data:image/png;base64,${res.pngBase64}` : null);
@@ -180,6 +179,12 @@ export function InvoiceReceiptModal({
         }
       }
 
+      const logoImg = document.querySelector<HTMLImageElement>(
+        "#printable-area img"
+      );
+      if (logoImg && !logoImg.complete) {
+        await logoImg.decode().catch(() => undefined);
+      }
       window.print();
       onAutoPrintCompleteRef.current?.();
     }, 350);
@@ -255,6 +260,13 @@ export function InvoiceReceiptModal({
   function handlePrintBill() {
     if (format === "THERMAL" && getSavedWindowsPrinter()) {
       void handleUsbSerialPrint();
+      return;
+    }
+    const logoImg = document.querySelector<HTMLImageElement>(
+      "#printable-area img"
+    );
+    if (logoImg && !logoImg.complete) {
+      void logoImg.decode().catch(() => undefined).finally(() => window.print());
       return;
     }
     window.print();
@@ -358,11 +370,6 @@ export function InvoiceReceiptModal({
 
   const activeStore = invoice.store ?? store;
   const activeLogoUrl = activeStore?.logoUrl || store?.logoUrl || null;
-  const effectiveStore: StoreDTO | null = activeStore
-    ? { ...activeStore, logoUrl: activeLogoUrl }
-    : store
-    ? { ...store, logoUrl: activeLogoUrl }
-    : null;
   const storeName = activeStore?.name ?? "BillBadshah Store";
   const upiUri = activeStore?.upiId
     ? buildUpiLink({
@@ -667,7 +674,7 @@ export function InvoiceReceiptModal({
                           isCompact58 ? "1.5mm" : "2.5mm"
                         } !important; font-size: ${
                           isCompact58 ? "9pt" : "10pt"
-                        } !important; line-height: 1.35 !important; } }`
+                        } !important; line-height: 1.35 !important; } .bb-thermal-receipt table { width: 100% !important; table-layout: fixed !important; } .bb-thermal-receipt th, .bb-thermal-receipt td { white-space: nowrap; } .bb-thermal-receipt td:first-child, .bb-thermal-receipt th:first-child { white-space: normal; } .bb-thermal-receipt img { max-width: 42mm !important; print-color-adjust: exact; -webkit-print-color-adjust: exact; } }`
                   }</style>
                   {format !== "A4" ? (
                     /* Auto-responsive Thermal Receipt (58mm 2-line / 80mm grid) */
@@ -686,7 +693,7 @@ export function InvoiceReceiptModal({
                             src={bwLogoSrc || activeLogoUrl}
                             alt={storeName}
                             className={`mx-auto mb-1.5 w-auto rounded object-contain ${
-                              isCompact58 ? "max-h-12 max-w-[140px]" : "max-h-14 max-w-[180px]"
+                              isCompact58 ? "max-h-12 max-w-[140px]" : "max-h-16 max-w-[200px]"
                             }`}
                             style={{
                               imageRendering: bwLogoSrc ? "pixelated" : "auto",
@@ -768,106 +775,64 @@ export function InvoiceReceiptModal({
                       </div>
 
                       {isGrocery ? (
-                        isCompact58 ? (
                           <div className="border-b border-dashed border-slate-400 py-1.5 text-[10px]">
-                            <div className="border-b border-dashed border-slate-300 pb-1 font-bold text-slate-800">
-                              <div>Particulars</div>
-                              <div className="grid grid-cols-4 text-[9px] tabular-nums">
-                                <span>Qty</span>
-                                <span className="text-right">MRP</span>
-                                <span className="text-right">Rate</span>
-                                <span className="text-right">Amount</span>
-                              </div>
-                            </div>
-                            <div className="divide-y divide-dotted divide-slate-200">
-                              {invoice.items.map((item) => {
-                                const unitSuffix =
-                                  item.unit && item.unit !== "pcs" ? ` ${item.unit}` : "";
-                                const itemSaving = computeItemCustomerSaving(
-                                  item,
-                                  invoice.subtotal,
-                                  invoice.discountAmount
-                                );
-                                return (
-                                  <div key={item.id} className="py-1 space-y-0.5">
-                                    <div className="font-semibold uppercase leading-tight break-words text-slate-900">
-                                      {item.productName}
-                                      {item.packSize ? ` (${item.packSize})` : ""}
-                                    </div>
-                                    <div className="grid grid-cols-4 text-[9.5px] tabular-nums text-slate-800">
-                                      <span>
-                                        {item.qty}
-                                        {unitSuffix}
-                                      </span>
-                                      <span className="text-right text-slate-600">
-                                        {itemSaving.effectiveMrp.toFixed(1)}
-                                      </span>
-                                      <span className="text-right">
-                                        {item.unitPrice.toFixed(2)}
-                                      </span>
-                                      <span className="text-right font-bold text-slate-900">
-                                        {item.lineTotal.toFixed(2)}
-                                      </span>
-                                    </div>
-                                    {itemSaving.totalSaved > 0 && (
-                                      <div className="text-[8.5px] font-bold text-emerald-700">
-                                        Saved: Rs.{itemSaving.totalSaved.toFixed(2)}
-                                      </div>
-                                    )}
-                                  </div>
-                                );
-                              })}
-                            </div>
-                          </div>
-                        ) : (
-                          <div className="border-b border-dashed border-slate-400 py-1.5 text-[10px]">
-                            <div className="grid grid-cols-12 border-b border-dashed border-slate-300 pb-1 font-bold text-slate-800">
-                              <span className="col-span-5">Particulars</span>
-                              <span className="col-span-1 text-center">Qty</span>
-                              <span className="col-span-2 text-right">MRP</span>
-                              <span className="col-span-2 text-right">Rate</span>
-                              <span className="col-span-2 text-right">Amount</span>
-                            </div>
-                            <div className="divide-y divide-dotted divide-slate-200">
-                              {invoice.items.map((item) => {
-                                const unitSuffix =
-                                  item.unit && item.unit !== "pcs" ? item.unit : "";
-                                const itemSaving = computeItemCustomerSaving(
-                                  item,
-                                  invoice.subtotal,
-                                  invoice.discountAmount
-                                );
-                                return (
-                                  <div key={item.id} className="py-1">
-                                    <div className="grid grid-cols-12 items-start gap-1 tabular-nums">
-                                      <div className="col-span-5 font-semibold uppercase leading-tight break-words text-slate-900">
+                            <table className="w-full table-fixed border-collapse">
+                              <colgroup>
+                                <col style={{ width: isCompact58 ? "38%" : "40%" }} />
+                                <col style={{ width: "12%" }} />
+                                <col style={{ width: "16%" }} />
+                                <col style={{ width: "16%" }} />
+                                <col style={{ width: isCompact58 ? "18%" : "16%" }} />
+                              </colgroup>
+                              <thead>
+                                <tr className="border-b border-dashed border-slate-300 text-left font-bold text-slate-800">
+                                  <th className="py-1 pr-1">Particulars</th>
+                                  <th className="py-1 text-right whitespace-nowrap">Qty</th>
+                                  <th className="py-1 text-right whitespace-nowrap">MRP</th>
+                                  <th className="py-1 text-right whitespace-nowrap">Rate</th>
+                                  <th className="py-1 text-right whitespace-nowrap">Amount</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {invoice.items.map((item) => {
+                                  const unitSuffix =
+                                    item.unit && item.unit !== "pcs" ? ` ${item.unit}` : "";
+                                  const itemSaving = computeItemCustomerSaving(
+                                    item,
+                                    invoice.subtotal,
+                                    invoice.discountAmount
+                                  );
+                                  return (
+                                    <tr key={item.id} className="align-top">
+                                      <td className="py-1 pr-1 font-semibold uppercase leading-tight break-words text-slate-900">
                                         {item.productName}
-                                      </div>
-                                      <span className="col-span-1 text-center">
+                                        {item.packSize ? ` (${item.packSize})` : ""}
+                                        {isCompact58 ? unitSuffix : ""}
+                                        {itemSaving.totalSaved > 0 && (
+                                          <div className="text-[8.5px] font-bold normal-case text-emerald-700">
+                                            Saved: Rs.{itemSaving.totalSaved.toFixed(2)}
+                                          </div>
+                                        )}
+                                      </td>
+                                      <td className="py-1 text-right whitespace-nowrap tabular-nums text-slate-800">
                                         {item.qty}
-                                        {unitSuffix}
-                                      </span>
-                                      <span className="col-span-2 text-right text-slate-600">
+                                        {isCompact58 ? "" : unitSuffix}
+                                      </td>
+                                      <td className="py-1 text-right whitespace-nowrap tabular-nums text-slate-600">
                                         {itemSaving.effectiveMrp.toFixed(1)}
-                                      </span>
-                                      <span className="col-span-2 text-right">
+                                      </td>
+                                      <td className="py-1 text-right whitespace-nowrap tabular-nums">
                                         {item.unitPrice.toFixed(2)}
-                                      </span>
-                                      <span className="col-span-2 text-right font-bold text-slate-900">
+                                      </td>
+                                      <td className="py-1 text-right font-bold whitespace-nowrap tabular-nums text-slate-900">
                                         {item.lineTotal.toFixed(2)}
-                                      </span>
-                                    </div>
-                                    {itemSaving.totalSaved > 0 && (
-                                      <div className="text-[8.5px] font-bold text-emerald-700">
-                                        Saved: Rs.{itemSaving.totalSaved.toFixed(2)}
-                                      </div>
-                                    )}
-                                  </div>
-                                );
-                              })}
-                            </div>
+                                      </td>
+                                    </tr>
+                                  );
+                                })}
+                              </tbody>
+                            </table>
                           </div>
-                        )
                       ) : isCompact58 ? (
                         /* 58mm Two-Line Clean Receipt Layout (prevents Qty wrapping underneath columns) */
                         <div className="border-b border-dashed border-slate-400 py-1.5 text-[10px]">
