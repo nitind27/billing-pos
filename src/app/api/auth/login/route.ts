@@ -18,6 +18,10 @@ import {
   ensureDemoShowcaseAccount,
 } from "@/lib/demo-server";
 import { hydrateStoreCategoryFeatures } from "@/lib/business-categories-server";
+import {
+  getPlatformAccessBlockReason,
+  normalizeClientPlatform,
+} from "@/lib/categories";
 
 export async function POST(request: Request) {
   try {
@@ -27,6 +31,9 @@ export async function POST(request: Request) {
     const password = String(body?.password ?? "");
     const rememberMe =
       typeof body?.rememberMe === "boolean" ? body.rememberMe : null;
+    const clientPlatform = normalizeClientPlatform(
+      body?.clientPlatform ?? request.headers.get("x-client-platform")
+    );
 
     if (!email || !password) {
       return NextResponse.json(
@@ -64,6 +71,23 @@ export async function POST(request: Request) {
         { error: "Invalid email or password." },
         { status: 401 }
       );
+    }
+
+    const hydratedFeatures = user.store
+      ? await hydrateStoreCategoryFeatures(user.store)
+      : null;
+
+    if (user.role !== "SUPER_ADMIN" && hydratedFeatures) {
+      const blockedMsg = getPlatformAccessBlockReason(
+        hydratedFeatures,
+        clientPlatform
+      );
+      if (blockedMsg) {
+        return NextResponse.json(
+          { error: blockedMsg, platformBlocked: true },
+          { status: 403 }
+        );
+      }
     }
 
     const tokenExpiry =
@@ -109,7 +133,7 @@ export async function POST(request: Request) {
       store: user.store
         ? {
             ...serializeStore(user.store),
-            categoryFeatures: await hydrateStoreCategoryFeatures(user.store),
+            categoryFeatures: hydratedFeatures ?? (await hydrateStoreCategoryFeatures(user.store)),
           }
         : null,
       scannerStation: linkedStation ? serializeStation(linkedStation) : null,

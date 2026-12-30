@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
@@ -53,6 +53,12 @@ export function RemindersClient({
   const [deleting, setDeleting] = useState(false);
   const [dueCustomers, setDueCustomers] = useState(initialDueCustomers);
   const [stockCounts, setStockCounts] = useState(initialStockCounts);
+
+  useEffect(() => {
+    setReminders(initialReminders);
+    setDueCustomers(initialDueCustomers);
+    setStockCounts(initialStockCounts);
+  }, [initialReminders, initialDueCustomers, initialStockCounts]);
   const [loading, setLoading] = useState(false);
 
   const [title, setTitle] = useState("");

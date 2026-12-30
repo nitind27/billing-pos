@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { CheckCircle2, Lock, Unlock } from "lucide-react";
 import type { ShiftRegisterDTO } from "@/types/pos";
 import { formatDateTime, formatINR } from "@/lib/format";
@@ -30,6 +30,12 @@ export function ShiftRegisterClient({
   const [openShift, setOpenShift] = useState<ShiftRegisterDTO | null>(initialOpenShift);
   const [liveStats, setLiveStats] = useState<LiveShiftStats | null>(initialLiveStats);
   const [history, setHistory] = useState<ShiftRegisterDTO[]>(initialHistory);
+
+  useEffect(() => {
+    setOpenShift(initialOpenShift);
+    setLiveStats(initialLiveStats);
+    setHistory(initialHistory);
+  }, [initialOpenShift, initialLiveStats, initialHistory]);
   const [openingCash, setOpeningCash] = useState("1000");
   const [actualCash, setActualCash] = useState(
     initialLiveStats ? String(initialLiveStats.expectedCash) : ""

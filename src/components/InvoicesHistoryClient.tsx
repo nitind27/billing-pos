@@ -92,6 +92,7 @@ export function InvoicesHistoryClient({
   const [refreshing, setRefreshing] = useState(false);
   const [actionMsg, setActionMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [deletedIds, setDeletedIds] = useState<string[]>([]);
+  const [liveSynced, setLiveSynced] = useState(false);
   const [selectedInvoice, setSelectedInvoice] = useState<InvoiceDTO | null>(null);
   const [returnTargetInvoice, setReturnTargetInvoice] = useState<InvoiceDTO | null>(null);
   const [returnModalOpen, setReturnModalOpen] = useState(false);
@@ -135,16 +136,25 @@ export function InvoicesHistoryClient({
     return Array.from(set).sort((a, b) => a.localeCompare(b));
   }, [catalogMeta, offlineSync?.snapshot?.products]);
 
+  useEffect(() => {
+    setInvoices(initialInvoices);
+  }, [initialInvoices]);
+
   const mergedInvoices = useMemo(() => {
     const deletedSet = new Set(deletedIds);
     const byId = new Map<string, InvoiceDTO>();
-    const cached = offlineSync?.snapshot?.invoices ?? [];
-    for (const inv of cached) {
-      if (!deletedSet.has(inv.id)) {
-        byId.set(inv.id, inv);
+    // Only fall back to local offline snapshot when offline or before first live sync
+    const shouldMergeSnapshot =
+      !liveSynced && (offlineSync ? !offlineSync.online : false);
+    if (shouldMergeSnapshot) {
+      const cached = offlineSync?.snapshot?.invoices ?? [];
+      for (const inv of cached) {
+        if (!deletedSet.has(inv.id)) {
+          byId.set(inv.id, inv);
+        }
       }
     }
-    // Live state always wins over stale offline snapshot cache
+    // Live server state always wins
     for (const inv of invoices) {
       if (!deletedSet.has(inv.id)) {
         byId.set(inv.id, inv);
@@ -153,7 +163,7 @@ export function InvoicesHistoryClient({
     return Array.from(byId.values()).sort(
       (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
     );
-  }, [invoices, offlineSync?.snapshot?.invoices, deletedIds]);
+  }, [invoices, offlineSync, deletedIds, liveSynced]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -295,12 +305,25 @@ export function InvoicesHistoryClient({
   }, [filtered, productCategoryMap]);
 
   useEffect(() => {
+    void refreshLiveInvoices(true);
     const unsubscribe = subscribeStoreRealtime((ev) => {
       if (!ev.type || ev.type === "bill" || ev.type === "sync" || ev.type === "order") {
         void refreshLiveInvoices(true);
       }
     });
-    return () => unsubscribe();
+    const onVisible = () => {
+      if (document.visibilityState === "visible") {
+        void refreshLiveInvoices(true);
+      }
+    };
+    const onOnline = () => void refreshLiveInvoices(true);
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("online", onOnline);
+    return () => {
+      unsubscribe();
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("online", onOnline);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -323,6 +346,7 @@ export function InvoicesHistoryClient({
       }
       const fresh: InvoiceDTO[] = data.invoices ?? [];
       setInvoices(fresh);
+      setLiveSynced(true);
       setDeletedIds([]);
       offlineSync?.updateCachedInvoices(() => fresh);
     } catch {

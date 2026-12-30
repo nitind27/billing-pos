@@ -31,6 +31,9 @@ export async function requirePosContext() {
   }
 
   const categoryFeatures = await hydrateStoreCategoryFeatures(store);
+  if (session.role !== "SUPER_ADMIN" && categoryFeatures.allowWebAccess === false) {
+    redirect("/login?err=web_blocked");
+  }
 
   return {
     session,

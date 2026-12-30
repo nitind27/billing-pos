@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Check,
   Copy,
@@ -74,6 +74,10 @@ export function StaffManagerClient({
     businessCategoryCode === "RESTAURANT_CAFE" ||
     businessCategoryCode === "HOTEL_RESORT";
   const [staff, setStaff] = useState<StaffMemberDTO[]>(initialStaff);
+
+  useEffect(() => {
+    setStaff(initialStaff);
+  }, [initialStaff]);
   const [origins] = useState<string[]>(suggestedOrigins);
   const [selectedOrigin, setSelectedOrigin] = useState<string>(() => {
     if (typeof window !== "undefined") {

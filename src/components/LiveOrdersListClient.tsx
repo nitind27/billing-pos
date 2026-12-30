@@ -87,6 +87,12 @@ export function LiveOrdersListClient({
   }, []);
 
   useEffect(() => {
+    setOrders(initialOrders);
+    setTables(initialTables);
+  }, [initialOrders, initialTables]);
+
+  useEffect(() => {
+    void refresh();
     const timer = setInterval(() => void refresh(), 8000);
     const unsubscribe = subscribeStoreRealtime((ev) => {
       if (!ev.type || ev.type === "order" || ev.type === "table" || ev.type === "bill" || ev.type === "sync") {

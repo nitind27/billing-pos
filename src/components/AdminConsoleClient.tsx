@@ -133,6 +133,32 @@ const MODULE_PERMISSION_FIELDS: Array<{
   { key: "isServiceIndustry", label: "Service Mode (No Stock Lock)", group: "CATALOG" },
 ];
 
+const PLATFORM_PERMISSION_FIELDS: Array<{
+  key: "allowWebAccess" | "allowMobileAccess" | "allowDesktopAccess";
+  label: string;
+  shortLabel: string;
+  hint: string;
+}> = [
+  {
+    key: "allowWebAccess",
+    label: "Web POS (Browser)",
+    shortLabel: "Web",
+    hint: "billbadshah.in browser login",
+  },
+  {
+    key: "allowMobileAccess",
+    label: "Mobile App (Android / Scanner)",
+    shortLabel: "Mobile",
+    hint: "Flutter app & staff login",
+  },
+  {
+    key: "allowDesktopAccess",
+    label: "Desktop Software (Windows)",
+    shortLabel: "Desktop",
+    hint: "PC offline / online billing app",
+  },
+];
+
 async function resizeLogoFileToDataUrl(file: File): Promise<string> {
   const url = URL.createObjectURL(file);
   try {
@@ -325,6 +351,9 @@ export function AdminConsoleClient({
     ownerPassword: "",
     gstEnabled: true,
     taxInclusive: true,
+    allowWebAccess: true,
+    allowMobileAccess: true,
+    allowDesktopAccess: true,
   });
 
   function switchTab(tab: AdminTab) {
@@ -497,6 +526,9 @@ export function AdminConsoleClient({
       ownerPassword: "",
       gstEnabled: (matchedCat?.defaultGstRate ?? 5) > 0,
       taxInclusive: true,
+      allowWebAccess: true,
+      allowMobileAccess: true,
+      allowDesktopAccess: true,
     });
     setModalOpen(true);
   }
@@ -530,6 +562,9 @@ export function AdminConsoleClient({
       ownerPassword: "",
       gstEnabled: (defaultCat?.defaultGstRate ?? 5) > 0,
       taxInclusive: true,
+      allowWebAccess: true,
+      allowMobileAccess: true,
+      allowDesktopAccess: true,
     });
     setModalOpen(true);
   }
@@ -575,6 +610,11 @@ export function AdminConsoleClient({
           ownerName: trimmedOwner,
           phone: trimmedPhone,
           ownerEmail: normalizedEmail,
+          featureOverrides: {
+            allowWebAccess: form.allowWebAccess,
+            allowMobileAccess: form.allowMobileAccess,
+            allowDesktopAccess: form.allowDesktopAccess,
+          },
         }),
       });
       const data = await res.json();
@@ -617,6 +657,9 @@ export function AdminConsoleClient({
         ownerPassword: "",
         gstEnabled: true,
         taxInclusive: true,
+        allowWebAccess: true,
+        allowMobileAccess: true,
+        allowDesktopAccess: true,
       });
     } catch {
       setFormError("Network error while creating store.");
@@ -1889,6 +1932,31 @@ export function AdminConsoleClient({
                           </span>
                         </div>
 
+                        {/* Platform Login Access Badges */}
+                        <div className="mt-2 flex flex-wrap items-center gap-1.5 px-1">
+                          {PLATFORM_PERMISSION_FIELDS.map((pf) => {
+                            const allowed = catMeta.features[pf.key] !== false;
+                            return (
+                              <span
+                                key={pf.key}
+                                title={`${pf.label}: ${allowed ? "Allowed" : "Blocked"}`}
+                                className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold ${
+                                  allowed
+                                    ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                                    : "border-rose-200 bg-rose-50 text-rose-600 line-through"
+                                }`}
+                              >
+                                <span
+                                  className={`h-1.5 w-1.5 rounded-full ${
+                                    allowed ? "bg-emerald-500" : "bg-rose-500"
+                                  }`}
+                                />
+                                {pf.shortLabel}
+                              </span>
+                            );
+                          })}
+                        </div>
+
                         {/* Usage Meters */}
                         <div className="mt-3 grid grid-cols-3 gap-2 rounded-xl bg-slate-50 p-2.5 text-center">
                           <div>
@@ -3032,6 +3100,45 @@ export function AdminConsoleClient({
                 </div>
 
                 <div>
+                  <div className="mb-1.5 text-[10px] font-extrabold uppercase tracking-wider text-indigo-700">
+                    Platform Login Access (Web / Mobile App / Desktop Software)
+                  </div>
+                  <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-3">
+                    {PLATFORM_PERMISSION_FIELDS.map((pf) => {
+                      const on = resolvedModalFeat[pf.key] !== false;
+                      return (
+                        <button
+                          key={pf.key}
+                          type="button"
+                          onClick={() => toggleSubFeature(pf.key)}
+                          className={`flex items-center justify-between rounded-lg border px-2.5 py-2 text-left transition cursor-pointer ${
+                            on
+                              ? "border-emerald-400 bg-white text-slate-900 shadow-2xs"
+                              : "border-rose-200 bg-rose-50/80 text-rose-700"
+                          }`}
+                        >
+                          <div className="min-w-0 pr-1.5">
+                            <div className="truncate font-bold">{pf.shortLabel}</div>
+                            <div className="truncate text-[10px] text-slate-500">
+                              {pf.hint}
+                            </div>
+                          </div>
+                          <span
+                            className={`shrink-0 rounded px-1.5 py-0.5 text-[9.5px] font-extrabold ${
+                              on
+                                ? "bg-emerald-100 text-emerald-700"
+                                : "bg-rose-200 text-rose-800"
+                            }`}
+                          >
+                            {on ? "ON" : "BLOCKED"}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div>
                   <div className="mb-1.5 text-[10px] font-extrabold uppercase tracking-wider text-slate-500">
                     POS App &amp; Web Panels (Disabled modules are blocked in UI &amp; API)
                   </div>
@@ -3726,6 +3833,37 @@ export function AdminConsoleClient({
                       className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-emerald-600"
                     />
                   </div>
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-indigo-200 bg-indigo-50/50 p-3 space-y-2">
+                <div className="text-[11px] font-extrabold uppercase tracking-wider text-indigo-800">
+                  Platform Login Permissions (Web / Mobile App / Desktop Software)
+                </div>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3 text-xs">
+                  {PLATFORM_PERMISSION_FIELDS.map((pf) => (
+                    <label
+                      key={pf.key}
+                      className={`flex items-center gap-2 rounded-lg border px-2.5 py-2 cursor-pointer ${
+                        form[pf.key]
+                          ? "border-emerald-300 bg-white text-slate-900"
+                          : "border-slate-200 bg-slate-100 text-slate-500"
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={form[pf.key]}
+                        onChange={(e) =>
+                          setForm((f) => ({
+                            ...f,
+                            [pf.key]: e.target.checked,
+                          }))
+                        }
+                        className="h-4 w-4 rounded accent-emerald-600"
+                      />
+                      <span className="font-bold">{pf.label}</span>
+                    </label>
+                  ))}
                 </div>
               </div>
 

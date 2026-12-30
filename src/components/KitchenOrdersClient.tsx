@@ -61,6 +61,11 @@ export function KitchenOrdersClient({
   }, []);
 
   useEffect(() => {
+    setOrders(initialOrders);
+  }, [initialOrders]);
+
+  useEffect(() => {
+    void refresh();
     const t = setInterval(refresh, 8000);
     const unsubscribe = subscribeStoreRealtime((ev) => {
       if (!ev.type || ev.type === "order" || ev.type === "table" || ev.type === "bill" || ev.type === "sync") {

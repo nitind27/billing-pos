@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Award, MessageSquare, Plus, Tag, Trash2 } from "lucide-react";
 import type { CouponDTO } from "@/types/pos";
 import { formatINR } from "@/lib/format";
@@ -28,6 +28,11 @@ export function CrmLoyaltyClient({
 }: CrmLoyaltyClientProps) {
   const [customers, setCustomers] = useState(initialCustomers);
   const [coupons, setCoupons] = useState(initialCoupons);
+
+  useEffect(() => {
+    setCustomers(initialCustomers);
+    setCoupons(initialCoupons);
+  }, [initialCustomers, initialCoupons]);
   const [code, setCode] = useState("");
   const [title, setTitle] = useState("");
   const [discountType, setDiscountType] = useState<"PERCENT" | "FLAT">("PERCENT");

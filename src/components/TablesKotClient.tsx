@@ -182,6 +182,11 @@ export function TablesKotClient({
   }, []);
 
   useEffect(() => {
+    setTables(initialTables);
+  }, [initialTables]);
+
+  useEffect(() => {
+    void refreshTables();
     const t = setInterval(refreshTables, 8000);
     const unsubscribe = subscribeStoreRealtime((ev) => {
       if (!ev.type || ev.type === "order" || ev.type === "table" || ev.type === "bill" || ev.type === "sync") {

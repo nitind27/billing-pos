@@ -25,6 +25,9 @@ export interface ResolvedCategoryFeatures {
   enableExpenses: boolean;
   enableVoiceBilling: boolean;
   enableBarcodeTags: boolean;
+  allowWebAccess: boolean;
+  allowMobileAccess: boolean;
+  allowDesktopAccess: boolean;
   barcodePrefix: string;
   customUnits?: string[];
   customCategories?: string[];
@@ -231,6 +234,15 @@ export function normalizeCategoryFeatures(
     ),
     enableBarcodeTags: Boolean(
       f.enableBarcodeTags ?? fb.enableBarcodeTags ?? true
+    ),
+    allowWebAccess: Boolean(
+      f.allowWebAccess ?? fb.allowWebAccess ?? true
+    ),
+    allowMobileAccess: Boolean(
+      f.allowMobileAccess ?? fb.allowMobileAccess ?? true
+    ),
+    allowDesktopAccess: Boolean(
+      f.allowDesktopAccess ?? fb.allowDesktopAccess ?? true
     ),
     barcodePrefix:
       String(f.barcodePrefix ?? fb.barcodePrefix ?? "890").slice(0, 6) || "890",
@@ -1057,6 +1069,36 @@ export function resolveStoreCategoryMeta(
     ...presetFallback,
     features: mergeOverrides(presetFallback.features),
   };
+}
+
+export type ClientPlatform = "WEB" | "MOBILE" | "DESKTOP";
+
+export function normalizeClientPlatform(raw?: unknown): ClientPlatform {
+  const clean = String(raw ?? "").trim().toUpperCase();
+  if (clean === "MOBILE" || clean === "APP" || clean === "ANDROID" || clean === "IOS") {
+    return "MOBILE";
+  }
+  if (clean === "DESKTOP" || clean === "PC" || clean === "TAURI" || clean === "WINDOWS") {
+    return "DESKTOP";
+  }
+  return "WEB";
+}
+
+export function getPlatformAccessBlockReason(
+  features: Partial<BusinessCategoryFeatures> | null | undefined,
+  platform: ClientPlatform
+): string | null {
+  if (!features) return null;
+  if (platform === "MOBILE" && features.allowMobileAccess === false) {
+    return "Mobile App access is disabled for this store. Contact Super Admin.";
+  }
+  if (platform === "DESKTOP" && features.allowDesktopAccess === false) {
+    return "Desktop Software access is disabled for this store. Contact Super Admin.";
+  }
+  if (platform === "WEB" && features.allowWebAccess === false) {
+    return "Web POS access is disabled for this store. Contact Super Admin.";
+  }
+  return null;
 }
 
 export function getStarterTablesForCategory(code: string) {

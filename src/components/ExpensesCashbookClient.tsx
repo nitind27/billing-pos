@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   ArrowDownLeft,
   ArrowUpRight,
@@ -11,6 +11,7 @@ import {
 import type { ExpenseDTO } from "@/types/pos";
 import { formatDateTime, formatINR } from "@/lib/format";
 import { ConfirmModal } from "@/components/ConfirmModal";
+import { subscribeStoreRealtime } from "@/components/StoreRealtimeBridge";
 
 interface CashbookSummary {
   todayCashSales: number;
@@ -43,6 +44,20 @@ export function ExpensesCashbookClient({
 }: ExpensesCashbookClientProps) {
   const [expenses, setExpenses] = useState<ExpenseDTO[]>(initialExpenses);
   const [cashbook, setCashbook] = useState<CashbookSummary>(initialCashbook);
+
+  useEffect(() => {
+    setExpenses(initialExpenses);
+    setCashbook(initialCashbook);
+  }, [initialExpenses, initialCashbook]);
+
+  useEffect(() => {
+    const unsubscribe = subscribeStoreRealtime((ev) => {
+      if (!ev.type || ev.type === "bill" || ev.type === "sync") {
+        void reload();
+      }
+    });
+    return () => unsubscribe();
+  }, []);
   const [title, setTitle] = useState("");
   const [deleteTarget, setDeleteTarget] = useState<ExpenseDTO | null>(null);
   const [deleting, setDeleting] = useState(false);

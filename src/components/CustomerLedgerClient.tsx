@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ArrowDownLeft,
   ArrowUpRight,
@@ -53,6 +53,11 @@ export function CustomerLedgerClient({
   const [customers, setCustomers] =
     useState<CustomerLedgerSummaryDTO[]>(initialCustomers);
   const [summary, setSummary] = useState(initialSummary);
+
+  useEffect(() => {
+    setCustomers(initialCustomers);
+    setSummary(initialSummary);
+  }, [initialCustomers, initialSummary]);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<
     "ALL" | "DUE" | "SETTLED" | "FIXED" | "SUPPLIER"

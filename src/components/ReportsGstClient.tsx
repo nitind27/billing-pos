@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   ArrowDownRight,
   ArrowUpRight,
@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { formatINR } from "@/lib/format";
 import type { ReportPreset, ReportsPayload } from "@/lib/reports-service";
+import { subscribeStoreRealtime } from "@/components/StoreRealtimeBridge";
 
 export function ReportsGstClient({
   initialData,
@@ -24,6 +25,22 @@ export function ReportsGstClient({
   const [loading, setLoading] = useState(false);
   const [fromInput, setFromInput] = useState(initialData.fromDate);
   const [toInput, setToInput] = useState(initialData.toDate);
+
+  useEffect(() => {
+    setData(initialData);
+    setFromInput(initialData.fromDate);
+    setToInput(initialData.toDate);
+  }, [initialData]);
+
+  useEffect(() => {
+    const unsubscribe = subscribeStoreRealtime((ev) => {
+      if (!ev.type || ev.type === "bill" || ev.type === "sync") {
+        void loadPreset(data.preset, fromInput, toInput);
+      }
+    });
+    return () => unsubscribe();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data.preset, fromInput, toInput]);
   const [prodSearch, setProdSearch] = useState("");
   const [prodSort, setProdSort] = useState<
     "PROFIT_DESC" | "PROFIT_ASC" | "MARGIN_DESC" | "QTY_DESC" | "REVENUE_DESC"

@@ -138,6 +138,20 @@ export function ProductsManagerClient({
   );
   const [stockSummary, setStockSummary] =
     useState<StockSummary>(initialStockSummary);
+
+  useEffect(() => {
+    setProducts(initialProducts);
+    setTotalCount(initialTotalCount);
+    setHasMore(initialHasMore);
+    setCategoryCounts(initialCategoryCounts);
+    setStockSummary(initialStockSummary);
+  }, [
+    initialProducts,
+    initialTotalCount,
+    initialHasMore,
+    initialCategoryCounts,
+    initialStockSummary,
+  ]);
   const [page, setPage] = useState(1);
   const [loadingList, setLoadingList] = useState(false);
   const [customUnits, setCustomUnits] = useState<string[]>(() => {

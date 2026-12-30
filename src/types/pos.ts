@@ -237,6 +237,9 @@ export interface BusinessCategoryFeatures {
   enableExpenses?: boolean;
   enableVoiceBilling?: boolean;
   enableBarcodeTags?: boolean;
+  allowWebAccess?: boolean;
+  allowMobileAccess?: boolean;
+  allowDesktopAccess?: boolean;
   barcodePrefix: string;
   customUnits?: string[];
   customCategories?: string[];

@@ -25,6 +25,10 @@ export default function LoginPage() {
 
   useEffect(() => {
     try {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("err") === "web_blocked") {
+        setError("Web POS access is disabled for this store. Contact Super Admin.");
+      }
       const saved = window.localStorage.getItem(REMEMBER_EMAIL_KEY);
       if (saved) {
         setEmail(saved);
@@ -43,7 +47,7 @@ export default function LoginPage() {
       const res = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password, rememberMe }),
+        body: JSON.stringify({ email, password, rememberMe, clientPlatform: "WEB" }),
       });
       const data = await res.json();
       if (!res.ok) {

@@ -41,8 +41,11 @@ import { BrandLogo } from "@/components/BrandLogo";
 import { DemoVerticalBar } from "@/components/DemoVerticalBar";
 import { HeaderNotificationBell } from "@/components/HeaderNotificationBell";
 import { HeaderPrinterButton } from "@/components/HeaderPrinterButton";
-import { StoreRealtimeBridge } from "@/components/StoreRealtimeBridge";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import {
+  StoreRealtimeBridge,
+  subscribeStoreRealtime,
+} from "@/components/StoreRealtimeBridge";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { AuthUserDTO, BusinessCategoryDTO, StoreDTO } from "@/types/pos";
 import {
   getVerticalTerminology,
@@ -306,6 +309,7 @@ export function PosShell({
   const router = useRouter();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [sidebarHidden, setSidebarHidden] = useState(false);
+  const lastRouteRefreshRef = useRef<string>("");
 
   useEffect(() => {
     try {
@@ -315,6 +319,49 @@ export function PosShell({
       // Ignore storage errors
     }
   }, []);
+
+  // Bypass Next.js client Router Cache whenever navigating between /pos/* pages
+  useEffect(() => {
+    if (!pathname || lastRouteRefreshRef.current === pathname) return;
+    lastRouteRefreshRef.current = pathname;
+    router.refresh();
+  }, [pathname, router]);
+
+  // Keep current page's Server Component data fresh on store events & tab focus
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const scheduleRefresh = () => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        if (typeof navigator !== "undefined" && navigator.onLine) {
+          router.refresh();
+        }
+      }, 350);
+    };
+    const unsubscribe = subscribeStoreRealtime((ev) => {
+      if (
+        !ev.type ||
+        ev.type === "bill" ||
+        ev.type === "order" ||
+        ev.type === "table" ||
+        ev.type === "product" ||
+        ev.type === "sync"
+      ) {
+        scheduleRefresh();
+      }
+    });
+    const onVisible = () => {
+      if (document.visibilityState === "visible") {
+        scheduleRefresh();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      if (timer) clearTimeout(timer);
+      unsubscribe();
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [router]);
 
   function toggleSidebar() {
     setSidebarHidden((prev) => {

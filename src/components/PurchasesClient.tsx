@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Plus, Search, ShoppingCart, Trash2 } from "lucide-react";
 import type {
   CustomerLedgerSummaryDTO,
@@ -29,6 +29,10 @@ export function PurchasesClient({
   suppliers,
 }: PurchasesClientProps) {
   const [purchases, setPurchases] = useState<PurchaseDTO[]>(initialPurchases);
+
+  useEffect(() => {
+    setPurchases(initialPurchases);
+  }, [initialPurchases]);
   const [supplierName, setSupplierName] = useState(suppliers[0]?.name || "");
   const [supplierPhone, setSupplierPhone] = useState(suppliers[0]?.phone || "");
   const [supplierGstin, setSupplierGstin] = useState(suppliers[0]?.gstin || "");

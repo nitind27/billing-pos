@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
@@ -35,6 +35,10 @@ type AlertSort =
 
 export function SmartAlertsClient({ initialAlerts }: SmartAlertsClientProps) {
   const [alerts, setAlerts] = useState<StoreSmartAlerts>(initialAlerts);
+
+  useEffect(() => {
+    setAlerts(initialAlerts);
+  }, [initialAlerts]);
   const [tab, setTab] = useState<AlertsTab>("REORDER");
   const [refreshing, setRefreshing] = useState(false);
   const [adjustingId, setAdjustingId] = useState<string | null>(null);
