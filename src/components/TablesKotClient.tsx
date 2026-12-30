@@ -181,13 +181,18 @@ export function TablesKotClient({
     [tables]
   );
 
-  const filteredTables = useMemo(
-    () =>
+  const filteredTables = useMemo(() => {
+    const list =
       areaFilter === "ALL"
         ? tables
-        : tables.filter((t) => t.areaName === areaFilter),
-    [tables, areaFilter]
-  );
+        : tables.filter((t) => t.areaName === areaFilter);
+    return [...list].sort((a, b) =>
+      a.tableName.localeCompare(b.tableName, undefined, {
+        numeric: true,
+        sensitivity: "base",
+      })
+    );
+  }, [tables, areaFilter]);
 
   const menuCategories = useMemo(
     () => [
@@ -1273,23 +1278,38 @@ export function TablesKotClient({
                           return [...prev, { product: p, qty: 1 }];
                         })
                       }
-                      className="rounded-xl border border-slate-200 p-2.5 text-left hover:border-emerald-500 hover:bg-emerald-50/40 cursor-pointer"
+                      className="flex items-center gap-2.5 rounded-xl border border-slate-200 p-2 text-left hover:border-emerald-500 hover:bg-emerald-50/40 cursor-pointer"
                     >
-                      <div className="flex items-center justify-between gap-1">
-                        <span className="truncate text-xs font-bold text-slate-900">
-                          {p.name}
-                        </span>
-                        {p.shortcode && (
-                          <span className="rounded bg-slate-100 px-1.5 text-[10px] font-mono font-bold">
-                            {p.shortcode}
+                      {p.imageUrl ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={p.imageUrl}
+                          alt={p.name}
+                          className="h-11 w-11 shrink-0 rounded-lg border border-slate-100 object-cover bg-white"
+                          loading="lazy"
+                        />
+                      ) : (
+                        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-slate-100 bg-slate-50 text-slate-400">
+                          <UtensilsCrossed className="h-4 w-4" />
+                        </div>
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="truncate text-xs font-bold text-slate-900">
+                            {p.name}
                           </span>
-                        )}
-                      </div>
-                      <div className="mt-0.5 text-[10px] text-slate-400 truncate">
-                        {p.category}{p.packSize ? ` · ${p.packSize}` : ""}
-                      </div>
-                      <div className="mt-1 text-[11px] font-extrabold text-emerald-700">
-                        {formatINR(p.sellingPrice)} / {p.unit}
+                          {p.shortcode && (
+                            <span className="shrink-0 rounded bg-slate-100 px-1.5 text-[10px] font-mono font-bold">
+                              {p.shortcode}
+                            </span>
+                          )}
+                        </div>
+                        <div className="mt-0.5 text-[10px] text-slate-400 truncate">
+                          {p.category}{p.packSize ? ` · ${p.packSize}` : ""}
+                        </div>
+                        <div className="mt-1 text-[11px] font-extrabold text-emerald-700">
+                          {formatINR(p.sellingPrice)} / {p.unit}
+                        </div>
                       </div>
                     </button>
                   ))}

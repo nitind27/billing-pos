@@ -80,6 +80,13 @@ export async function GET() {
     tableKotsMap.set(t.id, matched);
   }
 
+  tables.sort((a, b) =>
+    a.tableName.localeCompare(b.tableName, undefined, {
+      numeric: true,
+      sensitivity: "base",
+    })
+  );
+
   return NextResponse.json({
     tables: tables.map((t) => serializeDiningTable(t, tableKotsMap.get(t.id) ?? [])),
     tableBills: recentTableBills.map((inv) => ({
