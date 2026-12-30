@@ -54,10 +54,19 @@ export async function GET(request: Request) {
           if (typeof oldest === "string") sentIds.delete(oldest);
         }
         // Scrub prices for CHEF role and evaluate toast suppression per viewer
-        const isSelf = Boolean(ev.actorUserId && ev.actorUserId === viewerUserId);
+        const isSelf = Boolean(
+          (ev.actorUserId && ev.actorUserId === viewerUserId) ||
+            (ev.actorName &&
+              session.name &&
+              ev.actorName.trim().toLowerCase() === session.name.trim().toLowerCase())
+        );
         const roleAllowed =
           !ev.targetRoles || ev.targetRoles.includes(viewerRole);
-        const shouldSuppressToast = Boolean(ev.suppressToast || isSelf || !roleAllowed);
+        const waiterNonReadyBlocked =
+          viewerRole === "WAITER" && ev.type === "order" && ev.action !== "READY";
+        const shouldSuppressToast = Boolean(
+          ev.suppressToast || isSelf || !roleAllowed || waiterNonReadyBlocked
+        );
         const out: StoreStreamEvent = isChefViewer
           ? {
               ...ev,
@@ -206,6 +215,7 @@ export async function GET(request: Request) {
                   : `New Kitchen KOT (${kLatest.kotNo})`,
                 kitchenSummary: menuOnly,
                 actorUserId: isReady ? undefined : actorId,
+                actorName: isReady ? undefined : (kLatest.createdBy ?? undefined),
                 actorRole: isReady ? "CHEF" : actorRole,
                 targetRoles,
                 suppressToast: isDone,

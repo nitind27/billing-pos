@@ -10,6 +10,7 @@ export interface StoreStreamEvent {
   kitchenTitle?: string;
   kitchenSummary?: string;
   actorUserId?: string;
+  actorName?: string;
   actorRole?: string;
   targetRoles?: string[];
   suppressToast?: boolean;
@@ -97,6 +98,7 @@ export function publishStoreEvent(
     kitchenTitle: event.kitchenTitle,
     kitchenSummary: event.kitchenSummary,
     actorUserId: event.actorUserId,
+    actorName: event.actorName,
     actorRole: event.actorRole,
     targetRoles: event.targetRoles,
     suppressToast: event.suppressToast,
