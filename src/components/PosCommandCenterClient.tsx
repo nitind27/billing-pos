@@ -99,87 +99,47 @@ export function PosCommandCenterClient({
 
   const [liveTables, setLiveTables] = useState<DiningTableDTO[]>([]);
   const [liveKots, setLiveKots] = useState<KitchenOrderDTO[]>([]);
-  const [custSearch, setCustSearch] = useState("");
-  const [settlingKotId, setSettlingKotId] = useState<string | null>(null);
-  const [paidBanner, setPaidBanner] = useState<string | null>(null);
-  const [paidCounterHistory, setPaidCounterHistory] = useState<
-    Array<{
-      invoiceNo: string;
-      customerName: string;
-      tableName: string;
-      paymentMode: string;
-      total: number;
-    }>
-  >([]);
+  const [liveSummary, setLiveSummary] = useState(initialSummary);
+  const [liveLowStock, setLiveLowStock] = useState(initialLowStock);
+  const [liveRecent, setLiveRecent] = useState(initialRecent);
 
-  async function settleDashboardKot(
-    table: DiningTableDTO,
-    kot: KitchenOrderDTO,
-    mode: "CASH" | "UPI" | "CARD"
-  ) {
-    setSettlingKotId(kot.id);
-    try {
-      const res = await fetch("/api/pos/invoices", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          docType: "TAX_INVOICE",
-          orderType: "DINE_IN",
-          tableId: table.id,
-          tableName: table.tableName,
-          kotId: kot.id,
-          kotNo: kot.kotNo,
-          customerName: kot.customerName || `Table ${table.tableName}`,
-          customerPhone: kot.customerPhone,
-          paymentMode: mode,
-          cashPaid: mode === "CASH" ? kot.totalAmount : 0,
-          upiPaid: mode === "UPI" ? kot.totalAmount : 0,
-          cardPaid: mode === "CARD" ? kot.totalAmount : 0,
-          items: kot.items.map((it) => ({
-            productId: it.productId,
-            productName: it.productName,
-            unit: it.unit,
-            unitPrice: it.unitPrice,
-            gstRate: it.gstRate,
-            qty: it.qty,
-            discountPct: 0,
-          })),
-        }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (res.ok) {
-        const custLabel = kot.customerName || `Table ${table.tableName}`;
-        const invNo = data.invoice?.invoiceNo || "PAID";
-        setPaidBanner(
-          `✓ Payment Done (${mode}): ${custLabel} -> Final Bill ${invNo} (${formatINR(kot.totalAmount)})`
-        );
-        setPaidCounterHistory((prev) => [
-          {
-            invoiceNo: invNo,
-            customerName: custLabel,
-            tableName: table.tableName,
-            paymentMode: mode,
-            total: kot.totalAmount,
-          },
-          ...prev.slice(0, 8),
-        ]);
-        const [tRes, kRes] = await Promise.all([
-          fetch("/api/pos/tables", { cache: "no-store" }),
-          fetch("/api/pos/kots", { cache: "no-store" }),
-        ]);
-        if (tRes.ok) {
-          const td = await tRes.json();
-          if (Array.isArray(td.tables)) setLiveTables(td.tables);
-        }
-        if (kRes.ok) {
-          const kd = await kRes.json();
-          if (Array.isArray(kd.orders)) setLiveKots(kd.orders);
-        }
-      }
-    } finally {
-      setSettlingKotId(null);
-    }
-  }
+  useEffect(() => {
+    setLiveSummary(initialSummary);
+    setLiveLowStock(initialLowStock);
+    setLiveRecent(initialRecent);
+  }, [initialSummary, initialLowStock, initialRecent]);
+
+  useEffect(() => {
+    let active = true;
+    const pullSummary = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      if (typeof navigator !== "undefined" && !navigator.onLine) return;
+      fetch("/api/pos/summary", { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (!active || !data?.summary) return;
+          setLiveSummary((prev) => ({ ...prev, ...data.summary }));
+          if (Array.isArray(data.lowStockProducts)) {
+            setLiveLowStock(data.lowStockProducts.slice(0, 6));
+          }
+          if (Array.isArray(data.recentInvoices)) {
+            setLiveRecent(data.recentInvoices.slice(0, 6));
+          }
+        })
+        .catch(() => {});
+    };
+    pullSummary();
+    const timer = setInterval(pullSummary, 4000);
+    const onFocus = () => pullSummary();
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onFocus);
+    return () => {
+      active = false;
+      clearInterval(timer);
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onFocus);
+    };
+  }, [store.id]);
 
   useEffect(() => {
     if (!feat.enableTablesKot && !feat.enableKdsKitchen) return;
@@ -251,9 +211,9 @@ export function PosCommandCenterClient({
     const snap = offlineSync?.snapshot;
     if (!snap || offlineSync?.online) {
       return {
-        summary: initialSummary,
-        lowStockProducts: initialLowStock,
-        recentInvoices: initialRecent,
+        summary: liveSummary,
+        lowStockProducts: liveLowStock,
+        recentInvoices: liveRecent,
       };
     }
 
@@ -278,9 +238,18 @@ export function PosCommandCenterClient({
     for (const inv of todayPaid) {
       sales += inv.grandTotal;
       tax += inv.taxAmount;
-      cash += inv.cashPaid;
-      upi += inv.upiPaid;
-      card += inv.cardPaid;
+      const sumPaid = inv.cashPaid + inv.upiPaid + inv.cardPaid;
+      if (sumPaid > 0) {
+        cash += inv.cashPaid;
+        upi += inv.upiPaid;
+        card += inv.cardPaid;
+      } else if (inv.paymentMode === "CASH") {
+        cash += inv.paidAmount || inv.grandTotal;
+      } else if (inv.paymentMode === "UPI") {
+        upi += inv.paidAmount || inv.grandTotal;
+      } else if (inv.paymentMode === "CARD") {
+        card += inv.paidAmount || inv.grandTotal;
+      }
     }
 
     const activeProds = snap.products.filter((p) => p.isActive);
@@ -288,7 +257,7 @@ export function PosCommandCenterClient({
 
     return {
       summary: {
-        ...initialSummary,
+        ...liveSummary,
         todaySales: sales,
         todayBills: todayPaid.length,
         todayTax: tax,
@@ -302,7 +271,7 @@ export function PosCommandCenterClient({
       lowStockProducts: low.slice(0, 6),
       recentInvoices: snap.invoices.slice(0, 6),
     };
-  }, [offlineSync?.online, offlineSync?.snapshot, initialSummary, initialLowStock, initialRecent]);
+  }, [offlineSync?.online, offlineSync?.snapshot, liveSummary, liveLowStock, liveRecent]);
 
   const totalAlertFlags =
     summary.lowStockCount +
@@ -335,16 +304,23 @@ export function PosCommandCenterClient({
             ]
           : []),
         {
-          href: "/pos/invoices",
-          title: feat.enableReturnExchange
-            ? `${term.billsNavLabel} & Returns`
-            : term.billsNavLabel,
-          desc: feat.enableReturnExchange
-            ? "Tax invoices, quotations, 1-click convert & exchange"
-            : "Tax invoices, KOT bills & 80mm / A4 reprint",
+          href: "/pos/invoices?range=TODAY",
+          title: "Today All Bills & Sales",
+          desc: "Today bills, Cash / UPI / Card & Thali / Item breakdown",
           icon: ReceiptText,
           color: "bg-slate-800 text-white",
         },
+        ...(feat.enableTablesKot || feat.enableOnlineOrders || feat.enableKdsKitchen
+          ? [
+              {
+                href: "/pos/orders",
+                title: "Live Orders List",
+                desc: "Filter incoming orders by Customer Name, Table No & Status",
+                icon: Globe,
+                color: "bg-amber-600 text-white",
+              },
+            ]
+          : []),
       ],
     },
     {
@@ -618,7 +594,10 @@ export function PosCommandCenterClient({
 
         {/* Live Counter Metrics Strip */}
         <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-          <div className="rounded-2xl bg-white/8 p-3.5 ring-1 ring-white/10">
+          <Link
+            href="/pos/invoices?range=TODAY"
+            className="rounded-2xl bg-white/8 p-3.5 ring-1 ring-white/10 transition hover:bg-white/14 hover:ring-emerald-400/50"
+          >
             <div className="flex items-center justify-between text-[11px] text-slate-300">
               <span>Today&apos;s Sales</span>
               <TrendingUp className="h-3.5 w-3.5 text-emerald-400" />
@@ -626,12 +605,15 @@ export function PosCommandCenterClient({
             <div className="mt-1.5 text-xl font-black text-emerald-300 tabular-nums">
               {formatINR(summary.todaySales)}
             </div>
-            <div className="text-[10px] text-slate-400">
-              {summary.todayBills} bills · Tax {formatINR(summary.todayTax)}
+            <div className="text-[10px] font-semibold text-emerald-200/90">
+              {summary.todayBills} Today Bills →
             </div>
-          </div>
+          </Link>
 
-          <div className="rounded-2xl bg-white/8 p-3.5 ring-1 ring-white/10">
+          <Link
+            href="/pos/invoices?range=TODAY&mode=CASH"
+            className="rounded-2xl bg-white/8 p-3.5 ring-1 ring-white/10 transition hover:bg-white/14 hover:ring-emerald-400/50"
+          >
             <div className="flex items-center justify-between text-[11px] text-slate-300">
               <span>Cash Drawer</span>
               <Banknote className="h-3.5 w-3.5 text-emerald-300" />
@@ -639,12 +621,15 @@ export function PosCommandCenterClient({
             <div className="mt-1.5 text-xl font-black text-white tabular-nums">
               {formatINR(summary.netCashInDrawer)}
             </div>
-            <div className="text-[10px] text-slate-400">
-              Cash sales {formatINR(summary.cashTotal)}
+            <div className="text-[10px] text-slate-300">
+              Cash {formatINR(summary.cashTotal)} · Bills →
             </div>
-          </div>
+          </Link>
 
-          <div className="rounded-2xl bg-white/8 p-3.5 ring-1 ring-white/10">
+          <Link
+            href="/pos/invoices?range=TODAY&mode=UPI"
+            className="rounded-2xl bg-white/8 p-3.5 ring-1 ring-white/10 transition hover:bg-white/14 hover:ring-sky-400/50"
+          >
             <div className="flex items-center justify-between text-[11px] text-slate-300">
               <span>UPI QR Today</span>
               <QrCode className="h-3.5 w-3.5 text-sky-300" />
@@ -652,10 +637,10 @@ export function PosCommandCenterClient({
             <div className="mt-1.5 text-xl font-black text-white tabular-nums">
               {formatINR(summary.upiTotal)}
             </div>
-            <div className="text-[10px] text-slate-400">
-              Card {formatINR(summary.cardTotal)}
+            <div className="text-[10px] text-slate-300">
+              Card {formatINR(summary.cardTotal)} · Bills →
             </div>
-          </div>
+          </Link>
 
           <div className="rounded-2xl bg-white/8 p-3.5 ring-1 ring-white/10">
             <div className="flex items-center justify-between text-[11px] text-slate-300">
@@ -737,152 +722,44 @@ export function PosCommandCenterClient({
         </div>
       </div>
 
-      {/* Live Auto-Refreshing Cafe/Restaurant Current Table Bookings & Counter Payment Done Panel */}
-      {(feat.enableTablesKot || feat.enableKdsKitchen) && (
-        <section className="rounded-2xl border border-amber-200 bg-white p-4 shadow-xs space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-emerald-500" />
-              <h2 className="text-sm font-extrabold text-slate-900">
-                Live Table Bookings &amp; Counter Payments (Auto-Updates Live)
-              </h2>
+      {/* Clean Compact Redirect Strip for Incoming Orders, Tables & Kitchen (Kept Separate From Home) */}
+      {(feat.enableTablesKot || feat.enableKdsKitchen || feat.enableOnlineOrders) && (
+        <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50/50 px-4 py-3 shadow-xs">
+          <div className="flex items-center gap-2.5">
+            <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-emerald-500" />
+            <div>
+              <div className="text-xs font-extrabold text-slate-900">
+                Incoming Orders &amp; Operations ({activeKitchenQueue.length} Active Orders · {occupiedTables.length} Booked Tables)
+              </div>
+              <div className="text-[11px] text-slate-600">
+                Customer orders, table bookings &amp; kitchen queue alag dedicated pages par manage karein.
+              </div>
             </div>
-            <div className="flex flex-wrap items-center gap-2 text-xs">
-              <input
-                value={custSearch}
-                onChange={(e) => setCustSearch(e.target.value)}
-                placeholder="Search customer name (e.g. Rahul)..."
-                className="w-56 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-semibold outline-none focus:border-emerald-500"
-              />
+          </div>
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <Link
+              href="/pos/orders"
+              className="rounded-lg bg-amber-600 px-3.5 py-1.5 font-extrabold text-white hover:bg-amber-700"
+            >
+              Open Live Orders ({activeKitchenQueue.length}) →
+            </Link>
+            {feat.enableTablesKot && (
               <Link
                 href="/pos/tables"
                 className="rounded-lg bg-slate-900 px-3 py-1.5 font-bold text-white hover:bg-emerald-700"
               >
-                Open Tables / Book Order →
+                Tables / Book Order →
               </Link>
+            )}
+            {feat.enableKdsKitchen && (
               <Link
                 href="/pos/kitchen"
-                className="rounded-lg bg-rose-600 px-3 py-1.5 font-bold text-white hover:bg-rose-700"
+                className="rounded-lg border border-rose-200 bg-white px-3 py-1.5 font-bold text-rose-700 hover:bg-rose-50"
               >
-                Chef KDS ({activeKitchenQueue.length}) →
+                Chef KDS →
               </Link>
-            </div>
+            )}
           </div>
-
-          {paidBanner && (
-            <div className="rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs font-extrabold text-emerald-800">
-              {paidBanner}
-            </div>
-          )}
-
-          {occupiedTables.length === 0 && activeKitchenQueue.length === 0 ? (
-            <p className="rounded-xl border border-dashed border-slate-200 py-4 text-center text-xs text-slate-400">
-              No active table bookings or kitchen orders right now — Waiter ke order punch karte hi yahan turant live dikhega.
-            </p>
-          ) : (
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
-              {occupiedTables
-                .filter((t) => {
-                  const q = custSearch.trim().toLowerCase();
-                  if (!q) return true;
-                  const kots =
-                    t.activeKots && t.activeKots.length > 0
-                      ? t.activeKots
-                      : t.activeKot
-                      ? [t.activeKot]
-                      : [];
-                  return (
-                    t.tableName.toLowerCase().includes(q) ||
-                    kots.some((k) =>
-                      (k.customerName || "").toLowerCase().includes(q)
-                    )
-                  );
-                })
-                .map((t) => {
-                  const kots =
-                    t.activeKots && t.activeKots.length > 0
-                      ? t.activeKots
-                      : t.activeKot
-                      ? [t.activeKot]
-                      : [];
-                  const total = kots.reduce((s, k) => s + k.totalAmount, 0);
-                  return (
-                    <div
-                      key={t.id}
-                      className="rounded-xl border border-amber-300 bg-amber-50/60 p-3 text-xs space-y-2"
-                    >
-                      <div className="flex items-center justify-between font-extrabold text-slate-900">
-                        <span>
-                          {t.tableName} ({t.areaName}) · {t.guestCount || t.capacity} Guests
-                        </span>
-                        <span className="text-emerald-700">{formatINR(total)}</span>
-                      </div>
-                      <div className="space-y-1.5">
-                        {kots.map((k) => (
-                          <div
-                            key={k.id}
-                            className="rounded-lg bg-white/95 px-2.5 py-2 text-[11px] space-y-1.5 border border-amber-200/70"
-                          >
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="truncate font-bold text-slate-900">
-                                {k.customerName} · {formatINR(k.totalAmount)}
-                              </span>
-                              <span
-                                className={`shrink-0 rounded-full px-1.5 py-0.5 text-[9.5px] font-extrabold ${
-                                  k.status === "READY"
-                                    ? "bg-emerald-100 text-emerald-800"
-                                    : "bg-amber-200 text-amber-900"
-                                }`}
-                              >
-                                {k.status}
-                              </span>
-                            </div>
-                            <div className="text-[10.5px] text-slate-600 truncate">
-                              {k.items.map((i) => `${i.qty}× ${i.productName}`).join(", ")}
-                            </div>
-                            <div className="grid grid-cols-3 gap-1">
-                              {(["CASH", "UPI", "CARD"] as const).map((pm) => (
-                                <button
-                                  key={pm}
-                                  type="button"
-                                  disabled={settlingKotId === k.id}
-                                  onClick={() => void settleDashboardKot(t, k, pm)}
-                                  className={`rounded-md py-1 text-[10px] font-extrabold text-white cursor-pointer disabled:opacity-50 ${
-                                    pm === "UPI"
-                                      ? "bg-indigo-600 hover:bg-indigo-700"
-                                      : pm === "CASH"
-                                      ? "bg-emerald-600 hover:bg-emerald-700"
-                                      : "bg-slate-800 hover:bg-slate-900"
-                                  }`}
-                                >
-                                  {pm} Done
-                                </button>
-                              ))}
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  );
-                })}
-            </div>
-          )}
-
-          {paidCounterHistory.length > 0 && (
-            <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-2 text-[11px]">
-              <span className="font-extrabold uppercase text-emerald-700">
-                Payment Done:
-              </span>
-              {paidCounterHistory.map((b) => (
-                <span
-                  key={b.invoiceNo}
-                  className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 font-bold text-emerald-800"
-                >
-                  ✓ {b.customerName} ({b.tableName}) · {b.paymentMode} · {formatINR(b.total)} · {b.invoiceNo}
-                </span>
-              ))}
-            </div>
-          )}
         </section>
       )}
 

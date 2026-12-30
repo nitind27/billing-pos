@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
@@ -65,14 +65,55 @@ export function PosDashboardClient({
   dueReminders = [],
 }: PosDashboardClientProps) {
   const offlineSync = useOfflineSync();
+  const [liveSummary, setLiveSummary] = useState(initialSummary);
+  const [liveLowStock, setLiveLowStock] = useState(initialLowStock);
+  const [liveRecent, setLiveRecent] = useState(initialRecent);
+
+  useEffect(() => {
+    setLiveSummary(initialSummary);
+    setLiveLowStock(initialLowStock);
+    setLiveRecent(initialRecent);
+  }, [initialSummary, initialLowStock, initialRecent]);
+
+  useEffect(() => {
+    let active = true;
+    const pullSummary = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      if (typeof navigator !== "undefined" && !navigator.onLine) return;
+      fetch("/api/pos/summary", { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (!active || !data?.summary) return;
+          setLiveSummary((prev) => ({ ...prev, ...data.summary }));
+          if (Array.isArray(data.lowStockProducts)) {
+            setLiveLowStock(data.lowStockProducts.slice(0, 10));
+          }
+          if (Array.isArray(data.recentInvoices)) {
+            setLiveRecent(data.recentInvoices.slice(0, 8));
+          }
+        })
+        .catch(() => {});
+    };
+    pullSummary();
+    const timer = setInterval(pullSummary, 4000);
+    const onFocus = () => pullSummary();
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onFocus);
+    return () => {
+      active = false;
+      clearInterval(timer);
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onFocus);
+    };
+  }, [store.id]);
 
   const { summary, lowStockProducts, recentInvoices } = useMemo(() => {
     const snap = offlineSync?.snapshot;
     if (!snap) {
       return {
-        summary: initialSummary,
-        lowStockProducts: initialLowStock,
-        recentInvoices: initialRecent,
+        summary: liveSummary,
+        lowStockProducts: liveLowStock,
+        recentInvoices: liveRecent,
       };
     }
 
@@ -83,9 +124,9 @@ export function PosDashboardClient({
       !offlineSync.online || offlineInvs.length > 0 || offlineSync.queue.length > 0;
     if (!shouldUseCached) {
       return {
-        summary: initialSummary,
-        lowStockProducts: initialLowStock,
-        recentInvoices: initialRecent,
+        summary: liveSummary,
+        lowStockProducts: liveLowStock,
+        recentInvoices: liveRecent,
       };
     }
 
@@ -101,7 +142,7 @@ export function PosDashboardClient({
 
     if (!offlineSync.online) {
       const todayPaid = snap.invoices.filter(
-        (i) => i.status === "PAID" && isToday(i.createdAt)
+        (i) => i.status === "PAID" && i.docType !== "ESTIMATE" && isToday(i.createdAt)
       );
       let sales = 0;
       let tax = 0;
@@ -138,34 +179,36 @@ export function PosDashboardClient({
     }
 
     // Online + un-synced offline bills: merge deltas onto server KPIs
-    const extraToday = offlineInvs.filter((i) => isToday(i.createdAt));
+    const extraToday = offlineInvs.filter(
+      (i) => i.docType !== "ESTIMATE" && isToday(i.createdAt)
+    );
     return {
       summary: {
-        ...initialSummary,
+        ...liveSummary,
         todaySales:
-          initialSummary.todaySales +
+          liveSummary.todaySales +
           extraToday.reduce((s, i) => s + i.grandTotal, 0),
-        todayBills: initialSummary.todayBills + extraToday.length,
+        todayBills: liveSummary.todayBills + extraToday.length,
         todayTax:
-          initialSummary.todayTax +
+          liveSummary.todayTax +
           extraToday.reduce((s, i) => s + i.taxAmount, 0),
         todayCreditGiven:
-          initialSummary.todayCreditGiven +
+          liveSummary.todayCreditGiven +
           extraToday.reduce((s, i) => s + i.dueAmount, 0),
         cashTotal:
-          initialSummary.cashTotal +
+          liveSummary.cashTotal +
           extraToday.reduce((s, i) => s + i.cashPaid, 0),
         upiTotal:
-          initialSummary.upiTotal +
+          liveSummary.upiTotal +
           extraToday.reduce((s, i) => s + i.upiPaid, 0),
         cardTotal:
-          initialSummary.cardTotal +
+          liveSummary.cardTotal +
           extraToday.reduce((s, i) => s + i.cardPaid, 0),
       },
-      lowStockProducts: initialLowStock,
-      recentInvoices: [...offlineInvs, ...initialRecent].slice(0, 8),
+      lowStockProducts: liveLowStock,
+      recentInvoices: [...offlineInvs, ...liveRecent].slice(0, 8),
     };
-  }, [offlineSync, initialSummary, initialLowStock, initialRecent]);
+  }, [offlineSync, liveSummary, liveLowStock, liveRecent]);
 
   return (
     <div className="h-full overflow-y-auto p-4 sm:p-6 space-y-6">
@@ -211,7 +254,10 @@ export function PosDashboardClient({
           </div>
         </div>
 
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+        <Link
+          href="/pos/invoices?range=TODAY"
+          className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs transition hover:border-indigo-400"
+        >
           <div className="flex items-center justify-between text-xs font-medium text-slate-500">
             <span>Today&apos;s Bills</span>
             <Receipt className="h-4 w-4 text-indigo-600" />
@@ -219,10 +265,10 @@ export function PosDashboardClient({
           <div className="mt-2 text-2xl font-extrabold text-slate-900 tabular-nums">
             {summary.todayBills}
           </div>
-          <div className="mt-0.5 text-[11px] text-slate-500">
-            Credit today: {formatINR(summary.todayCreditGiven)}
+          <div className="mt-0.5 text-[11px] font-semibold text-indigo-700">
+            View Today All Bills →
           </div>
-        </div>
+        </Link>
 
         <Link
           href="/pos/ledger"
@@ -269,41 +315,50 @@ export function PosDashboardClient({
 
       {/* Today's Payment Split */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <div className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+        <Link
+          href="/pos/invoices?range=TODAY&mode=CASH"
+          className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs transition hover:border-emerald-400"
+        >
           <div className="rounded-xl bg-emerald-50 p-3 text-emerald-700">
             <Banknote className="h-5 w-5" />
           </div>
           <div>
-            <div className="text-xs font-medium text-slate-500">Cash Drawer</div>
+            <div className="text-xs font-medium text-slate-500">Cash Drawer →</div>
             <div className="text-lg font-bold text-slate-900 tabular-nums">
               {formatINR(summary.cashTotal)}
             </div>
           </div>
-        </div>
+        </Link>
 
-        <div className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+        <Link
+          href="/pos/invoices?range=TODAY&mode=UPI"
+          className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs transition hover:border-indigo-400"
+        >
           <div className="rounded-xl bg-indigo-50 p-3 text-indigo-700">
             <QrCode className="h-5 w-5" />
           </div>
           <div>
-            <div className="text-xs font-medium text-slate-500">UPI / QR</div>
+            <div className="text-xs font-medium text-slate-500">UPI / QR →</div>
             <div className="text-lg font-bold text-slate-900 tabular-nums">
               {formatINR(summary.upiTotal)}
             </div>
           </div>
-        </div>
+        </Link>
 
-        <div className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+        <Link
+          href="/pos/invoices?range=TODAY&mode=CARD"
+          className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs transition hover:border-amber-400"
+        >
           <div className="rounded-xl bg-amber-50 p-3 text-amber-700">
             <CreditCard className="h-5 w-5" />
           </div>
           <div>
-            <div className="text-xs font-medium text-slate-500">Card / POS</div>
+            <div className="text-xs font-medium text-slate-500">Card / POS →</div>
             <div className="text-lg font-bold text-slate-900 tabular-nums">
               {formatINR(summary.cardTotal)}
             </div>
           </div>
-        </div>
+        </Link>
       </div>
 
       {/* Bottom Split: Recent Bills & Low Stock */}

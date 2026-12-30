@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { computeStoreAlerts } from "@/lib/alerts-service";
 import { resolveStoreCategoryMeta } from "@/lib/categories";
+import { extractInvoicePaidAmounts, getIstDayBounds } from "@/lib/date-ist";
 import { computeDaysRemaining } from "@/lib/format";
 import { ensureOfflineSyncTable } from "@/lib/offline-sync-server";
 import { requirePosContext } from "@/lib/pos-context";
@@ -22,12 +23,12 @@ export default async function PosHomePage() {
     redirect(catMeta.features.enableTablesKot ? "/pos/tables" : "/pos/billing");
   }
   await ensureOfflineSyncTable();
-  const startOfDay = new Date();
-  startOfDay.setHours(0, 0, 0, 0);
+  const { startOfDay } = getIstDayBounds();
 
   const [
     todayInvoices,
     todayExpenses,
+    todayReturns,
     totalProducts,
     allActiveProducts,
     recentInvoices,
@@ -45,6 +46,8 @@ export default async function PosHomePage() {
       select: {
         grandTotal: true,
         taxAmount: true,
+        paidAmount: true,
+        paymentMode: true,
         cashPaid: true,
         upiPaid: true,
         cardPaid: true,
@@ -57,6 +60,10 @@ export default async function PosHomePage() {
         spentAt: { gte: startOfDay },
       },
       select: { amount: true },
+    }),
+    prisma.returnExchange.findMany({
+      where: { storeId: store.id, createdAt: { gte: startOfDay } },
+      select: { netAmount: true, settlementMode: true },
     }),
     prisma.product.count({ where: { storeId: store.id, isActive: true } }),
     prisma.product.findMany({
@@ -97,11 +104,21 @@ export default async function PosHomePage() {
   for (const inv of todayInvoices) {
     todaySales += Number(inv.grandTotal);
     todayTax += Number(inv.taxAmount);
-    cashTotal += Number(inv.cashPaid);
-    upiTotal += Number(inv.upiPaid);
-    cardTotal += Number(inv.cardPaid);
+    const paid = extractInvoicePaidAmounts(inv);
+    cashTotal += paid.cash;
+    upiTotal += paid.upi;
+    cardTotal += paid.card;
   }
 
+  let cashRefunds = 0;
+  let cashExchangeIn = 0;
+  for (const r of todayReturns) {
+    const net = Number(r.netAmount);
+    if (r.settlementMode === "CASH") {
+      if (net < 0) cashRefunds += Math.abs(net);
+      else if (net > 0) cashExchangeIn += net;
+    }
+  }
   const cashExpenses = todayExpenses.reduce((s, e) => s + Number(e.amount), 0);
   const lowStock = allActiveProducts.filter(
     (p) => Number(p.stockQty) <= Number(p.lowStockAt)
@@ -126,7 +143,9 @@ export default async function PosHomePage() {
         cashTotal,
         upiTotal,
         cardTotal,
-        netCashInDrawer: cashTotal - cashExpenses,
+        netCashInDrawer: Number(
+          (cashTotal + cashExchangeIn - cashRefunds - cashExpenses).toFixed(2)
+        ),
         totalProducts,
         lowStockCount: lowStock.length,
         expiredCount: alerts.counts.expired,

@@ -137,3 +137,114 @@ export function computeInvoiceSavings(invoice: {
     totalSaved,
   };
 }
+
+export function isGroceryStoreCategory(store?: {
+  businessCategoryCode?: string | null;
+  category?: string | null;
+} | null): boolean {
+  const code = (store?.businessCategoryCode || store?.category || "")
+    .trim()
+    .toUpperCase();
+  return code === "GROCERY" || code === "GROCERY_KIRANA";
+}
+
+export function computeItemCustomerSaving(
+  item: {
+    qty: number;
+    mrp?: number | null;
+    unitPrice: number;
+    discountPct?: number | null;
+  },
+  invoiceSubtotal = 0,
+  invoiceDiscountAmount = 0
+): { mrpOff: number; discountOff: number; totalSaved: number; effectiveMrp: number } {
+  const qty = Number(item.qty) || 0;
+  const rate = Number(item.unitPrice) || 0;
+  const effectiveMrp = Math.max(Number(item.mrp) || 0, rate);
+  const discPct = Math.min(100, Math.max(0, Number(item.discountPct) || 0));
+  const mrpOff = Math.max(0, effectiveMrp - rate) * qty;
+  const gross = rate * qty;
+  const itemDiscOff = gross * (discPct / 100);
+  const netBeforeBillDisc = Math.max(0, gross - itemDiscOff);
+  const billShare =
+    invoiceSubtotal > 0 && invoiceDiscountAmount > 0
+      ? invoiceDiscountAmount * (netBeforeBillDisc / invoiceSubtotal)
+      : 0;
+  const discountOff = Number((itemDiscOff + billShare).toFixed(2));
+  const totalSaved = Number((mrpOff + discountOff).toFixed(2));
+  return {
+    mrpOff: Number(mrpOff.toFixed(2)),
+    discountOff,
+    totalSaved,
+    effectiveMrp,
+  };
+}
+
+export interface GstBreakupRow {
+  gstRate: number;
+  taxableValue: number;
+  cgst: number;
+  sgst: number;
+  netAmount: number;
+}
+
+export function computeGroceryGstBreakup(invoice: {
+  taxAmount?: number | null;
+  grandTotal: number;
+  roundOff?: number | null;
+  items: Array<{
+    gstRate?: number | null;
+    taxAmount?: number | null;
+    lineTotal: number;
+  }>;
+}): { rows: GstBreakupRow[]; totals: GstBreakupRow } {
+  const buckets = new Map<number, { tax: number; net: number }>();
+  let rawTaxSum = 0;
+  let rawNetSum = 0;
+
+  for (const item of invoice.items) {
+    const rate = Math.max(0, Number(item.gstRate) || 0);
+    const tax = Math.max(0, Number(item.taxAmount) || 0);
+    const net = Math.max(0, Number(item.lineTotal) || 0);
+    const prev = buckets.get(rate) ?? { tax: 0, net: 0 };
+    buckets.set(rate, { tax: prev.tax + tax, net: prev.net + net });
+    rawTaxSum += tax;
+    rawNetSum += net;
+  }
+
+  const targetTax = Math.max(0, Number(invoice.taxAmount) || 0);
+  const targetNet = Math.max(0, Number(invoice.grandTotal) - (Number(invoice.roundOff) || 0));
+  const taxScale = rawTaxSum > 0.001 && targetTax > 0 ? targetTax / rawTaxSum : 1;
+  const netScale = rawNetSum > 0.001 ? targetNet / rawNetSum : 1;
+
+  const rows: GstBreakupRow[] = Array.from(buckets.entries())
+    .sort((a, b) => a[0] - b[0])
+    .filter(([rate, val]) => rate > 0 || val.net > 0)
+    .map(([rate, val]) => {
+      const scaledNet = Number((val.net * netScale).toFixed(2));
+      const scaledTax = Number((val.tax * taxScale).toFixed(2));
+      const cgst = Number((scaledTax / 2).toFixed(2));
+      const sgst = Number((scaledTax - cgst).toFixed(2));
+      const taxableValue = Number(Math.max(0, scaledNet - scaledTax).toFixed(2));
+      return {
+        gstRate: rate,
+        taxableValue,
+        cgst,
+        sgst,
+        netAmount: scaledNet,
+      };
+    });
+
+  const totals = rows.reduce<GstBreakupRow>(
+    (acc, r) => ({
+      gstRate: 0,
+      taxableValue: Number((acc.taxableValue + r.taxableValue).toFixed(2)),
+      cgst: Number((acc.cgst + r.cgst).toFixed(2)),
+      sgst: Number((acc.sgst + r.sgst).toFixed(2)),
+      netAmount: Number((acc.netAmount + r.netAmount).toFixed(2)),
+    }),
+    { gstRate: 0, taxableValue: 0, cgst: 0, sgst: 0, netAmount: 0 }
+  );
+
+  return { rows, totals };
+}

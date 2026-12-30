@@ -1,4 +1,4 @@
-import { KitchenOrdersClient } from "@/components/KitchenOrdersClient";
+import { LiveOrdersListClient } from "@/components/LiveOrdersListClient";
 import { ModuleDisabledCard } from "@/components/ModuleDisabledCard";
 import { resolveStoreCategoryMeta } from "@/lib/categories";
 import { ensureOfflineSyncTable } from "@/lib/offline-sync-server";
@@ -9,21 +9,26 @@ import { serializeKitchenOrder, serializeProduct } from "@/lib/serializers";
 export default async function PosOnlineOrdersPage() {
   const { session, store, businessCategories } = await requirePosContext();
   const catMeta = resolveStoreCategoryMeta(store, businessCategories);
-  if (!catMeta.features.enableOnlineOrders) {
+  const f = catMeta.features;
+  if (!f.enableOnlineOrders && !f.enableTablesKot && !f.enableKdsKitchen) {
     return (
       <ModuleDisabledCard
-        moduleName="Online Orders & Bookings"
+        moduleName="Live Orders & Bookings"
         categoryName={catMeta.label}
       />
     );
   }
   await ensureOfflineSyncTable();
 
-  const [orders, products] = await Promise.all([
+  const [orders, rawTables, products] = await Promise.all([
     prisma.kitchenOrder.findMany({
       where: { storeId: store.id },
       orderBy: { createdAt: "desc" },
-      take: 80,
+      take: 150,
+    }),
+    prisma.diningTable.findMany({
+      where: { storeId: store.id },
+      orderBy: [{ areaName: "asc" }, { tableName: "asc" }],
     }),
     prisma.product.findMany({
       where: { storeId: store.id, isActive: true, isRawMaterial: false },
@@ -32,11 +37,25 @@ export default async function PosOnlineOrdersPage() {
     }),
   ]);
 
+  const tables = rawTables.map((t) => ({
+    id: t.id,
+    storeId: t.storeId,
+    tableName: t.tableName,
+    areaName: t.areaName,
+    capacity: t.capacity,
+    guestCount: t.guestCount,
+    status: t.status as "VACANT" | "OCCUPIED" | "PRINTED",
+    currentKotId: t.currentKotId,
+    notes: t.notes ?? null,
+    activeKot: null,
+    activeKots: [],
+  }));
+
   return (
-    <KitchenOrdersClient
+    <LiveOrdersListClient
       initialOrders={orders.map(serializeKitchenOrder)}
+      initialTables={tables}
       catalogProducts={products.map(serializeProduct)}
-      initialTab="ONLINE"
       userRole={session.role}
     />
   );

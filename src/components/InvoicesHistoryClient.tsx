@@ -1,8 +1,26 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
-import { ArrowLeftRight, Ban, BookOpen, Eye, Printer, RefreshCw, Search, Trash2 } from "lucide-react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useMemo, useState } from "react";
+import {
+  ArrowLeftRight,
+  Ban,
+  Banknote,
+  BookOpen,
+  Calendar,
+  ChevronDown,
+  ChevronUp,
+  CreditCard,
+  Eye,
+  Printer,
+  QrCode,
+  ReceiptText,
+  RefreshCw,
+  Search,
+  Trash2,
+  UtensilsCrossed,
+} from "lucide-react";
 import type { InvoiceDTO, StoreDTO } from "@/types/pos";
 import { formatDateTime, formatINR } from "@/lib/format";
 import { InvoiceReceiptModal } from "@/components/InvoiceReceiptModal";
@@ -11,34 +29,107 @@ import { ConfirmModal } from "@/components/ConfirmModal";
 
 import { useOfflineSync } from "@/components/OfflineSyncProvider";
 
+type DateRangeKey = "TODAY" | "YESTERDAY" | "7D" | "ALL" | "CUSTOM";
+
+function isThaliOrCombo(name: string, category?: string): boolean {
+  const text = `${name} ${category ?? ""}`.toLowerCase();
+  return (
+    text.includes("thali") ||
+    text.includes("combo") ||
+    text.includes("platter") ||
+    text.includes("meal")
+  );
+}
+
+function UrlQueryFilterSync({
+  onApply,
+}: {
+  onApply: (range?: DateRangeKey, mode?: string) => void;
+}) {
+  const searchParams = useSearchParams();
+  const rangeParam = searchParams.get("range");
+  const modeParam = searchParams.get("mode");
+  useEffect(() => {
+    if (!rangeParam && !modeParam) return;
+    const validRange: DateRangeKey | undefined =
+      rangeParam === "TODAY" ||
+      rangeParam === "YESTERDAY" ||
+      rangeParam === "7D" ||
+      rangeParam === "ALL"
+        ? rangeParam
+        : undefined;
+    const validMode =
+      modeParam && ["ALL", "CASH", "UPI", "CARD", "SPLIT", "CREDIT"].includes(modeParam.toUpperCase())
+        ? modeParam.toUpperCase()
+        : undefined;
+    onApply(validRange, validMode);
+  }, [rangeParam, modeParam, onApply]);
+  return null;
+}
+
 interface InvoicesHistoryClientProps {
   store: StoreDTO;
   initialInvoices: InvoiceDTO[];
+  catalogMeta?: Array<{ id: string; name: string; category: string }>;
 }
 
 export function InvoicesHistoryClient({
   store,
   initialInvoices,
+  catalogMeta = [],
 }: InvoicesHistoryClientProps) {
   const offlineSync = useOfflineSync();
   const [invoices, setInvoices] = useState<InvoiceDTO[]>(initialInvoices);
   const [search, setSearch] = useState("");
+  const [dateRange, setDateRange] = useState<DateRangeKey>("ALL");
+  const [customDate, setCustomDate] = useState("");
   const [modeFilter, setModeFilter] = useState("ALL");
+  const [itemFilter, setItemFilter] = useState("ALL");
   const [payStatusFilter, setPayStatusFilter] = useState("ALL");
   const [statusFilter, setStatusFilter] = useState("ALL");
+  const [showItemBreakdown, setShowItemBreakdown] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [actionMsg, setActionMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [deletedIds, setDeletedIds] = useState<string[]>([]);
-  const [selectedInvoice, setSelectedInvoice] = useState<InvoiceDTO | null>(
-    null
-  );
-  const [returnTargetInvoice, setReturnTargetInvoice] =
-    useState<InvoiceDTO | null>(null);
+  const [selectedInvoice, setSelectedInvoice] = useState<InvoiceDTO | null>(null);
+  const [returnTargetInvoice, setReturnTargetInvoice] = useState<InvoiceDTO | null>(null);
   const [returnModalOpen, setReturnModalOpen] = useState(false);
   const [voidTarget, setVoidTarget] = useState<InvoiceDTO | null>(null);
   const [voiding, setVoiding] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<InvoiceDTO | null>(null);
   const [deleting, setDeleting] = useState(false);
+
+  const handleUrlSync = useMemo(
+    () => (range?: DateRangeKey, mode?: string) => {
+      if (range) setDateRange(range);
+      if (mode) setModeFilter(mode);
+    },
+    []
+  );
+
+  const productCategoryMap = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const p of catalogMeta) {
+      map.set(p.id, p.category);
+      map.set(p.name.trim().toLowerCase(), p.category);
+    }
+    for (const p of offlineSync?.snapshot?.products ?? []) {
+      map.set(p.id, p.category);
+      map.set(p.name.trim().toLowerCase(), p.category);
+    }
+    return map;
+  }, [catalogMeta, offlineSync?.snapshot?.products]);
+
+  const categoryOptions = useMemo(() => {
+    const set = new Set<string>();
+    for (const p of catalogMeta) {
+      if (p.category?.trim()) set.add(p.category.trim());
+    }
+    for (const p of offlineSync?.snapshot?.products ?? []) {
+      if (p.category?.trim()) set.add(p.category.trim());
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [catalogMeta, offlineSync?.snapshot?.products]);
 
   const mergedInvoices = useMemo(() => {
     const deletedSet = new Set(deletedIds);
@@ -62,8 +153,32 @@ export function InvoicesHistoryClient({
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
+    const now = new Date();
+    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const yesterdayStart = todayStart - 86400000;
+    const sevenDaysStart = todayStart - 6 * 86400000;
+
     return mergedInvoices.filter((inv) => {
-      if (modeFilter !== "ALL" && inv.paymentMode !== modeFilter) return false;
+      if (dateRange !== "ALL") {
+        const d = new Date(inv.createdAt);
+        const ts = d.getTime();
+        if (dateRange === "TODAY" && ts < todayStart) return false;
+        if (dateRange === "YESTERDAY" && (ts < yesterdayStart || ts >= todayStart)) return false;
+        if (dateRange === "7D" && ts < sevenDaysStart) return false;
+        if (dateRange === "CUSTOM" && customDate) {
+          const ymd = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+          if (ymd !== customDate) return false;
+        }
+      }
+
+      if (modeFilter !== "ALL") {
+        const matchesPaidSplit =
+          (modeFilter === "CASH" && inv.cashPaid > 0) ||
+          (modeFilter === "UPI" && inv.upiPaid > 0) ||
+          (modeFilter === "CARD" && inv.cardPaid > 0);
+        if (inv.paymentMode !== modeFilter && !matchesPaidSplit) return false;
+      }
+
       if (statusFilter === "CANCELLED") {
         if (inv.status !== "CANCELLED") return false;
       } else if (statusFilter === "ACTIVE") {
@@ -71,14 +186,109 @@ export function InvoicesHistoryClient({
       }
       if (payStatusFilter !== "ALL" && inv.paymentStatus !== payStatusFilter)
         return false;
+
+      if (itemFilter !== "ALL") {
+        const matchesItem = inv.items.some((it) => {
+          const cat =
+            (it.productId ? productCategoryMap.get(it.productId) : undefined) ??
+            productCategoryMap.get(it.productName.trim().toLowerCase()) ??
+            "";
+          if (itemFilter === "THALI") return isThaliOrCombo(it.productName, cat);
+          if (itemFilter === "SINGLE") return !isThaliOrCombo(it.productName, cat);
+          return cat === itemFilter;
+        });
+        if (!matchesItem) return false;
+      }
+
       if (!q) return true;
       return (
         inv.invoiceNo.toLowerCase().includes(q) ||
         inv.customerName.toLowerCase().includes(q) ||
-        (inv.customerPhone ?? "").toLowerCase().includes(q)
+        (inv.customerPhone ?? "").toLowerCase().includes(q) ||
+        (inv.tableName ?? "").toLowerCase().includes(q) ||
+        (inv.kotNo ?? "").toLowerCase().includes(q) ||
+        inv.items.some((it) => it.productName.toLowerCase().includes(q))
       );
     });
-  }, [mergedInvoices, search, modeFilter, payStatusFilter, statusFilter]);
+  }, [
+    mergedInvoices,
+    dateRange,
+    customDate,
+    search,
+    modeFilter,
+    itemFilter,
+    payStatusFilter,
+    statusFilter,
+    productCategoryMap,
+  ]);
+
+  const breakdown = useMemo(() => {
+    const active = filtered.filter((i) => i.status !== "CANCELLED");
+    let totalSales = 0;
+    let cashTotal = 0;
+    let upiTotal = 0;
+    let cardTotal = 0;
+    let creditDue = 0;
+    let thaliQty = 0;
+    let thaliAmount = 0;
+    let singleQty = 0;
+    let singleAmount = 0;
+    const itemMap = new Map<
+      string,
+      { name: string; category: string; unit: string; qty: number; amount: number; isThali: boolean }
+    >();
+
+    for (const inv of active) {
+      totalSales += inv.grandTotal;
+      cashTotal += inv.cashPaid;
+      upiTotal += inv.upiPaid;
+      cardTotal += inv.cardPaid;
+      creditDue += inv.dueAmount;
+      for (const it of inv.items) {
+        const cat =
+          (it.productId ? productCategoryMap.get(it.productId) : undefined) ??
+          productCategoryMap.get(it.productName.trim().toLowerCase()) ??
+          "General";
+        const thali = isThaliOrCombo(it.productName, cat);
+        if (thali) {
+          thaliQty += it.qty;
+          thaliAmount += it.lineTotal;
+        } else {
+          singleQty += it.qty;
+          singleAmount += it.lineTotal;
+        }
+        const key = it.productName.trim().toLowerCase();
+        const prev = itemMap.get(key);
+        if (prev) {
+          prev.qty += it.qty;
+          prev.amount += it.lineTotal;
+        } else {
+          itemMap.set(key, {
+            name: it.productName,
+            category: cat,
+            unit: it.unit || "pcs",
+            qty: it.qty,
+            amount: it.lineTotal,
+            isThali: thali,
+          });
+        }
+      }
+    }
+    const itemsSold = Array.from(itemMap.values()).sort((a, b) => b.amount - a.amount);
+    return {
+      billCount: active.length,
+      totalSales,
+      cashTotal,
+      upiTotal,
+      cardTotal,
+      creditDue,
+      thaliQty,
+      thaliAmount,
+      singleQty,
+      singleAmount,
+      itemsSold,
+    };
+  }, [filtered, productCategoryMap]);
 
   async function refreshLiveInvoices() {
     setRefreshing(true);
@@ -191,14 +401,17 @@ export function InvoicesHistoryClient({
 
   return (
     <div className="flex h-full flex-col overflow-hidden">
+      <Suspense fallback={null}>
+        <UrlQueryFilterSync onApply={handleUrlSync} />
+      </Suspense>
       <div className="shrink-0 space-y-3 border-b border-slate-200 bg-white px-4 py-3.5 sm:px-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h1 className="text-lg font-bold text-slate-900">
-              Bills &amp; Invoices History
+              {dateRange === "TODAY" ? "Today All Bills & Sold Summary" : "Bills & Invoices History"}
             </h1>
             <p className="text-xs text-slate-500">
-              View, reprint 80mm thermal / A4 tax invoices, check partial payments, or cancel bills
+              Cash, UPI, Card, Thali/Category filters &amp; daily sold item breakdown with 1-click thermal / A4 reprint
             </p>
           </div>
           <div className="flex items-center gap-3">
@@ -236,6 +449,56 @@ export function InvoicesHistoryClient({
           </div>
         </div>
 
+        {/* Date Range Pills + Multi-Filter Row */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          {(
+            [
+              { key: "TODAY", label: "Today Bills" },
+              { key: "YESTERDAY", label: "Yesterday" },
+              { key: "7D", label: "Last 7 Days" },
+              { key: "ALL", label: "All Dates" },
+            ] as const
+          ).map((d) => (
+            <button
+              key={d.key}
+              type="button"
+              onClick={() => {
+                setDateRange(d.key);
+                setCustomDate("");
+              }}
+              className={`rounded-lg px-2.5 py-1 text-xs font-bold cursor-pointer ${
+                dateRange === d.key
+                  ? "bg-slate-900 text-white"
+                  : "border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
+              }`}
+            >
+              {d.label}
+            </button>
+          ))}
+          <label className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-semibold text-slate-600">
+            <Calendar className="h-3 w-3" />
+            <input
+              type="date"
+              value={customDate}
+              onChange={(e) => {
+                setCustomDate(e.target.value);
+                setDateRange(e.target.value ? "CUSTOM" : "ALL");
+              }}
+              className="bg-transparent text-xs outline-none"
+            />
+          </label>
+
+          <button
+            type="button"
+            onClick={() => setShowItemBreakdown((v) => !v)}
+            className="ml-auto inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-800 hover:bg-emerald-100 cursor-pointer"
+          >
+            <UtensilsCrossed className="h-3.5 w-3.5" />
+            {dateRange === "TODAY" ? "Aaj Kya Kitna Becha" : "Items Sold Breakdown"} ({breakdown.itemsSold.length})
+            {showItemBreakdown ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+          </button>
+        </div>
+
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative flex-1 min-w-[220px]">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
@@ -243,7 +506,7 @@ export function InvoicesHistoryClient({
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search by Bill No, customer name, or phone..."
+              placeholder="Search Bill #, Customer Name, Table #, Phone, or Item/Thali..."
               className="w-full rounded-lg border border-slate-300 bg-slate-50 py-2 pl-9 pr-3 text-xs text-slate-900 outline-none focus:border-emerald-600 focus:bg-white"
             />
           </div>
@@ -253,12 +516,27 @@ export function InvoicesHistoryClient({
             onChange={(e) => setModeFilter(e.target.value)}
             className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 outline-none"
           >
-            <option value="ALL">All Modes</option>
+            <option value="ALL">All Pay Modes</option>
             <option value="CASH">Cash</option>
             <option value="UPI">UPI</option>
             <option value="CARD">Card</option>
             <option value="SPLIT">Split</option>
             <option value="CREDIT">Credit</option>
+          </select>
+
+          <select
+            value={itemFilter}
+            onChange={(e) => setItemFilter(e.target.value)}
+            className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 outline-none"
+          >
+            <option value="ALL">All Items &amp; Thalis</option>
+            <option value="THALI">Thali / Combo / Meal</option>
+            <option value="SINGLE">Single Items Only</option>
+            {categoryOptions.map((cat) => (
+              <option key={cat} value={cat}>
+                Category: {cat}
+              </option>
+            ))}
           </select>
 
           <select
@@ -282,6 +560,130 @@ export function InvoicesHistoryClient({
             <option value="DUE">Full Due</option>
           </select>
         </div>
+
+        {/* Live Filtered Collection & Thali/Item Summary Strip */}
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+          <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2">
+            <div className="flex items-center gap-1 text-[10px] font-bold uppercase text-slate-500">
+              <ReceiptText className="h-3 w-3 text-slate-600" />
+              Active Bills ({breakdown.billCount})
+            </div>
+            <div className="text-sm font-black text-slate-900 tabular-nums">
+              {formatINR(breakdown.totalSales)}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setModeFilter((m) => (m === "CASH" ? "ALL" : "CASH"))}
+            className={`rounded-xl border px-3 py-2 text-left cursor-pointer ${
+              modeFilter === "CASH" ? "border-emerald-500 bg-emerald-50" : "border-slate-200 bg-white"
+            }`}
+          >
+            <div className="flex items-center gap-1 text-[10px] font-bold uppercase text-emerald-700">
+              <Banknote className="h-3 w-3" /> Cash
+            </div>
+            <div className="text-sm font-black text-emerald-800 tabular-nums">
+              {formatINR(breakdown.cashTotal)}
+            </div>
+          </button>
+          <button
+            type="button"
+            onClick={() => setModeFilter((m) => (m === "UPI" ? "ALL" : "UPI"))}
+            className={`rounded-xl border px-3 py-2 text-left cursor-pointer ${
+              modeFilter === "UPI" ? "border-indigo-500 bg-indigo-50" : "border-slate-200 bg-white"
+            }`}
+          >
+            <div className="flex items-center gap-1 text-[10px] font-bold uppercase text-indigo-700">
+              <QrCode className="h-3 w-3" /> UPI QR
+            </div>
+            <div className="text-sm font-black text-indigo-800 tabular-nums">
+              {formatINR(breakdown.upiTotal)}
+            </div>
+          </button>
+          <button
+            type="button"
+            onClick={() => setModeFilter((m) => (m === "CARD" ? "ALL" : "CARD"))}
+            className={`rounded-xl border px-3 py-2 text-left cursor-pointer ${
+              modeFilter === "CARD" ? "border-sky-500 bg-sky-50" : "border-slate-200 bg-white"
+            }`}
+          >
+            <div className="flex items-center gap-1 text-[10px] font-bold uppercase text-sky-700">
+              <CreditCard className="h-3 w-3" /> Card
+            </div>
+            <div className="text-sm font-black text-sky-800 tabular-nums">
+              {formatINR(breakdown.cardTotal)}
+            </div>
+          </button>
+          <button
+            type="button"
+            onClick={() => setItemFilter((f) => (f === "THALI" ? "ALL" : "THALI"))}
+            className={`rounded-xl border px-3 py-2 text-left cursor-pointer ${
+              itemFilter === "THALI" ? "border-amber-500 bg-amber-50" : "border-amber-200 bg-amber-50/40"
+            }`}
+          >
+            <div className="text-[10px] font-bold uppercase text-amber-800">
+              Thali / Combo ({Number(breakdown.thaliQty.toFixed(1))})
+            </div>
+            <div className="text-sm font-black text-amber-900 tabular-nums">
+              {formatINR(breakdown.thaliAmount)}
+            </div>
+          </button>
+          <button
+            type="button"
+            onClick={() => setItemFilter((f) => (f === "SINGLE" ? "ALL" : "SINGLE"))}
+            className={`rounded-xl border px-3 py-2 text-left cursor-pointer ${
+              itemFilter === "SINGLE" ? "border-slate-800 bg-slate-100" : "border-slate-200 bg-white"
+            }`}
+          >
+            <div className="text-[10px] font-bold uppercase text-slate-600">
+              Other Items ({Number(breakdown.singleQty.toFixed(1))})
+            </div>
+            <div className="text-sm font-black text-slate-900 tabular-nums">
+              {formatINR(breakdown.singleAmount)}
+            </div>
+          </button>
+        </div>
+
+        {showItemBreakdown && (
+          <div className="max-h-48 overflow-y-auto rounded-xl border border-emerald-200 bg-emerald-50/40 p-3">
+            <div className="mb-2 flex items-center justify-between text-xs font-extrabold text-slate-800">
+              <span>Sold Items Breakdown (Click any item to filter bills)</span>
+              {search && (
+                <button
+                  type="button"
+                  onClick={() => setSearch("")}
+                  className="text-[11px] font-bold text-rose-600 hover:underline cursor-pointer"
+                >
+                  Clear Filter
+                </button>
+              )}
+            </div>
+            {breakdown.itemsSold.length === 0 ? (
+              <div className="text-xs text-slate-500">No sold items in current filter.</div>
+            ) : (
+              <div className="flex flex-wrap gap-1.5">
+                {breakdown.itemsSold.map((it) => (
+                  <button
+                    key={it.name}
+                    type="button"
+                    onClick={() => setSearch(it.name)}
+                    className={`rounded-lg border px-2.5 py-1 text-left text-[11px] font-bold cursor-pointer ${
+                      it.isThali
+                        ? "border-amber-300 bg-amber-100/80 text-amber-950"
+                        : "border-slate-200 bg-white text-slate-800 hover:border-emerald-400"
+                    }`}
+                  >
+                    <span>{it.name}</span>{" "}
+                    <span className="text-emerald-700">
+                      × {Number(it.qty.toFixed(2))} {it.unit}
+                    </span>{" "}
+                    <span className="text-slate-500">({formatINR(it.amount)})</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
 
         {actionMsg && (
           <div

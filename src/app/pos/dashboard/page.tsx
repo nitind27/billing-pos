@@ -1,5 +1,6 @@
 import { requirePosContext } from "@/lib/pos-context";
 import { computeStoreAlerts } from "@/lib/alerts-service";
+import { extractInvoicePaidAmounts, getIstDayBounds } from "@/lib/date-ist";
 import { prisma } from "@/lib/prisma";
 import {
   serializeInvoice,
@@ -10,12 +11,11 @@ import { PosDashboardClient } from "@/components/PosDashboardClient";
 
 export default async function PosDashboardPage() {
   const { store } = await requirePosContext();
-  const startOfDay = new Date();
-  startOfDay.setHours(0, 0, 0, 0);
+  const { startOfDay } = getIstDayBounds();
   const next7Days = new Date(Date.now() + 7 * 86400000);
 
   const [
-    todayAgg,
+    todayInvoices,
     totalProducts,
     allActiveProducts,
     recentInvoices,
@@ -23,18 +23,19 @@ export default async function PosDashboardPage() {
     alerts,
     dueReminders,
   ] = await Promise.all([
-    prisma.invoice.aggregate({
+    prisma.invoice.findMany({
       where: {
         storeId: store.id,
-        status: "PAID",
+        status: { not: "CANCELLED" },
         docType: "TAX_INVOICE",
         createdAt: { gte: startOfDay },
       },
-      _count: { id: true },
-      _sum: {
+      select: {
         grandTotal: true,
         taxAmount: true,
         dueAmount: true,
+        paidAmount: true,
+        paymentMode: true,
         cashPaid: true,
         upiPaid: true,
         cardPaid: true,
@@ -72,6 +73,22 @@ export default async function PosDashboardPage() {
     }),
   ]);
 
+  let todaySales = 0;
+  let todayTax = 0;
+  let todayCreditGiven = 0;
+  let cashTotal = 0;
+  let upiTotal = 0;
+  let cardTotal = 0;
+  for (const inv of todayInvoices) {
+    todaySales += Number(inv.grandTotal);
+    todayTax += Number(inv.taxAmount);
+    todayCreditGiven += Number(inv.dueAmount);
+    const paid = extractInvoicePaidAmounts(inv);
+    cashTotal += paid.cash;
+    upiTotal += paid.upi;
+    cardTotal += paid.card;
+  }
+
   const lowStock = allActiveProducts.filter(
     (p) => Number(p.stockQty) <= Number(p.lowStockAt)
   );
@@ -80,14 +97,14 @@ export default async function PosDashboardPage() {
     <PosDashboardClient
       store={store}
       summary={{
-        todaySales: Number(todayAgg._sum.grandTotal ?? 0),
-        todayBills: todayAgg._count.id,
-        todayTax: Number(todayAgg._sum.taxAmount ?? 0),
-        todayCreditGiven: Number(todayAgg._sum.dueAmount ?? 0),
+        todaySales,
+        todayBills: todayInvoices.length,
+        todayTax,
+        todayCreditGiven,
         totalReceivableDue: Number(customerAgg._sum.balanceDue ?? 0),
-        cashTotal: Number(todayAgg._sum.cashPaid ?? 0),
-        upiTotal: Number(todayAgg._sum.upiPaid ?? 0),
-        cardTotal: Number(todayAgg._sum.cardPaid ?? 0),
+        cashTotal,
+        upiTotal,
+        cardTotal,
         totalProducts,
         lowStockCount: alerts.counts.lowAndOutOfStock,
         expiring25Count: alerts.counts.expired + alerts.counts.expiring25Days,

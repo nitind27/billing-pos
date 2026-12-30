@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getEffectiveStoreId, getSession } from "@/lib/auth";
 import { checkStoreModulePermission } from "@/lib/business-categories-server";
+import { extractInvoicePaidAmounts, getIstDayBounds } from "@/lib/date-ist";
 import { ensureOfflineSyncTable } from "@/lib/offline-sync-server";
 import { prisma } from "@/lib/prisma";
 
@@ -23,8 +24,7 @@ export async function GET(request: Request) {
   const days = Math.min(365, Math.max(1, Number(searchParams.get("days") ?? 30) || 30));
   const since = new Date(Date.now() - days * 86400000);
 
-  const todayStart = new Date();
-  todayStart.setHours(0, 0, 0, 0);
+  const { startOfDay: todayStart } = getIstDayBounds();
 
   const [expenses, todayInvoices, todayReturns] = await Promise.all([
     prisma.expense.findMany({
@@ -39,7 +39,14 @@ export async function GET(request: Request) {
         docType: "TAX_INVOICE",
         createdAt: { gte: todayStart },
       },
-      select: { cashPaid: true, upiPaid: true, cardPaid: true },
+      select: {
+        paymentMode: true,
+        grandTotal: true,
+        paidAmount: true,
+        cashPaid: true,
+        upiPaid: true,
+        cardPaid: true,
+      },
     }),
     prisma.returnExchange.findMany({
       where: { storeId, createdAt: { gte: todayStart } },
@@ -50,8 +57,9 @@ export async function GET(request: Request) {
   let todayCashIn = 0;
   let todayUpiIn = 0;
   for (const inv of todayInvoices) {
-    todayCashIn += Number(inv.cashPaid);
-    todayUpiIn += Number(inv.upiPaid);
+    const paid = extractInvoicePaidAmounts(inv);
+    todayCashIn += paid.cash;
+    todayUpiIn += paid.upi;
   }
   let todayCashRefunds = 0;
   for (const r of todayReturns) {

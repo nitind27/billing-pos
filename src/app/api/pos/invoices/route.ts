@@ -43,7 +43,7 @@ export async function GET(request: Request) {
         : {}),
     },
     orderBy: { createdAt: "desc" },
-    take: 100,
+    take: 250,
     include: {
       items: true,
       cashier: { select: { name: true } },

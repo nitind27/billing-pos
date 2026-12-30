@@ -670,7 +670,7 @@ function Convert-BitmapToMonoBytes($bmp, [bool]$blackIsOne) {
       for ($x = 0; $x -lt $width; $x++) {
         $i = ($y * $stride) + ($x * 3)
         $sum = [int]$raw[$i] + [int]$raw[$i + 1] + [int]$raw[$i + 2]
-        if ($sum -lt 595) {
+        if ($sum -lt 645) {
           $byteIndex = ($y * $widthBytes) + [int][Math]::Floor($x / 8)
           $bit = 7 - ($x % 8)
           if ($blackIsOne) {
@@ -804,10 +804,21 @@ function Invoke-BridgePrint($job) {
       $gdiLogoBmp = New-Object System.Drawing.Bitmap($tmpLogo)
       $tmpLogo.Dispose()
       $lMs.Dispose()
-      $maxW = [float][Math]::Max(48, $paperW - 20)
-      $scale = [Math]::Min(1.0, [Math]::Min(($maxW / [double][Math]::Max(1, $gdiLogoBmp.Width)), (48.0 / [double][Math]::Max(1, $gdiLogoBmp.Height))))
-      $gdiLogoW = [float]([Math]::Max(18, $gdiLogoBmp.Width * $scale))
-      $gdiLogoH = [float]([Math]::Max(18, $gdiLogoBmp.Height * $scale))
+      $maxW = [float][Math]::Max(48, $paperW - 16)
+      $scale = [Math]::Min(1.0, [Math]::Min(($maxW / [double][Math]::Max(1, $gdiLogoBmp.Width)), (84.0 / [double][Math]::Max(1, $gdiLogoBmp.Height))))
+      $gdiLogoW = [float]([Math]::Max(20, $gdiLogoBmp.Width * $scale))
+      $gdiLogoH = [float]([Math]::Max(20, $gdiLogoBmp.Height * $scale))
+      $bwLogo = New-Object System.Drawing.Bitmap $gdiLogoBmp.Width, $gdiLogoBmp.Height
+      for ($ly = 0; $ly -lt $gdiLogoBmp.Height; $ly++) {
+        for ($lx = 0; $lx -lt $gdiLogoBmp.Width; $lx++) {
+          $c = $gdiLogoBmp.GetPixel($lx, $ly)
+          $a = [double]$c.A / 255.0
+          $lum = (0.299 * $c.R + 0.587 * $c.G + 0.114 * $c.B) * $a + 255.0 * (1.0 - $a)
+          $bwLogo.SetPixel($lx, $ly, $(if ($lum -lt 205) { [System.Drawing.Color]::Black } else { [System.Drawing.Color]::White }))
+        }
+      }
+      $gdiLogoBmp.Dispose()
+      $gdiLogoBmp = $bwLogo
     } catch { $gdiLogoBmp = $null; $gdiLogoH = 0 }
   }
   $linesArr = @($job.lines)

@@ -458,10 +458,21 @@ if (-not [string]::IsNullOrWhiteSpace([string]$job.logoBase64)) {
     $gdiLogoBmp = New-Object System.Drawing.Bitmap($tmpLogo)
     $tmpLogo.Dispose()
     $lMs.Dispose()
-    $maxLogoW = [float][Math]::Max(48, $paperW - 20)
-    $logoScale = [Math]::Min(1.0, [Math]::Min(($maxLogoW / [double][Math]::Max(1, $gdiLogoBmp.Width)), (48.0 / [double][Math]::Max(1, $gdiLogoBmp.Height))))
-    $gdiLogoW = [float]([Math]::Max(18, $gdiLogoBmp.Width * $logoScale))
-    $gdiLogoH = [float]([Math]::Max(18, $gdiLogoBmp.Height * $logoScale))
+    $maxLogoW = [float][Math]::Max(48, $paperW - 16)
+    $logoScale = [Math]::Min(1.0, [Math]::Min(($maxLogoW / [double][Math]::Max(1, $gdiLogoBmp.Width)), (84.0 / [double][Math]::Max(1, $gdiLogoBmp.Height))))
+    $gdiLogoW = [float]([Math]::Max(20, $gdiLogoBmp.Width * $logoScale))
+    $gdiLogoH = [float]([Math]::Max(20, $gdiLogoBmp.Height * $logoScale))
+    $bwLogo = New-Object System.Drawing.Bitmap $gdiLogoBmp.Width, $gdiLogoBmp.Height
+    for ($ly = 0; $ly -lt $gdiLogoBmp.Height; $ly++) {
+      for ($lx = 0; $lx -lt $gdiLogoBmp.Width; $lx++) {
+        $c = $gdiLogoBmp.GetPixel($lx, $ly)
+        $a = [double]$c.A / 255.0
+        $lum = (0.299 * $c.R + 0.587 * $c.G + 0.114 * $c.B) * $a + 255.0 * (1.0 - $a)
+        $bwLogo.SetPixel($lx, $ly, $(if ($lum -lt 205) { [System.Drawing.Color]::Black } else { [System.Drawing.Color]::White }))
+      }
+    }
+    $gdiLogoBmp.Dispose()
+    $gdiLogoBmp = $bwLogo
   } catch { $gdiLogoBmp = $null; $gdiLogoH = 0 }
 }
 

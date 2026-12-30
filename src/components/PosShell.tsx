@@ -101,6 +101,7 @@ const getNavSections = (
         title: "Order Taker / Captain",
         items: [
           { href: "/pos/tables", label: "Tables & Book Order", icon: UtensilsCrossed },
+          { href: "/pos/orders", label: "Live Orders List", icon: Globe },
           { href: "/pos/kitchen", label: "Kitchen Status", icon: ChefHat },
         ],
       },
@@ -126,6 +127,9 @@ const getNavSections = (
           { href: "/pos/billing", label: term.posBillNavLabel, icon: Calculator },
           ...(f.enableTablesKot
             ? [{ href: "/pos/tables", label: term.tablesNavLabel, icon: UtensilsCrossed }]
+            : []),
+          ...(f.enableTablesKot || f.enableKdsKitchen || f.enableOnlineOrders
+            ? [{ href: "/pos/orders", label: "Live Orders", icon: Globe }]
             : []),
           ...(f.enableKdsKitchen
             ? [{ href: "/pos/kitchen", label: term.kdsNavLabel, icon: ChefHat }]
@@ -156,8 +160,8 @@ const getNavSections = (
     ...(f.enableKdsKitchen
       ? [{ href: "/pos/kitchen", label: term.kdsNavLabel, icon: ChefHat }]
       : []),
-    ...(f.enableOnlineOrders
-      ? [{ href: "/pos/orders", label: term.ordersNavLabel, icon: Globe }]
+    ...(f.enableOnlineOrders || f.enableTablesKot || f.enableKdsKitchen
+      ? [{ href: "/pos/orders", label: "Live Orders", icon: Globe }]
       : []),
     { href: "/pos/products", label: term.catalogNavLabel, icon: Package },
     ...(f.enableRecipes && canManage

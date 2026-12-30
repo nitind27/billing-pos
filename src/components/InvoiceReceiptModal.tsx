@@ -11,7 +11,15 @@ import {
   X,
 } from "lucide-react";
 import type { InvoiceDTO, StoreDTO } from "@/types/pos";
-import { buildUpiLink, computeInvoiceSavings, formatDateTime, formatINR } from "@/lib/format";
+import {
+  buildUpiLink,
+  computeGroceryGstBreakup,
+  computeInvoiceSavings,
+  computeItemCustomerSaving,
+  formatDateTime,
+  formatINR,
+  isGroceryStoreCategory,
+} from "@/lib/format";
 import {
   autoConnectUsbThermalPrinter,
   autoPrintToPairedThermalPrinter,
@@ -25,6 +33,7 @@ import {
   pairSerialPrinter,
   pairWebUsbPrinter,
   printViaWindowsLocalSpooler,
+  renderStoreLogoForPrint,
   setAutoPrintPrinterEnabled,
   widthModeForPaperMm,
 } from "@/lib/thermal-printer";
@@ -79,8 +88,29 @@ export function InvoiceReceiptModal({
     ok: boolean;
     text: string;
   } | null>(null);
+  const [bwLogoSrc, setBwLogoSrc] = useState<string | null>(null);
   const printedInvoiceIdRef = useRef<string | null>(null);
   const onAutoPrintCompleteRef = useRef(onAutoPrintComplete);
+
+  const rawLogoForThermal = invoice?.store?.logoUrl || store?.logoUrl || null;
+  useEffect(() => {
+    let active = true;
+    if (!rawLogoForThermal) {
+      setBwLogoSrc(null);
+      return;
+    }
+    renderStoreLogoForPrint(rawLogoForThermal, paperWidthMm)
+      .then((res) => {
+        if (!active) return;
+        setBwLogoSrc(res.pngBase64 ? `data:image/png;base64,${res.pngBase64}` : null);
+      })
+      .catch(() => {
+        if (active) setBwLogoSrc(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [rawLogoForThermal, paperWidthMm]);
 
   useEffect(() => {
     onAutoPrintCompleteRef.current = onAutoPrintComplete;
@@ -353,8 +383,10 @@ export function InvoiceReceiptModal({
   const cgst = Number((invoice.taxAmount / 2).toFixed(2));
   const sgst = Number((invoice.taxAmount - cgst).toFixed(2));
   const totalQty = invoice.items.reduce((sum, i) => sum + i.qty, 0);
+  const isGrocery = isGroceryStoreCategory(activeStore);
   const savings = computeInvoiceSavings(invoice);
   const mrpSavings = savings.totalSaved;
+  const gstBreakup = isGrocery ? computeGroceryGstBreakup(invoice) : null;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-3 sm:p-5 backdrop-blur-xs">
@@ -651,12 +683,17 @@ export function InvoiceReceiptModal({
                         {activeLogoUrl && (
                           // eslint-disable-next-line @next/next/no-img-element
                           <img
-                            src={activeLogoUrl}
+                            src={bwLogoSrc || activeLogoUrl}
                             alt={storeName}
                             className={`mx-auto mb-1.5 w-auto rounded object-contain ${
                               isCompact58 ? "max-h-12 max-w-[140px]" : "max-h-14 max-w-[180px]"
                             }`}
-                            style={{ printColorAdjust: "exact", WebkitPrintColorAdjust: "exact" }}
+                            style={{
+                              imageRendering: bwLogoSrc ? "pixelated" : "auto",
+                              filter: bwLogoSrc ? "none" : "grayscale(1) contrast(2.2)",
+                              printColorAdjust: "exact",
+                              WebkitPrintColorAdjust: "exact",
+                            }}
                           />
                         )}
                         {invoice.docType === "ESTIMATE" && (
@@ -688,12 +725,17 @@ export function InvoiceReceiptModal({
                         </div>
                         {activeStore?.gstin && (
                           <div className="text-[9.5px] font-semibold">
-                            GSTIN: {activeStore.gstin}
+                            {isGrocery ? "GST NO. :" : "GSTIN:"} {activeStore.gstin}
                           </div>
                         )}
                         {activeStore?.defaultHsn && (
                           <div className="text-[9px] font-semibold text-slate-700">
                             HSN/SAC: {activeStore.defaultHsn}
+                          </div>
+                        )}
+                        {isGrocery && (
+                          <div className="mt-1 border-t border-dashed border-slate-300 pt-1 text-[10px] font-extrabold tracking-widest uppercase">
+                            {invoice.docType === "ESTIMATE" ? "ESTIMATE" : "TAX INVOICE"}
                           </div>
                         )}
                       </div>
@@ -704,7 +746,7 @@ export function InvoiceReceiptModal({
                             Bill No: <strong>{invoice.invoiceNo}</strong>
                           </span>
                           <span className="font-semibold uppercase">
-                            {invoice.paymentMode}
+                            {isGrocery ? `MODE : ${invoice.paymentMode}` : invoice.paymentMode}
                           </span>
                         </div>
                         <div>Date: {formatDateTime(invoice.createdAt)}</div>
@@ -725,7 +767,108 @@ export function InvoiceReceiptModal({
                         )}
                       </div>
 
-                      {isCompact58 ? (
+                      {isGrocery ? (
+                        isCompact58 ? (
+                          <div className="border-b border-dashed border-slate-400 py-1.5 text-[10px]">
+                            <div className="border-b border-dashed border-slate-300 pb-1 font-bold text-slate-800">
+                              <div>Particulars</div>
+                              <div className="grid grid-cols-4 text-[9px] tabular-nums">
+                                <span>Qty</span>
+                                <span className="text-right">MRP</span>
+                                <span className="text-right">Rate</span>
+                                <span className="text-right">Amount</span>
+                              </div>
+                            </div>
+                            <div className="divide-y divide-dotted divide-slate-200">
+                              {invoice.items.map((item) => {
+                                const unitSuffix =
+                                  item.unit && item.unit !== "pcs" ? ` ${item.unit}` : "";
+                                const itemSaving = computeItemCustomerSaving(
+                                  item,
+                                  invoice.subtotal,
+                                  invoice.discountAmount
+                                );
+                                return (
+                                  <div key={item.id} className="py-1 space-y-0.5">
+                                    <div className="font-semibold uppercase leading-tight break-words text-slate-900">
+                                      {item.productName}
+                                      {item.packSize ? ` (${item.packSize})` : ""}
+                                    </div>
+                                    <div className="grid grid-cols-4 text-[9.5px] tabular-nums text-slate-800">
+                                      <span>
+                                        {item.qty}
+                                        {unitSuffix}
+                                      </span>
+                                      <span className="text-right text-slate-600">
+                                        {itemSaving.effectiveMrp.toFixed(1)}
+                                      </span>
+                                      <span className="text-right">
+                                        {item.unitPrice.toFixed(2)}
+                                      </span>
+                                      <span className="text-right font-bold text-slate-900">
+                                        {item.lineTotal.toFixed(2)}
+                                      </span>
+                                    </div>
+                                    {itemSaving.totalSaved > 0 && (
+                                      <div className="text-[8.5px] font-bold text-emerald-700">
+                                        Saved: Rs.{itemSaving.totalSaved.toFixed(2)}
+                                      </div>
+                                    )}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="border-b border-dashed border-slate-400 py-1.5 text-[10px]">
+                            <div className="grid grid-cols-12 border-b border-dashed border-slate-300 pb-1 font-bold text-slate-800">
+                              <span className="col-span-5">Particulars</span>
+                              <span className="col-span-1 text-center">Qty</span>
+                              <span className="col-span-2 text-right">MRP</span>
+                              <span className="col-span-2 text-right">Rate</span>
+                              <span className="col-span-2 text-right">Amount</span>
+                            </div>
+                            <div className="divide-y divide-dotted divide-slate-200">
+                              {invoice.items.map((item) => {
+                                const unitSuffix =
+                                  item.unit && item.unit !== "pcs" ? item.unit : "";
+                                const itemSaving = computeItemCustomerSaving(
+                                  item,
+                                  invoice.subtotal,
+                                  invoice.discountAmount
+                                );
+                                return (
+                                  <div key={item.id} className="py-1">
+                                    <div className="grid grid-cols-12 items-start gap-1 tabular-nums">
+                                      <div className="col-span-5 font-semibold uppercase leading-tight break-words text-slate-900">
+                                        {item.productName}
+                                      </div>
+                                      <span className="col-span-1 text-center">
+                                        {item.qty}
+                                        {unitSuffix}
+                                      </span>
+                                      <span className="col-span-2 text-right text-slate-600">
+                                        {itemSaving.effectiveMrp.toFixed(1)}
+                                      </span>
+                                      <span className="col-span-2 text-right">
+                                        {item.unitPrice.toFixed(2)}
+                                      </span>
+                                      <span className="col-span-2 text-right font-bold text-slate-900">
+                                        {item.lineTotal.toFixed(2)}
+                                      </span>
+                                    </div>
+                                    {itemSaving.totalSaved > 0 && (
+                                      <div className="text-[8.5px] font-bold text-emerald-700">
+                                        Saved: Rs.{itemSaving.totalSaved.toFixed(2)}
+                                      </div>
+                                    )}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )
+                      ) : isCompact58 ? (
                         /* 58mm Two-Line Clean Receipt Layout (prevents Qty wrapping underneath columns) */
                         <div className="border-b border-dashed border-slate-400 py-1.5 text-[10px]">
                           <div className="flex items-center justify-between border-b border-dashed border-slate-300 pb-1 font-bold text-slate-700">
@@ -827,89 +970,221 @@ export function InvoiceReceiptModal({
                         </table>
                       )}
 
-                      <div
-                        className={`space-y-0.5 border-b border-dashed border-slate-400 py-2 ${
-                          isCompact58 ? "text-[10px]" : "text-[11px]"
-                        }`}
-                      >
-                        <div className="flex justify-between gap-2">
-                          <span>
-                            Items: {invoice.items.length} (Qty: {totalQty})
-                          </span>
-                          <span className="tabular-nums whitespace-nowrap">
-                            {formatINR(invoice.subtotal)}
-                          </span>
-                        </div>
-                        {invoice.discountAmount > 0 && (
-                          <div className="flex justify-between gap-2 text-emerald-700">
-                            <span>Discount</span>
-                            <span className="tabular-nums whitespace-nowrap">
-                              -{formatINR(invoice.discountAmount)}
-                            </span>
+                      {isGrocery ? (
+                        <>
+                          <div
+                            className={`border-b border-dashed border-slate-400 py-2 ${
+                              isCompact58 ? "text-[10px]" : "text-[10.5px]"
+                            }`}
+                          >
+                            <div className="grid grid-cols-12 items-start gap-1">
+                              <div className="col-span-5 text-[9.5px] leading-snug">
+                                <div className="font-semibold">Tot Items/Qty</div>
+                                <div className="tabular-nums font-bold">
+                                  {invoice.items.length} / {totalQty.toFixed(3)}
+                                </div>
+                              </div>
+                              <div className="col-span-7 space-y-0.5 tabular-nums">
+                                <div className="flex justify-between">
+                                  <span>Amount In MRP :</span>
+                                  <span>{savings.mrpTotal.toFixed(2)}</span>
+                                </div>
+                                {invoice.discountAmount > 0 && (
+                                  <div className="flex justify-between text-emerald-700">
+                                    <span>Discount :</span>
+                                    <span>-{invoice.discountAmount.toFixed(2)}</span>
+                                  </div>
+                                )}
+                                <div className="flex justify-between">
+                                  <span>Other Chrg. :</span>
+                                  <span>{(invoice.roundOff || 0).toFixed(2)}</span>
+                                </div>
+                                <div
+                                  className={`flex justify-between border-t border-slate-300 pt-0.5 font-extrabold ${
+                                    isCompact58 ? "text-xs" : "text-sm"
+                                  }`}
+                                >
+                                  <span>Net Amt :</span>
+                                  <span>{invoice.grandTotal.toFixed(2)}</span>
+                                </div>
+                              </div>
+                            </div>
                           </div>
-                        )}
-                        {invoice.taxAmount > 0 && (
-                          <>
-                            <div className="flex justify-between gap-2 text-slate-600">
-                              <span>CGST (Incl/Tax)</span>
-                              <span className="tabular-nums whitespace-nowrap">
-                                {formatINR(cgst)}
-                              </span>
+
+                          <div
+                            className={`space-y-0.5 border-b border-dashed border-slate-400 py-1.5 tabular-nums ${
+                              isCompact58 ? "text-[9.5px]" : "text-[10px]"
+                            }`}
+                          >
+                            <div className="font-bold">Payment Details :</div>
+                            <div className="grid grid-cols-2 gap-x-3">
+                              <div className="flex justify-between">
+                                <span>Cash Amt.:</span>
+                                <span>{invoice.cashPaid.toFixed(2)}</span>
+                              </div>
+                              <div className="flex justify-between">
+                                <span>UPI Amt.:</span>
+                                <span>{invoice.upiPaid.toFixed(2)}</span>
+                              </div>
+                              <div className="flex justify-between">
+                                <span>Bill Amt.:</span>
+                                <span>{invoice.grandTotal.toFixed(2)}</span>
+                              </div>
+                              <div className="flex justify-between">
+                                <span>Card Amt.:</span>
+                                <span>{invoice.cardPaid.toFixed(2)}</span>
+                              </div>
                             </div>
-                            <div className="flex justify-between gap-2 text-slate-600">
-                              <span>SGST (Incl/Tax)</span>
-                              <span className="tabular-nums whitespace-nowrap">
-                                {formatINR(sgst)}
-                              </span>
-                            </div>
-                          </>
-                        )}
-                        {invoice.roundOff !== 0 && (
-                          <div className="flex justify-between gap-2 text-slate-600">
-                            <span>Round Off</span>
-                            <span className="tabular-nums whitespace-nowrap">
-                              {invoice.roundOff > 0 ? "+" : ""}
-                              {invoice.roundOff.toFixed(2)}
-                            </span>
-                          </div>
-                        )}
-                        <div
-                          className={`flex justify-between border-t border-slate-300 pt-1 font-bold ${
-                            isCompact58 ? "text-xs" : "text-sm"
-                          }`}
-                        >
-                          <span>NET PAYABLE</span>
-                          <span className="tabular-nums whitespace-nowrap">
-                            {formatINR(invoice.grandTotal)}
-                          </span>
-                        </div>
-                        {(invoice.dueAmount > 0 || invoice.paymentMode === "CREDIT") && (
-                          <>
-                            <div className="flex justify-between font-semibold text-emerald-700">
-                              <span>Paid Now</span>
-                              <span className="tabular-nums whitespace-nowrap">
-                                {formatINR(invoice.paidAmount)}
-                              </span>
-                            </div>
-                            <div className="flex justify-between font-bold text-rose-700">
-                              <span>Balance Due ({invoice.paymentStatus})</span>
-                              <span className="tabular-nums whitespace-nowrap">
-                                {formatINR(invoice.dueAmount)}
-                              </span>
-                            </div>
-                          </>
-                        )}
-                        {mrpSavings > 0 && (
-                          <div className="mt-1 rounded border border-emerald-200 bg-emerald-50 px-2 py-1 text-center text-[9.5px] font-extrabold text-emerald-800">
-                            <div>YOU SAVED {formatINR(mrpSavings)} ON THIS BILL!</div>
-                            {savings.mrpSavings > 0 && savings.totalDiscountSavings > 0 && (
-                              <div className="text-[8.5px] font-semibold text-emerald-700">
-                                MRP Off {formatINR(savings.mrpSavings)} + Discount {formatINR(savings.totalDiscountSavings)}
+                            {(invoice.dueAmount > 0 || invoice.paymentMode === "CREDIT") && (
+                              <div className="flex justify-between font-bold text-rose-700">
+                                <span>Balance Due ({invoice.paymentStatus}) :</span>
+                                <span>{invoice.dueAmount.toFixed(2)}</span>
                               </div>
                             )}
                           </div>
-                        )}
-                      </div>
+
+                          {mrpSavings > 0 && (
+                            <div className="border-b border-dashed border-slate-400 py-2 text-center">
+                              <div className="text-[11.5px] font-extrabold tracking-wide text-slate-900">
+                                YOU HAVE SAVED Rs. {mrpSavings.toFixed(2)}
+                              </div>
+                              <div className="text-[8.5px] font-semibold text-emerald-700">
+                                {savings.mrpSavings > 0 && savings.totalDiscountSavings > 0
+                                  ? `(MRP Off Rs.${savings.mrpSavings.toFixed(2)} + Disc Rs.${savings.totalDiscountSavings.toFixed(2)})`
+                                  : "(Aapki Kul Bachat)"}
+                              </div>
+                            </div>
+                          )}
+
+                          {gstBreakup && gstBreakup.rows.length > 0 && invoice.taxAmount > 0 && (
+                            <div
+                              className={`border-b border-dashed border-slate-400 py-1.5 tabular-nums ${
+                                isCompact58 ? "text-[8.5px]" : "text-[9.5px]"
+                              }`}
+                            >
+                              <div className="mb-1 text-center font-bold uppercase tracking-tight">
+                                ==== GST BREAKUP ({activeStore?.taxInclusive ? "INCLUSIVE" : "EXCLUSIVE"}) ====
+                              </div>
+                              <div className="grid grid-cols-5 border-b border-dashed border-slate-300 pb-0.5 font-bold">
+                                <span>GST%</span>
+                                <span className="text-right">Taxable</span>
+                                <span className="text-right">CGST</span>
+                                <span className="text-right">SGST</span>
+                                <span className="text-right">NET</span>
+                              </div>
+                              {gstBreakup.rows.map((r) => (
+                                <div key={r.gstRate} className="grid grid-cols-5 py-0.5">
+                                  <span>{r.gstRate}%</span>
+                                  <span className="text-right">{r.taxableValue.toFixed(2)}</span>
+                                  <span className="text-right">{r.cgst.toFixed(2)}</span>
+                                  <span className="text-right">{r.sgst.toFixed(2)}</span>
+                                  <span className="text-right">{r.netAmount.toFixed(2)}</span>
+                                </div>
+                              ))}
+                              <div className="mt-0.5 grid grid-cols-5 border-t border-dashed border-slate-300 pt-0.5 font-bold">
+                                <span>NET</span>
+                                <span className="text-right">
+                                  {gstBreakup.totals.taxableValue.toFixed(2)}
+                                </span>
+                                <span className="text-right">
+                                  {gstBreakup.totals.cgst.toFixed(2)}
+                                </span>
+                                <span className="text-right">
+                                  {gstBreakup.totals.sgst.toFixed(2)}
+                                </span>
+                                <span className="text-right">
+                                  {gstBreakup.totals.netAmount.toFixed(2)}
+                                </span>
+                              </div>
+                            </div>
+                          )}
+                        </>
+                      ) : (
+                        <div
+                          className={`space-y-0.5 border-b border-dashed border-slate-400 py-2 ${
+                            isCompact58 ? "text-[10px]" : "text-[11px]"
+                          }`}
+                        >
+                          <div className="flex justify-between gap-2">
+                            <span>
+                              Items: {invoice.items.length} (Qty: {totalQty})
+                            </span>
+                            <span className="tabular-nums whitespace-nowrap">
+                              {formatINR(invoice.subtotal)}
+                            </span>
+                          </div>
+                          {invoice.discountAmount > 0 && (
+                            <div className="flex justify-between gap-2 text-emerald-700">
+                              <span>Discount</span>
+                              <span className="tabular-nums whitespace-nowrap">
+                                -{formatINR(invoice.discountAmount)}
+                              </span>
+                            </div>
+                          )}
+                          {invoice.taxAmount > 0 && (
+                            <>
+                              <div className="flex justify-between gap-2 text-slate-600">
+                                <span>CGST (Incl/Tax)</span>
+                                <span className="tabular-nums whitespace-nowrap">
+                                  {formatINR(cgst)}
+                                </span>
+                              </div>
+                              <div className="flex justify-between gap-2 text-slate-600">
+                                <span>SGST (Incl/Tax)</span>
+                                <span className="tabular-nums whitespace-nowrap">
+                                  {formatINR(sgst)}
+                                </span>
+                              </div>
+                            </>
+                          )}
+                          {invoice.roundOff !== 0 && (
+                            <div className="flex justify-between gap-2 text-slate-600">
+                              <span>Round Off</span>
+                              <span className="tabular-nums whitespace-nowrap">
+                                {invoice.roundOff > 0 ? "+" : ""}
+                                {invoice.roundOff.toFixed(2)}
+                              </span>
+                            </div>
+                          )}
+                          <div
+                            className={`flex justify-between border-t border-slate-300 pt-1 font-bold ${
+                              isCompact58 ? "text-xs" : "text-sm"
+                            }`}
+                          >
+                            <span>NET PAYABLE</span>
+                            <span className="tabular-nums whitespace-nowrap">
+                              {formatINR(invoice.grandTotal)}
+                            </span>
+                          </div>
+                          {(invoice.dueAmount > 0 || invoice.paymentMode === "CREDIT") && (
+                            <>
+                              <div className="flex justify-between font-semibold text-emerald-700">
+                                <span>Paid Now</span>
+                                <span className="tabular-nums whitespace-nowrap">
+                                  {formatINR(invoice.paidAmount)}
+                                </span>
+                              </div>
+                              <div className="flex justify-between font-bold text-rose-700">
+                                <span>Balance Due ({invoice.paymentStatus})</span>
+                                <span className="tabular-nums whitespace-nowrap">
+                                  {formatINR(invoice.dueAmount)}
+                                </span>
+                              </div>
+                            </>
+                          )}
+                          {mrpSavings > 0 && (
+                            <div className="mt-1 rounded border border-emerald-200 bg-emerald-50 px-2 py-1 text-center text-[9.5px] font-extrabold text-emerald-800">
+                              <div>YOU SAVED {formatINR(mrpSavings)} ON THIS BILL!</div>
+                              {savings.mrpSavings > 0 && savings.totalDiscountSavings > 0 && (
+                                <div className="text-[8.5px] font-semibold text-emerald-700">
+                                  MRP Off {formatINR(savings.mrpSavings)} + Discount{" "}
+                                  {formatINR(savings.totalDiscountSavings)}
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      )}
 
                       {/* UPI or Verify QR */}
                       <div className="flex flex-col items-center py-2 text-center">
@@ -939,10 +1214,20 @@ export function InvoiceReceiptModal({
                             </div>
                           </>
                         )}
-                        <p className="mt-1.5 text-[9.5px] leading-snug text-slate-600 break-words">
-                          {activeStore?.footerNote ||
-                            "Thank you for shopping with us!"}
+                        <p className="mt-1.5 text-[9.5px] font-bold leading-snug text-slate-800">
+                          {isGrocery
+                            ? "*** Thank You!! Visit Again!! ***"
+                            : activeStore?.footerNote || "Thank you for shopping with us!"}
                         </p>
+                        {isGrocery && (
+                          <div className="mt-1.5 w-full border-t border-dashed border-slate-300 pt-1 text-left text-[8px] leading-snug text-slate-600 break-words">
+                            <div className="font-bold underline">Terms &amp; Condition :-</div>
+                            <div>
+                              {activeStore?.footerNote ||
+                                "Goods once purchased can be exchanged/returned along with original invoice as per store policy."}
+                            </div>
+                          </div>
+                        )}
                       </div>
                     </div>
                   ) : (
@@ -1065,6 +1350,11 @@ export function InvoiceReceiptModal({
                               <th className="border border-slate-700 px-2.5 py-2 text-right">
                                 Rate
                               </th>
+                              {isGrocery && (
+                                <th className="border border-slate-700 px-2.5 py-2 text-right">
+                                  Saved
+                                </th>
+                              )}
                               <th className="border border-slate-700 px-2.5 py-2 text-right">
                                 GST
                               </th>
@@ -1106,6 +1396,18 @@ export function InvoiceReceiptModal({
                                 <td className="border border-slate-200 px-2.5 py-2 text-right whitespace-nowrap tabular-nums">
                                   {formatINR(item.unitPrice)}
                                 </td>
+                                {isGrocery && (
+                                  <td className="border border-slate-200 px-2.5 py-2 text-right font-bold text-emerald-700 whitespace-nowrap tabular-nums">
+                                    {(() => {
+                                      const s = computeItemCustomerSaving(
+                                        item,
+                                        invoice.subtotal,
+                                        invoice.discountAmount
+                                      );
+                                      return s.totalSaved > 0 ? formatINR(s.totalSaved) : "-";
+                                    })()}
+                                  </td>
+                                )}
                                 <td className="border border-slate-200 px-2.5 py-2 text-right whitespace-nowrap tabular-nums">
                                   {item.gstRate}%
                                 </td>
@@ -1146,7 +1448,15 @@ export function InvoiceReceiptModal({
                     </div>
                   </div>
 
-                  <div className="w-full max-w-[260px] space-y-1.5 rounded-lg border border-slate-200 bg-slate-50 p-3">
+                  <div className="w-full max-w-[270px] space-y-1.5 rounded-lg border border-slate-200 bg-slate-50 p-3">
+                    {isGrocery && (
+                      <div className="flex justify-between text-slate-600">
+                        <span>Amount In MRP ({invoice.items.length} / {totalQty.toFixed(3)})</span>
+                        <span className="font-medium tabular-nums">
+                          {formatINR(savings.mrpTotal)}
+                        </span>
+                      </div>
+                    )}
                     <div className="flex justify-between">
                       <span className="text-slate-600">Subtotal</span>
                       <span className="font-medium tabular-nums">
@@ -1174,7 +1484,7 @@ export function InvoiceReceiptModal({
                       </>
                     )}
                     <div className="flex justify-between border-t border-slate-300 pt-2 text-sm font-bold text-slate-900">
-                      <span>Grand Total</span>
+                      <span>{isGrocery ? "Net Amt" : "Grand Total"}</span>
                       <span className="tabular-nums">
                         {formatINR(invoice.grandTotal)}
                       </span>
@@ -1197,16 +1507,66 @@ export function InvoiceReceiptModal({
                     )}
                     {mrpSavings > 0 && (
                       <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-center text-[11px] font-extrabold text-emerald-800">
-                        <div>YOU SAVED {formatINR(mrpSavings)}!</div>
-                        {savings.mrpSavings > 0 && savings.totalDiscountSavings > 0 && (
+                        <div>
+                          {isGrocery
+                            ? `YOU HAVE SAVED ${formatINR(mrpSavings)}`
+                            : `YOU SAVED ${formatINR(mrpSavings)}!`}
+                        </div>
+                        {isGrocery ? (
                           <div className="text-[9.5px] font-semibold text-emerald-700">
-                            MRP Off {formatINR(savings.mrpSavings)} + Discount {formatINR(savings.totalDiscountSavings)}
+                            {savings.mrpSavings > 0 && savings.totalDiscountSavings > 0
+                              ? `MRP Off ${formatINR(savings.mrpSavings)} + Discount ${formatINR(savings.totalDiscountSavings)}`
+                              : `(Aapki Kul Bachat: ${formatINR(mrpSavings)})`}
                           </div>
+                        ) : (
+                          savings.mrpSavings > 0 &&
+                          savings.totalDiscountSavings > 0 && (
+                            <div className="text-[9.5px] font-semibold text-emerald-700">
+                              MRP Off {formatINR(savings.mrpSavings)} + Discount{" "}
+                              {formatINR(savings.totalDiscountSavings)}
+                            </div>
+                          )
                         )}
                       </div>
                     )}
                   </div>
                 </div>
+                {isGrocery && gstBreakup && gstBreakup.rows.length > 0 && invoice.taxAmount > 0 && (
+                  <div className="mt-4 rounded-lg border border-slate-300 p-3">
+                    <div className="mb-2 text-center text-[11px] font-bold uppercase tracking-wide text-slate-800">
+                      GST Breakup ({activeStore?.taxInclusive ? "Inclusive" : "Exclusive"})
+                    </div>
+                    <table className="w-full border-collapse text-[11px] tabular-nums">
+                      <thead>
+                        <tr className="border-b border-slate-300 text-slate-600">
+                          <th className="py-1 text-left">GST%</th>
+                          <th className="py-1 text-right">Taxable Value</th>
+                          <th className="py-1 text-right">CGST Amt.</th>
+                          <th className="py-1 text-right">SGST Amt.</th>
+                          <th className="py-1 text-right">NET Amt.</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {gstBreakup.rows.map((r) => (
+                          <tr key={r.gstRate} className="border-b border-slate-200">
+                            <td className="py-1">{r.gstRate}%</td>
+                            <td className="py-1 text-right">{r.taxableValue.toFixed(2)}</td>
+                            <td className="py-1 text-right">{r.cgst.toFixed(2)}</td>
+                            <td className="py-1 text-right">{r.sgst.toFixed(2)}</td>
+                            <td className="py-1 text-right font-semibold">{r.netAmount.toFixed(2)}</td>
+                          </tr>
+                        ))}
+                        <tr className="font-bold text-slate-900">
+                          <td className="pt-1">NET</td>
+                          <td className="pt-1 text-right">{gstBreakup.totals.taxableValue.toFixed(2)}</td>
+                          <td className="pt-1 text-right">{gstBreakup.totals.cgst.toFixed(2)}</td>
+                          <td className="pt-1 text-right">{gstBreakup.totals.sgst.toFixed(2)}</td>
+                          <td className="pt-1 text-right">{gstBreakup.totals.netAmount.toFixed(2)}</td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                )}
               </div>
             )}
                 </>

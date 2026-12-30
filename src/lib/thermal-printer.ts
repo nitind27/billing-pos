@@ -1,6 +1,13 @@
 import QRCode from "qrcode";
 import type { InvoiceDTO, StoreDTO } from "@/types/pos";
-import { buildUpiLink, computeInvoiceSavings, formatDateTime } from "@/lib/format";
+import {
+  buildUpiLink,
+  computeGroceryGstBreakup,
+  computeInvoiceSavings,
+  computeItemCustomerSaving,
+  formatDateTime,
+  isGroceryStoreCategory,
+} from "@/lib/format";
 import {
   matchPrinterCatalog,
   type PrinterModelProfile,
@@ -234,6 +241,14 @@ export function buildEscPosReceiptBytes(
   }
 
   out.push("\x1B\x61\x00"); // Left align
+  const isGrocery = isGroceryStoreCategory(activeSt);
+  if (isGrocery) {
+    out.push("\x1B\x61\x01");
+    out.push("\x1B\x45\x01");
+    out.push(`${invoice.docType === "ESTIMATE" ? "ESTIMATE" : "TAX INVOICE"}\n`);
+    out.push("\x1B\x45\x00");
+    out.push("\x1B\x61\x00");
+  }
   out.push(`${sep}\n`);
   out.push(padTwoCol(`Bill: ${invoice.invoiceNo}`, invoice.paymentMode, cols) + "\n");
   out.push(`${cleanAscii(formatDateTime(invoice.createdAt))}\n`);
@@ -247,36 +262,90 @@ export function buildEscPosReceiptBytes(
   }
   out.push(`${sep}\n`);
 
-  for (const it of invoice.items) {
-    out.push(`${cleanAscii(it.productName).slice(0, cols)}\n`);
-    const leftDetail = ` ${it.qty} ${cleanAscii(it.unit || "pcs")} x Rs.${it.unitPrice.toFixed(2)}`;
-    const rightAmt = `Rs.${it.lineTotal.toFixed(2)}`;
-    out.push(padTwoCol(leftDetail, rightAmt, cols) + "\n");
-  }
-
-  out.push(`${sep}\n`);
-  out.push(padTwoCol("Subtotal", `Rs.${invoice.subtotal.toFixed(2)}`, cols) + "\n");
-  if (invoice.discountAmount > 0) {
-    out.push(padTwoCol("Discount", `-Rs.${invoice.discountAmount.toFixed(2)}`, cols) + "\n");
-  }
-  if (invoice.taxAmount > 0) {
-    const cgst = (invoice.taxAmount / 2).toFixed(2);
-    out.push(padTwoCol("CGST + SGST", `Rs.${cgst} + Rs.${cgst}`, cols) + "\n");
-  }
-
-  out.push("\x1B\x45\x01"); // Bold
-  out.push(padTwoCol("GRAND TOTAL", `Rs.${invoice.grandTotal.toFixed(2)}`, cols) + "\n");
-  out.push("\x1B\x45\x00");
-
-  if (invoice.dueAmount > 0 || invoice.paymentMode === "CREDIT") {
-    out.push(padTwoCol("Paid Now", `Rs.${invoice.paidAmount.toFixed(2)}`, cols) + "\n");
-    out.push(padTwoCol("Balance Due", `Rs.${invoice.dueAmount.toFixed(2)}`, cols) + "\n");
-  }
   const savings = computeInvoiceSavings(invoice);
-  if (savings.totalSaved > 0) {
+  const totalQty = invoice.items.reduce((sum, it) => sum + it.qty, 0);
+
+  if (isGrocery) {
     out.push("\x1B\x45\x01");
-    out.push(padTwoCol("YOU SAVED", `Rs.${savings.totalSaved.toFixed(2)}`, cols) + "\n");
+    out.push("Particulars\n");
+    out.push(padTwoCol(" Qty    MRP    Rate", "Amount", cols) + "\n");
     out.push("\x1B\x45\x00");
+    out.push(`${sep}\n`);
+    for (const it of invoice.items) {
+      out.push(`${cleanAscii(it.productName).slice(0, cols)}\n`);
+      const itSav = computeItemCustomerSaving(it, invoice.subtotal, invoice.discountAmount);
+      const mrpTxt = itSav.effectiveMrp.toFixed(1);
+      const rateTxt = it.unitPrice.toFixed(2);
+      out.push(padTwoCol(` ${it.qty}  ${mrpTxt}  ${rateTxt}`, it.lineTotal.toFixed(2), cols) + "\n");
+      if (itSav.totalSaved > 0.01) {
+        out.push(` Saved: Rs.${itSav.totalSaved.toFixed(2)}\n`);
+      }
+    }
+    out.push(`${sep}\n`);
+    out.push(padTwoCol(`Items/Qty: ${invoice.items.length}/${totalQty.toFixed(3)}`, `MRP: Rs.${savings.mrpTotal.toFixed(2)}`, cols) + "\n");
+    if (invoice.discountAmount > 0) {
+      out.push(padTwoCol("Discount", `-Rs.${invoice.discountAmount.toFixed(2)}`, cols) + "\n");
+    }
+    out.push(padTwoCol("Other Chrg.", `Rs.${(invoice.roundOff || 0).toFixed(2)}`, cols) + "\n");
+    out.push("\x1B\x45\x01");
+    out.push(padTwoCol("Net Amt :", `Rs.${invoice.grandTotal.toFixed(2)}`, cols) + "\n");
+    out.push("\x1B\x45\x00");
+    out.push(`${sep}\n`);
+    out.push("Payment Details :\n");
+    out.push(padTwoCol(`Cash: ${invoice.cashPaid.toFixed(2)}`, `UPI: ${invoice.upiPaid.toFixed(2)}`, cols) + "\n");
+    out.push(padTwoCol(`Bill Amt: ${invoice.grandTotal.toFixed(2)}`, `Card: ${invoice.cardPaid.toFixed(2)}`, cols) + "\n");
+    if (invoice.dueAmount > 0 || invoice.paymentMode === "CREDIT") {
+      out.push(padTwoCol("Balance Due", `Rs.${invoice.dueAmount.toFixed(2)}`, cols) + "\n");
+    }
+    if (savings.totalSaved > 0) {
+      out.push(`${sep}\n`);
+      out.push("\x1B\x61\x01");
+      out.push("\x1B\x45\x01");
+      out.push(`YOU HAVE SAVED Rs. ${savings.totalSaved.toFixed(2)}\n`);
+      out.push("\x1B\x45\x00");
+      out.push("\x1B\x61\x00");
+    }
+    const gstBreakup = computeGroceryGstBreakup(invoice);
+    if (gstBreakup.rows.length > 0 && invoice.taxAmount > 0) {
+      out.push(`${sep}\n`);
+      out.push("\x1B\x61\x01GST BREAKUP\n\x1B\x61\x00");
+      out.push(padTwoCol("GST% Taxable  CGST  SGST", "NET", cols) + "\n");
+      for (const r of gstBreakup.rows) {
+        out.push(padTwoCol(`${r.gstRate}% ${r.taxableValue.toFixed(1)} ${r.cgst.toFixed(2)} ${r.sgst.toFixed(2)}`, r.netAmount.toFixed(2), cols) + "\n");
+      }
+      out.push(padTwoCol(`NET ${gstBreakup.totals.taxableValue.toFixed(1)} ${gstBreakup.totals.cgst.toFixed(2)} ${gstBreakup.totals.sgst.toFixed(2)}`, gstBreakup.totals.netAmount.toFixed(2), cols) + "\n");
+    }
+  } else {
+    for (const it of invoice.items) {
+      out.push(`${cleanAscii(it.productName).slice(0, cols)}\n`);
+      const leftDetail = ` ${it.qty} ${cleanAscii(it.unit || "pcs")} x Rs.${it.unitPrice.toFixed(2)}`;
+      const rightAmt = `Rs.${it.lineTotal.toFixed(2)}`;
+      out.push(padTwoCol(leftDetail, rightAmt, cols) + "\n");
+    }
+
+    out.push(`${sep}\n`);
+    out.push(padTwoCol("Subtotal", `Rs.${invoice.subtotal.toFixed(2)}`, cols) + "\n");
+    if (invoice.discountAmount > 0) {
+      out.push(padTwoCol("Discount", `-Rs.${invoice.discountAmount.toFixed(2)}`, cols) + "\n");
+    }
+    if (invoice.taxAmount > 0) {
+      const cgst = (invoice.taxAmount / 2).toFixed(2);
+      out.push(padTwoCol("CGST + SGST", `Rs.${cgst} + Rs.${cgst}`, cols) + "\n");
+    }
+
+    out.push("\x1B\x45\x01"); // Bold
+    out.push(padTwoCol("GRAND TOTAL", `Rs.${invoice.grandTotal.toFixed(2)}`, cols) + "\n");
+    out.push("\x1B\x45\x00");
+
+    if (invoice.dueAmount > 0 || invoice.paymentMode === "CREDIT") {
+      out.push(padTwoCol("Paid Now", `Rs.${invoice.paidAmount.toFixed(2)}`, cols) + "\n");
+      out.push(padTwoCol("Balance Due", `Rs.${invoice.dueAmount.toFixed(2)}`, cols) + "\n");
+    }
+    if (savings.totalSaved > 0) {
+      out.push("\x1B\x45\x01");
+      out.push(padTwoCol("YOU SAVED", `Rs.${savings.totalSaved.toFixed(2)}`, cols) + "\n");
+      out.push("\x1B\x45\x00");
+    }
   }
 
   out.push(`${sep}\n`);
@@ -284,7 +353,13 @@ export function buildEscPosReceiptBytes(
   if (activeSt?.upiId) {
     out.push(`UPI: ${cleanAscii(activeSt.upiId)}\n`);
   }
-  out.push(`${cleanAscii(activeSt?.footerNote || "Thank You! Visit Again")}\n`);
+  if (isGrocery) {
+    out.push("*** Thank You!! Visit Again!! ***\n");
+    out.push("\x1B\x61\x00");
+    out.push(`Terms: ${cleanAscii(activeSt?.footerNote || "Goods exchangeable with original invoice")}\n`);
+  } else {
+    out.push(`${cleanAscii(activeSt?.footerNote || "Thank You! Visit Again")}\n`);
+  }
   out.push("\n\n\n");
   out.push("\x1D\x56\x42\x00"); // Partial cut if supported
 
@@ -1029,6 +1104,17 @@ export function buildPrintReadableLines(
   if (activeSt?.defaultHsn) {
     lines.push({ text: `HSN/SAC: ${activeSt.defaultHsn}`, center: true });
   }
+  const isGrocery = isGroceryStoreCategory(activeSt);
+  const savings = computeInvoiceSavings(invoice);
+  const totalQty = invoice.items.reduce((sum, it) => sum + it.qty, 0);
+
+  if (isGrocery) {
+    lines.push({
+      text: invoice.docType === "ESTIMATE" ? "ESTIMATE" : "TAX INVOICE",
+      bold: true,
+      center: true,
+    });
+  }
   lines.push({ text: sep });
   lines.push({
     text: padLine(`Bill No: ${invoice.invoiceNo}`, invoice.paymentMode),
@@ -1042,65 +1128,156 @@ export function buildPrintReadableLines(
   });
   if (invoice.tableName) lines.push({ text: `Table: ${invoice.tableName}` });
   lines.push({ text: sep });
-  lines.push({ text: padLine("Item", "Qty  Rate   Amt"), bold: true });
 
-  for (const it of invoice.items) {
-    lines.push({ text: it.productName.slice(0, cols), bold: true });
+  if (isGrocery) {
+    lines.push({ text: "Particulars", bold: true });
+    lines.push({ text: padLine(" Qty    MRP    Rate", "Amount"), bold: true });
+    lines.push({ text: sep });
+    for (const it of invoice.items) {
+      lines.push({ text: it.productName.slice(0, cols), bold: true });
+      const itSav = computeItemCustomerSaving(it, invoice.subtotal, invoice.discountAmount);
+      lines.push({
+        text: padLine(
+          ` ${it.qty}  ${itSav.effectiveMrp.toFixed(1)}  ${it.unitPrice.toFixed(2)}`,
+          it.lineTotal.toFixed(2)
+        ),
+      });
+      if (itSav.totalSaved > 0.01) {
+        lines.push({ text: ` Saved: Rs.${itSav.totalSaved.toFixed(2)}` });
+      }
+    }
+    lines.push({ text: sep });
     lines.push({
       text: padLine(
-        ` ${it.qty} ${it.unit || "pcs"}`,
-        `${it.unitPrice.toFixed(0)}  ${it.lineTotal.toFixed(2)}`
+        `Items/Qty: ${invoice.items.length}/${totalQty.toFixed(3)}`,
+        `MRP: ${savings.mrpTotal.toFixed(2)}`
       ),
     });
-  }
+    if (invoice.discountAmount > 0) {
+      lines.push({
+        text: padLine("Discount", `-${invoice.discountAmount.toFixed(2)}`),
+      });
+    }
+    lines.push({
+      text: padLine("Other Chrg.", (invoice.roundOff || 0).toFixed(2)),
+    });
+    lines.push({
+      text: padLine("Net Amt :", `Rs.${invoice.grandTotal.toFixed(2)}`),
+      bold: true,
+      large: true,
+    });
+    lines.push({ text: sep });
+    lines.push({ text: "Payment Details :", bold: true });
+    lines.push({
+      text: padLine(`Cash: ${invoice.cashPaid.toFixed(2)}`, `UPI: ${invoice.upiPaid.toFixed(2)}`),
+    });
+    lines.push({
+      text: padLine(`Bill Amt: ${invoice.grandTotal.toFixed(2)}`, `Card: ${invoice.cardPaid.toFixed(2)}`),
+    });
+    if (invoice.dueAmount > 0 || invoice.paymentMode === "CREDIT") {
+      lines.push({
+        text: padLine("Balance Due", `Rs.${invoice.dueAmount.toFixed(2)}`),
+        bold: true,
+      });
+    }
+    if (savings.totalSaved > 0) {
+      lines.push({ text: sep });
+      lines.push({
+        text: `YOU HAVE SAVED Rs. ${savings.totalSaved.toFixed(2)}`,
+        bold: true,
+        center: true,
+      });
+    }
+    const gstBreakup = computeGroceryGstBreakup(invoice);
+    if (gstBreakup.rows.length > 0 && invoice.taxAmount > 0) {
+      lines.push({ text: sep });
+      lines.push({ text: "GST BREAKUP", bold: true, center: true });
+      lines.push({ text: padLine("GST% Taxbl CGST SGST", "NET"), bold: true });
+      for (const r of gstBreakup.rows) {
+        lines.push({
+          text: padLine(
+            `${r.gstRate}% ${r.taxableValue.toFixed(1)} ${r.cgst.toFixed(2)} ${r.sgst.toFixed(2)}`,
+            r.netAmount.toFixed(2)
+          ),
+        });
+      }
+      lines.push({
+        text: padLine(
+          `NET ${gstBreakup.totals.taxableValue.toFixed(1)} ${gstBreakup.totals.cgst.toFixed(2)} ${gstBreakup.totals.sgst.toFixed(2)}`,
+          gstBreakup.totals.netAmount.toFixed(2)
+        ),
+        bold: true,
+      });
+    }
+    lines.push({ text: sep });
+    if (activeSt?.upiId) {
+      lines.push({ text: "Scan & Pay via UPI", bold: true, center: true });
+      lines.push({ text: "", qr: true });
+      lines.push({ text: `UPI: ${activeSt.upiId}`, center: true });
+    }
+    lines.push({ text: "*** Thank You!! Visit Again!! ***", bold: true, center: true });
+    lines.push({
+      text: `Terms: ${activeSt?.footerNote || "Goods exchangeable with original invoice"}`,
+    });
+  } else {
+    lines.push({ text: padLine("Item", "Qty  Rate   Amt"), bold: true });
 
-  const totalQty = invoice.items.reduce((sum, it) => sum + it.qty, 0);
-  lines.push({ text: sep });
-  lines.push({
-    text: padLine(
-      `Items: ${invoice.items.length} (Qty: ${totalQty})`,
-      `Rs.${invoice.subtotal.toFixed(2)}`
-    ),
-  });
-  if (invoice.discountAmount > 0) {
+    for (const it of invoice.items) {
+      lines.push({ text: it.productName.slice(0, cols), bold: true });
+      lines.push({
+        text: padLine(
+          ` ${it.qty} ${it.unit || "pcs"}`,
+          `${it.unitPrice.toFixed(0)}  ${it.lineTotal.toFixed(2)}`
+        ),
+      });
+    }
+
+    lines.push({ text: sep });
     lines.push({
-      text: padLine("Discount", `-Rs.${invoice.discountAmount.toFixed(2)}`),
+      text: padLine(
+        `Items: ${invoice.items.length} (Qty: ${totalQty})`,
+        `Rs.${invoice.subtotal.toFixed(2)}`
+      ),
     });
-  }
-  if (invoice.taxAmount > 0) {
-    const half = (invoice.taxAmount / 2).toFixed(2);
-    lines.push({ text: padLine("CGST + SGST", `Rs.${half} + Rs.${half}`) });
-  }
-  lines.push({
-    text: padLine("NET PAYABLE", `Rs.${invoice.grandTotal.toFixed(2)}`),
-    bold: true,
-    large: true,
-  });
-  if (invoice.dueAmount > 0 || invoice.paymentMode === "CREDIT") {
-    lines.push({ text: padLine("Paid Now", `₹${invoice.paidAmount.toFixed(2)}`) });
+    if (invoice.discountAmount > 0) {
+      lines.push({
+        text: padLine("Discount", `-Rs.${invoice.discountAmount.toFixed(2)}`),
+      });
+    }
+    if (invoice.taxAmount > 0) {
+      const half = (invoice.taxAmount / 2).toFixed(2);
+      lines.push({ text: padLine("CGST + SGST", `Rs.${half} + Rs.${half}`) });
+    }
     lines.push({
-      text: padLine("Balance Due", `₹${invoice.dueAmount.toFixed(2)}`),
+      text: padLine("NET PAYABLE", `Rs.${invoice.grandTotal.toFixed(2)}`),
       bold: true,
+      large: true,
     });
-  }
-  const savings = computeInvoiceSavings(invoice);
-  if (savings.totalSaved > 0) {
+    if (invoice.dueAmount > 0 || invoice.paymentMode === "CREDIT") {
+      lines.push({ text: padLine("Paid Now", `₹${invoice.paidAmount.toFixed(2)}`) });
+      lines.push({
+        text: padLine("Balance Due", `₹${invoice.dueAmount.toFixed(2)}`),
+        bold: true,
+      });
+    }
+    if (savings.totalSaved > 0) {
+      lines.push({
+        text: `*** YOU SAVED ₹${savings.totalSaved.toFixed(2)} ***`,
+        bold: true,
+        center: true,
+      });
+    }
+    lines.push({ text: sep });
+    if (activeSt?.upiId) {
+      lines.push({ text: "Scan & Pay via UPI", bold: true, center: true });
+      lines.push({ text: "", qr: true });
+      lines.push({ text: `UPI: ${activeSt.upiId}`, center: true });
+    }
     lines.push({
-      text: `*** YOU SAVED ₹${savings.totalSaved.toFixed(2)} ***`,
-      bold: true,
+      text: activeSt?.footerNote || "Thank You! Visit Again",
       center: true,
     });
   }
-  lines.push({ text: sep });
-  if (activeSt?.upiId) {
-    lines.push({ text: "Scan & Pay via UPI", bold: true, center: true });
-    lines.push({ text: "", qr: true });
-    lines.push({ text: `UPI: ${activeSt.upiId}`, center: true });
-  }
-  lines.push({
-    text: activeSt?.footerNote || "Thank You! Visit Again",
-    center: true,
-  });
   return lines;
 }
 
@@ -1112,8 +1289,16 @@ function uint8ToBase64(bytes: Uint8Array): string {
   return btoa(bin);
 }
 
+function stripLeadingEscInit(bytes: Uint8Array): Uint8Array {
+  if (bytes.length >= 2 && bytes[0] === 0x1b && bytes[1] === 0x40) {
+    return bytes.subarray(2);
+  }
+  return bytes;
+}
+
 /**
- * Loads store.logoUrl into a crisp high-contrast white-backed PNG + centered ESC/POS GS v 0 raster.
+ * Loads store.logoUrl into a crisp 1-bit-style pure Black & White (#000000/#FFFFFF) PNG
+ * plus centered ESC/POS GS v 0 raster bytes so colorful/light/transparent logos print cleanly.
  */
 export async function renderStoreLogoForPrint(
   logoUrl: string | null | undefined,
@@ -1125,6 +1310,8 @@ export async function renderStoreLogoForPrint(
   try {
     let loadSrc = logoUrl.trim();
     if (!loadSrc) return { pngBase64: "", escPosBytes: new Uint8Array(0) };
+    if (loadSrc.startsWith("//")) loadSrc = `https:${loadSrc}`;
+
     if (!loadSrc.startsWith("data:")) {
       try {
         const fetched = await fetch(loadSrc);
@@ -1142,25 +1329,33 @@ export async function renderStoreLogoForPrint(
       }
     }
 
-    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-      const el = new Image();
-      if (!loadSrc.startsWith("data:") && !loadSrc.startsWith("/")) {
-        el.crossOrigin = "anonymous";
-      }
-      const timer = window.setTimeout(() => reject(new Error("timeout")), 4000);
-      el.onload = () => {
-        window.clearTimeout(timer);
-        resolve(el);
-      };
-      el.onerror = () => {
-        window.clearTimeout(timer);
-        reject(new Error("img error"));
-      };
-      el.src = loadSrc;
-    });
+    const loadImg = (withCors: boolean) =>
+      new Promise<HTMLImageElement>((resolve, reject) => {
+        const el = new Image();
+        if (withCors && !loadSrc.startsWith("data:") && !loadSrc.startsWith("/")) {
+          el.crossOrigin = "anonymous";
+        }
+        const timer = window.setTimeout(() => reject(new Error("timeout")), 4500);
+        el.onload = () => {
+          window.clearTimeout(timer);
+          resolve(el);
+        };
+        el.onerror = () => {
+          window.clearTimeout(timer);
+          reject(new Error("img error"));
+        };
+        el.src = loadSrc;
+      });
+
+    let img: HTMLImageElement;
+    try {
+      img = await loadImg(true);
+    } catch {
+      img = await loadImg(false);
+    }
 
     const maxW = Math.min(256, Math.max(128, Math.round(paperWidthMm * 4)));
-    const maxH = 96;
+    const maxH = 112;
     const iw = img.naturalWidth || img.width || maxW;
     const ih = img.naturalHeight || img.height || maxH;
     const ratio = Math.min(1, maxW / iw, maxH / ih);
@@ -1168,6 +1363,7 @@ export async function renderStoreLogoForPrint(
     const drawH = Math.max(24, Math.round(ih * ratio));
     // Pad width to multiple of 8 pixels for clean ESC/POS GS v 0 alignment
     const widthDots = Math.ceil(drawW / 8) * 8;
+    const offsetX = Math.floor((widthDots - drawW) / 2);
 
     const canvas = document.createElement("canvas");
     canvas.width = widthDots;
@@ -1175,64 +1371,134 @@ export async function renderStoreLogoForPrint(
     const ctx = canvas.getContext("2d");
     if (!ctx) return { pngBase64: "", escPosBytes: new Uint8Array(0) };
 
-    ctx.fillStyle = "#ffffff";
-    ctx.fillRect(0, 0, widthDots, drawH);
-    const offsetX = Math.floor((widthDots - drawW) / 2);
+    // 1) Inspect pixels BEFORE white compositing so light/white ink on transparent PNG never disappears
+    ctx.clearRect(0, 0, widthDots, drawH);
     ctx.drawImage(img, offsetX, 0, drawW, drawH);
 
-    const pngBase64 = canvas.toDataURL("image/png").replace(/^data:image\/\w+;base64,/, "");
+    let pngBase64 = "";
+    const totalPixels = widthDots * drawH;
+    const lums = new Float32Array(totalPixels);
 
-    // Build ESC/POS GS v 0 raster command (centered) with adaptive threshold for colorful/light logos
-    const imgData = ctx.getImageData(0, 0, widthDots, drawH).data;
-    const widthBytes = widthDots / 8;
-    const lums = new Float32Array(widthDots * drawH);
-    let dark215 = 0;
-    let minLum = 255;
-    for (let i = 0; i < widthDots * drawH; i++) {
-      const idx = i * 4;
-      const lum = 0.299 * imgData[idx] + 0.587 * imgData[idx + 1] + 0.114 * imgData[idx + 2];
-      lums[i] = lum;
-      if (lum < minLum) minLum = lum;
-      if (lum < 215) dark215++;
-    }
-    const threshold =
-      dark215 > Math.max(8, widthDots * drawH * 0.015)
-        ? 215
-        : Math.min(242, Math.max(185, (minLum + 255) * 0.55));
+    try {
+      const imageData = ctx.getImageData(0, 0, widthDots, drawH);
+      const px = imageData.data;
 
-    const raster = new Uint8Array(widthBytes * drawH);
-    for (let y = 0; y < drawH; y++) {
-      for (let x = 0; x < widthDots; x++) {
-        if (lums[y * widthDots + x] < threshold) {
-          raster[y * widthBytes + (x >> 3)] |= 1 << (7 - (x & 7));
+      let opaqueCount = 0;
+      let darkOpaqueCount = 0;
+      let opaqueLumSum = 0;
+      for (let i = 0; i < totalPixels; i++) {
+        const idx = i * 4;
+        const a = px[idx + 3];
+        if (a > 35) {
+          const lum = 0.299 * px[idx] + 0.587 * px[idx + 1] + 0.114 * px[idx + 2];
+          opaqueCount++;
+          opaqueLumSum += lum;
+          if (lum < 180) darkOpaqueCount++;
         }
       }
-    }
+      const isTransparentLightInk =
+        opaqueCount > 8 &&
+        opaqueCount < totalPixels * 0.92 &&
+        darkOpaqueCount < Math.max(6, opaqueCount * 0.08) &&
+        opaqueLumSum / opaqueCount > 195;
 
-    const chunks: Uint8Array[] = [new Uint8Array([0x1b, 0x40, 0x1b, 0x61, 0x01])];
-    const bandRows = 64;
-    for (let y = 0; y < drawH; y += bandRows) {
-      const rows = Math.min(bandRows, drawH - y);
-      chunks.push(
-        new Uint8Array([
-          0x1d, 0x76, 0x30, 0x00,
-          widthBytes & 0xff, (widthBytes >> 8) & 0xff,
-          rows & 0xff, (rows >> 8) & 0xff,
-        ])
-      );
-      chunks.push(raster.subarray(y * widthBytes, (y + rows) * widthBytes));
-    }
-    chunks.push(new Uint8Array([0x0a, 0x1b, 0x61, 0x00]));
+      let minLum = 255;
+      let maxLum = 0;
+      for (let i = 0; i < totalPixels; i++) {
+        const idx = i * 4;
+        const alpha = px[idx + 3] / 255;
+        let rawLum = 0.299 * px[idx] + 0.587 * px[idx + 1] + 0.114 * px[idx + 2];
+        if (isTransparentLightInk && alpha > 0.12) {
+          rawLum = Math.max(0, 255 - rawLum);
+        }
+        const compLum = rawLum * alpha + 255 * (1 - alpha);
+        lums[i] = compLum;
+        if (compLum < minLum) minLum = compLum;
+        if (compLum > maxLum) maxLum = compLum;
+      }
 
-    const totalLen = chunks.reduce((s, c) => s + c.length, 0);
-    const escPosBytes = new Uint8Array(totalLen);
-    let offset = 0;
-    for (const c of chunks) {
-      escPosBytes.set(c, offset);
-      offset += c.length;
-    }
+      // 2) Contrast stretch so colorful (orange/green/gold/blue) logos burn rich black on thermal rolls
+      const span = maxLum - minLum;
+      if (span > 12) {
+        for (let i = 0; i < totalPixels; i++) {
+          lums[i] = Math.min(255, Math.max(0, ((lums[i] - minLum) / span) * 255));
+        }
+      }
 
-    return { pngBase64, escPosBytes };
+      // 3) Floyd-Steinberg B&W error-diffusion -> strict #000000 / #FFFFFF
+      const monoBits = new Uint8Array(totalPixels);
+      for (let y = 0; y < drawH; y++) {
+        for (let x = 0; x < widthDots; x++) {
+          const i = y * widthDots + x;
+          const oldVal = lums[i];
+          const newVal = oldVal < 155 ? 0 : 255;
+          monoBits[i] = newVal === 0 ? 1 : 0;
+          const err = oldVal - newVal;
+          if (x + 1 < widthDots) lums[i + 1] += err * (7 / 16);
+          if (y + 1 < drawH) {
+            if (x > 0) lums[i + widthDots - 1] += err * (3 / 16);
+            lums[i + widthDots] += err * (5 / 16);
+            if (x + 1 < widthDots) lums[i + widthDots + 1] += err * (1 / 16);
+          }
+
+          const idx = i * 4;
+          px[idx] = newVal;
+          px[idx + 1] = newVal;
+          px[idx + 2] = newVal;
+          px[idx + 3] = 255;
+        }
+      }
+      ctx.putImageData(imageData, 0, 0);
+      pngBase64 = canvas.toDataURL("image/png").replace(/^data:image\/\w+;base64,/, "");
+
+      const widthBytes = widthDots / 8;
+      const raster = new Uint8Array(widthBytes * drawH);
+      for (let y = 0; y < drawH; y++) {
+        for (let x = 0; x < widthDots; x++) {
+          if (monoBits[y * widthDots + x] === 1) {
+            raster[y * widthBytes + (x >> 3)] |= 1 << (7 - (x & 7));
+          }
+        }
+      }
+
+      const chunks: Uint8Array[] = [new Uint8Array([0x1b, 0x40, 0x1b, 0x61, 0x01])];
+      const bandRows = 32;
+      for (let y = 0; y < drawH; y += bandRows) {
+        const rows = Math.min(bandRows, drawH - y);
+        chunks.push(
+          new Uint8Array([
+            0x1d,
+            0x76,
+            0x30,
+            0x00,
+            widthBytes & 0xff,
+            (widthBytes >> 8) & 0xff,
+            rows & 0xff,
+            (rows >> 8) & 0xff,
+          ])
+        );
+        chunks.push(raster.subarray(y * widthBytes, (y + rows) * widthBytes));
+      }
+      chunks.push(new Uint8Array([0x1b, 0x4a, 0x18, 0x1b, 0x61, 0x00]));
+
+      const totalLen = chunks.reduce((s, c) => s + c.length, 0);
+      const escPosBytes = new Uint8Array(totalLen);
+      let offset = 0;
+      for (const c of chunks) {
+        escPosBytes.set(c, offset);
+        offset += c.length;
+      }
+      return { pngBase64, escPosBytes };
+    } catch {
+      // Fallback when external CORS host taints getImageData
+      if (loadSrc.startsWith("data:image/")) {
+        return {
+          pngBase64: loadSrc.replace(/^data:image\/[\w+.-]+;base64,/, ""),
+          escPosBytes: new Uint8Array(0),
+        };
+      }
+      return { pngBase64: "", escPosBytes: new Uint8Array(0) };
+    }
   } catch {
     return { pngBase64: "", escPosBytes: new Uint8Array(0) };
   }
@@ -1250,9 +1516,10 @@ export async function buildEscPosReceiptBytesWithLogo(
     Promise.resolve(buildEscPosReceiptBytes(invoice, store, widthMode)),
   ]);
   if (logo.escPosBytes.length === 0) return textBytes;
-  const combined = new Uint8Array(logo.escPosBytes.length + textBytes.length);
+  const body = stripLeadingEscInit(textBytes);
+  const combined = new Uint8Array(logo.escPosBytes.length + body.length);
   combined.set(logo.escPosBytes, 0);
-  combined.set(textBytes, logo.escPosBytes.length);
+  combined.set(body, logo.escPosBytes.length);
   return combined;
 }
 
@@ -1367,9 +1634,10 @@ export async function printViaWindowsLocalSpooler(opts: {
     const rawBytes =
       !tsplPrinter && logoAssets.escPosBytes.length > 0
         ? (() => {
-            const out = new Uint8Array(logoAssets.escPosBytes.length + rawTextBytes.length);
+            const body = stripLeadingEscInit(rawTextBytes);
+            const out = new Uint8Array(logoAssets.escPosBytes.length + body.length);
             out.set(logoAssets.escPosBytes, 0);
-            out.set(rawTextBytes, logoAssets.escPosBytes.length);
+            out.set(body, logoAssets.escPosBytes.length);
             return out;
           })()
         : rawTextBytes;
