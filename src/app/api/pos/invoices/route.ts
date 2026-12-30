@@ -148,3 +148,137 @@ export async function POST(request: Request) {
     );
   }
 }
+
+export async function DELETE(request: Request) {
+  const session = await getSession();
+  const storeId = await getEffectiveStoreId(session);
+  if (!session || (!storeId && session.role !== "SUPER_ADMIN")) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  try {
+    const body = await request.json().catch(() => ({}));
+    const rawIds: unknown[] = Array.isArray(body?.ids) ? body.ids : [];
+    const cleanIds = Array.from(
+      new Set(
+        rawIds
+          .filter((x): x is string => typeof x === "string" && x.trim().length > 0)
+          .map((x) => x.trim())
+      )
+    );
+
+    if (cleanIds.length === 0) {
+      return NextResponse.json(
+        { error: "Select at least one bill to delete." },
+        { status: 400 }
+      );
+    }
+
+    const result = await prisma.$transaction(async (tx) => {
+      const existingList = await tx.invoice.findMany({
+        where: storeId
+          ? { id: { in: cleanIds }, storeId }
+          : { id: { in: cleanIds } },
+        select: {
+          id: true,
+          storeId: true,
+          customerId: true,
+          status: true,
+          docType: true,
+          grandTotal: true,
+          paidAmount: true,
+          dueAmount: true,
+        },
+      });
+
+      if (existingList.length === 0) {
+        return { deletedIds: [] as string[], storeIds: [] as string[] };
+      }
+
+      // Aggregate customer billing/due deductions per customerId
+      // Bill delete intentionally does NOT add products back to stock.
+      const custDeltas = new Map<
+        string,
+        { billed: number; paid: number; due: number }
+      >();
+      for (const inv of existingList) {
+        if (
+          inv.customerId &&
+          inv.status !== "CANCELLED" &&
+          inv.docType === "TAX_INVOICE"
+        ) {
+          const prev = custDeltas.get(inv.customerId) ?? {
+            billed: 0,
+            paid: 0,
+            due: 0,
+          };
+          custDeltas.set(inv.customerId, {
+            billed: prev.billed + Number(inv.grandTotal),
+            paid: prev.paid + Number(inv.paidAmount),
+            due: prev.due + Math.max(0, Number(inv.dueAmount)),
+          });
+        }
+      }
+
+      for (const [custId, delta] of custDeltas.entries()) {
+        const cust = await tx.customer.findUnique({ where: { id: custId } });
+        if (cust) {
+          await tx.customer.update({
+            where: { id: cust.id },
+            data: {
+              totalBilled: Math.max(
+                0,
+                Number((Number(cust.totalBilled) - delta.billed).toFixed(2))
+              ),
+              totalPaid: Math.max(
+                0,
+                Number((Number(cust.totalPaid) - delta.paid).toFixed(2))
+              ),
+              balanceDue: Math.max(
+                0,
+                Number((Number(cust.balanceDue) - delta.due).toFixed(2))
+              ),
+            },
+          });
+        }
+      }
+
+      const foundIds = existingList.map((e) => e.id);
+      await tx.ledgerEntry.deleteMany({
+        where: { invoiceId: { in: foundIds } },
+      });
+      await tx.invoice.deleteMany({
+        where: { id: { in: foundIds } },
+      });
+
+      return {
+        deletedIds: foundIds,
+        storeIds: Array.from(new Set(existingList.map((e) => e.storeId))),
+      };
+    });
+
+    for (const sId of result.storeIds) {
+      publishStoreEvent({
+        storeId: sId,
+        type: "bill",
+        action: "DELETED",
+        actorUserId: session.userId,
+        actorRole: session.role,
+        targetRoles: [],
+        suppressToast: true,
+      });
+    }
+
+    return NextResponse.json({
+      ok: true,
+      deletedIds: result.deletedIds,
+      deletedCount: result.deletedIds.length,
+    });
+  } catch (error) {
+    console.error("Bulk delete invoices error:", error);
+    return NextResponse.json(
+      { error: "Failed to delete selected bills." },
+      { status: 500 }
+    );
+  }
+}

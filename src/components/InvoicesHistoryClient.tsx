@@ -99,6 +99,9 @@ export function InvoicesHistoryClient({
   const [voiding, setVoiding] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<InvoiceDTO | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
+  const [bulkDeleting, setBulkDeleting] = useState(false);
 
   const handleUrlSync = useMemo(
     () => (range?: DateRangeKey, mode?: string) => {
@@ -395,6 +398,7 @@ export function InvoicesHistoryClient({
         return;
       }
       setDeletedIds((prev) => [...prev, target.id]);
+      setSelectedIds((prev) => prev.filter((id) => id !== target.id));
       setInvoices((prev) => prev.filter((i) => i.id !== target.id));
       offlineSync?.updateCachedInvoices((prev) =>
         prev.filter((i) => i.id !== target.id)
@@ -411,6 +415,76 @@ export function InvoicesHistoryClient({
       setDeleteTarget(null);
     } finally {
       setDeleting(false);
+    }
+  }
+
+  const selectedIdSet = useMemo(() => new Set(selectedIds), [selectedIds]);
+  const selectedVisibleCount = useMemo(
+    () => filtered.filter((inv) => selectedIdSet.has(inv.id)).length,
+    [filtered, selectedIdSet]
+  );
+  const allFilteredSelected =
+    filtered.length > 0 && selectedVisibleCount === filtered.length;
+
+  function toggleSelectAllFiltered() {
+    const filteredIds = filtered.map((inv) => inv.id);
+    if (allFilteredSelected) {
+      const fSet = new Set(filteredIds);
+      setSelectedIds((prev) => prev.filter((id) => !fSet.has(id)));
+    } else {
+      setSelectedIds((prev) => Array.from(new Set([...prev, ...filteredIds])));
+    }
+  }
+
+  function toggleSelectOne(id: string) {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
+  }
+
+  async function confirmBulkDeleteInvoices() {
+    if (selectedIds.length === 0) return;
+    setBulkDeleting(true);
+    setActionMsg(null);
+    try {
+      const res = await fetch("/api/pos/invoices", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ids: selectedIds }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setActionMsg({
+          ok: false,
+          text: data.error || "Failed to delete selected bills.",
+        });
+        setBulkDeleteOpen(false);
+        return;
+      }
+      const removed: string[] = Array.isArray(data.deletedIds)
+        ? data.deletedIds
+        : selectedIds;
+      const removedSet = new Set(removed);
+      setDeletedIds((prev) => Array.from(new Set([...prev, ...removed])));
+      setInvoices((prev) => prev.filter((i) => !removedSet.has(i.id)));
+      offlineSync?.updateCachedInvoices((prev) =>
+        prev.filter((i) => !removedSet.has(i.id))
+      );
+      if (selectedInvoice && removedSet.has(selectedInvoice.id)) {
+        setSelectedInvoice(null);
+      }
+      setSelectedIds((prev) => prev.filter((id) => !removedSet.has(id)));
+      setActionMsg({
+        ok: true,
+        text: `${removed.length} bill(s) deleted permanently (product stock unchanged) ✓`,
+      });
+      setBulkDeleteOpen(false);
+      void offlineSync?.refreshSnapshot();
+    } catch {
+      setActionMsg({ ok: false, text: "Network error deleting selected bills." });
+      setBulkDeleteOpen(false);
+    } finally {
+      setBulkDeleting(false);
     }
   }
 
@@ -700,6 +774,36 @@ export function InvoicesHistoryClient({
           </div>
         )}
 
+        {selectedIds.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs">
+            <div className="flex items-center gap-2 font-bold text-rose-900">
+              <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-600 px-1.5 text-[11px] font-black text-white">
+                {selectedIds.length}
+              </span>
+              <span>
+                {selectedIds.length} bill{selectedIds.length > 1 ? "s" : ""} selected
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setSelectedIds([])}
+                className="rounded-lg border border-rose-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
+              >
+                Clear
+              </button>
+              <button
+                type="button"
+                onClick={() => setBulkDeleteOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3 py-1.5 text-[11px] font-extrabold text-white shadow-xs hover:bg-rose-700 cursor-pointer"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Delete Selected ({selectedIds.length})
+              </button>
+            </div>
+          </div>
+        )}
+
         {actionMsg && (
           <div
             className={`flex items-center justify-between gap-2 rounded-xl border px-3.5 py-2 text-xs font-semibold ${
@@ -726,6 +830,15 @@ export function InvoicesHistoryClient({
           <table className="w-full text-left text-xs">
             <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-500">
               <tr>
+                <th className="w-10 px-3 py-3 text-center">
+                  <input
+                    type="checkbox"
+                    checked={allFilteredSelected}
+                    onChange={toggleSelectAllFiltered}
+                    className="h-4 w-4 rounded accent-rose-600 cursor-pointer"
+                    title="Select all visible bills"
+                  />
+                </th>
                 <th className="px-4 py-3">Bill No</th>
                 <th className="px-4 py-3">Date &amp; Time</th>
                 <th className="px-4 py-3">Customer</th>
@@ -738,8 +851,26 @@ export function InvoicesHistoryClient({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {filtered.map((inv) => (
-                <tr key={inv.id} className="hover:bg-slate-50/80">
+              {filtered.map((inv) => {
+                const isChecked = selectedIdSet.has(inv.id);
+                return (
+                <tr
+                  key={inv.id}
+                  className={
+                    isChecked
+                      ? "bg-rose-50/50 hover:bg-rose-50/80"
+                      : "hover:bg-slate-50/80"
+                  }
+                >
+                  <td className="w-10 px-3 py-3 text-center">
+                    <input
+                      type="checkbox"
+                      checked={isChecked}
+                      onChange={() => toggleSelectOne(inv.id)}
+                      className="h-4 w-4 rounded accent-rose-600 cursor-pointer"
+                      aria-label={`Select bill ${inv.invoiceNo}`}
+                    />
+                  </td>
                   <td className="px-4 py-3 font-mono font-bold text-slate-900">
                     <div className="flex items-center gap-1.5">
                       <span>{inv.invoiceNo}</span>
@@ -879,7 +1010,8 @@ export function InvoicesHistoryClient({
                     </div>
                   </td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
 
@@ -939,6 +1071,19 @@ export function InvoicesHistoryClient({
           if (!deleting) setDeleteTarget(null);
         }}
         onConfirm={confirmDeleteInvoice}
+      />
+
+      <ConfirmModal
+        open={bulkDeleteOpen}
+        title={`Delete ${selectedIds.length} Selected Bill${selectedIds.length > 1 ? "s" : ""}?`}
+        message={`Permanently delete ${selectedIds.length} selected bill(s)?\n\nNOTE: Deleting bills without a Product Return will NOT add items back into product stock. Customer udhaar/billing totals will be adjusted cleanly.`}
+        confirmLabel={`Yes, Delete ${selectedIds.length} Bill(s)`}
+        variant="danger"
+        busy={bulkDeleting}
+        onCancel={() => {
+          if (!bulkDeleting) setBulkDeleteOpen(false);
+        }}
+        onConfirm={confirmBulkDeleteInvoices}
       />
     </div>
   );
