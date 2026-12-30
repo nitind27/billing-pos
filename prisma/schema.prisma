@@ -735,3 +735,39 @@ model CustomerAccount {
   @@index([email])
   @@map("customeraccount")
 }
+
+model PageAnalyticsEvent {
+  id           String   @id @default(cuid())
+  eventType    String
+  path         String   @db.VarChar(500)
+  pageTitle    String?  @db.VarChar(255)
+  searchQuery  String?  @db.VarChar(255)
+  searchSource String?  @db.VarChar(120)
+  visitorId    String
+  userId       String?
+  userName     String?
+  userEmail    String?
+  userRole     String?
+  storeId      String?
+  storeName    String?
+  storeCity    String?
+  storeState   String?
+  ipAddress    String?
+  city         String?
+  region       String?
+  country      String?
+  pageCity     String?
+  pageState    String?
+  referrer     String?  @db.Text
+  userAgent    String?  @db.Text
+  deviceType   String?
+  createdAt    DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([eventType, createdAt])
+  @@index([path, createdAt])
+  @@index([city, createdAt])
+  @@index([visitorId, createdAt])
+  @@index([userId, createdAt])
+  @@map("pageanalyticsevent")
+}

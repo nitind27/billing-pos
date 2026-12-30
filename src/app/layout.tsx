@@ -4,6 +4,7 @@ import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { PwaRegistrar } from "@/components/PwaRegistrar";
 import { MaintenanceGate } from "@/components/MaintenanceGate";
+import { PageAnalyticsTracker } from "@/components/PageAnalyticsTracker";
 import { BRAND_CONFIG } from "@/lib/brand";
 import { GLOBAL_INDIA_SEO_KEYWORDS } from "@/lib/seo-india";
 
@@ -95,6 +96,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           <MaintenanceGate />
         </Suspense>
         {children}
+        <Suspense fallback={null}>
+          <PageAnalyticsTracker />
+        </Suspense>
         <PwaRegistrar />
       </body>
     </html>

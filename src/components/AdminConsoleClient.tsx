@@ -7,6 +7,7 @@ import {
   ArrowRight,
   Ban,
   Bell,
+  BarChart3,
   Building2,
   CalendarClock,
   Check,
@@ -46,6 +47,7 @@ import {
 import { BRAND_CONFIG } from "@/lib/brand";
 import { BrandLogo } from "@/components/BrandLogo";
 import { AdminInquiriesPanel } from "@/components/AdminInquiriesPanel";
+import { AdminAnalysisPanel } from "@/components/AdminAnalysisPanel";
 import { AdminAccountSettingsPanel } from "@/components/AdminAccountSettingsPanel";
 import { AdminDesktopUpdatesPanel } from "@/components/AdminDesktopUpdatesPanel";
 import { AdminLicensesPanel } from "@/components/AdminLicensesPanel";
@@ -87,6 +89,7 @@ interface AdminStats {
 export type AdminTab =
   | "STORES"
   | "INQUIRIES"
+  | "ANALYSIS"
   | "REMINDERS"
   | "CATEGORIES"
   | "PLANS"
@@ -363,6 +366,8 @@ export function AdminConsoleClient({
       const nextPath =
         tab === "INQUIRIES"
           ? "/admin/inquiries"
+          : tab === "ANALYSIS"
+          ? "/admin/analysis"
           : tab === "STORES"
           ? "/admin"
           : `/admin?tab=${tab.toLowerCase()}`;
@@ -1133,6 +1138,13 @@ export function AdminConsoleClient({
       section: "OPS",
     },
     {
+      id: "ANALYSIS",
+      label: "Page Analysis",
+      shortLabel: "Analysis",
+      icon: BarChart3,
+      section: "OPS",
+    },
+    {
       id: "REMINDERS",
       label: "Renewals & Notices",
       shortLabel: "Alerts",
@@ -1391,6 +1403,7 @@ export function AdminConsoleClient({
               />
               <span className="hidden md:inline">Refresh</span>
             </button>
+            {activeTab !== "ANALYSIS" && (
             <button
               type="button"
               onClick={() =>
@@ -1406,6 +1419,7 @@ export function AdminConsoleClient({
               </span>
               <span className="sm:hidden">New</span>
             </button>
+            )}
             <button
               type="button"
               onClick={handleLogout}
@@ -1522,6 +1536,7 @@ export function AdminConsoleClient({
             </div>
 
             {/* SaaS Platform KPIs */}
+            {activeTab !== "ANALYSIS" && (
             <div className="grid grid-cols-2 gap-3.5 xl:grid-cols-5">
               <button
                 type="button"
@@ -1573,6 +1588,23 @@ export function AdminConsoleClient({
                 </div>
               </button>
 
+              <button
+                type="button"
+                onClick={() => switchTab("ANALYSIS")}
+                className="text-left rounded-2xl border border-sky-200 bg-sky-50/40 p-4 shadow-xs transition hover:border-sky-300 hover:bg-sky-50/70 cursor-pointer"
+              >
+                <div className="flex items-center justify-between text-xs font-semibold text-sky-800">
+                  <span>Page Analysis</span>
+                  <BarChart3 className="h-4 w-4 text-sky-600" />
+                </div>
+                <div className="mt-2 text-2xl font-extrabold text-sky-950">
+                  Opens · Search
+                </div>
+                <div className="mt-0.5 text-[11px] font-medium text-sky-700">
+                  Who opened, searched, locations →
+                </div>
+              </button>
+
               <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
                 <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
                   <span>Est. Monthly MRR</span>
@@ -1620,6 +1652,7 @@ export function AdminConsoleClient({
                 </div>
               </button>
             </div>
+            )}
 
         {fetchError && (
           <div className="mb-4 flex items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-semibold text-rose-800">
@@ -2903,6 +2936,8 @@ export function AdminConsoleClient({
             ))}
             </div>
           </div>
+        ) : activeTab === "ANALYSIS" ? (
+          <AdminAnalysisPanel />
         ) : activeTab === "LICENSES" ? (
           /* DESKTOP SOFTWARE 1-YEAR ACTIVATION KEYS */
           <AdminLicensesPanel stores={stores} />
