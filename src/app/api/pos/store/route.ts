@@ -58,6 +58,44 @@ export async function PATCH(request: Request) {
           )
         : undefined;
 
+    let mergedOverridesJson: string | undefined;
+    if (body.aggregatorSettings && typeof body.aggregatorSettings === "object") {
+      const current = await prisma.store.findUnique({
+        where: { id: storeId },
+        select: { featureOverridesJson: true },
+      });
+      let existingObj: Record<string, unknown> = {};
+      try {
+        if (current?.featureOverridesJson) {
+          const parsed = JSON.parse(current.featureOverridesJson);
+          if (parsed && typeof parsed === "object") existingObj = parsed as Record<string, unknown>;
+        }
+      } catch {}
+      const agg = body.aggregatorSettings as Record<string, unknown>;
+      const merged: Record<string, unknown> = {
+        ...existingObj,
+        ...(typeof agg.swiggyOutletId === "string"
+          ? { swiggyOutletId: agg.swiggyOutletId.trim() }
+          : {}),
+        ...(typeof agg.zomatoOutletId === "string"
+          ? { zomatoOutletId: agg.zomatoOutletId.trim() }
+          : {}),
+        ...(typeof agg.swiggyConnected === "boolean"
+          ? { swiggyConnected: agg.swiggyConnected }
+          : {}),
+        ...(typeof agg.zomatoConnected === "boolean"
+          ? { zomatoConnected: agg.zomatoConnected }
+          : {}),
+        ...(typeof agg.aggregatorAutoKot === "boolean"
+          ? { aggregatorAutoKot: agg.aggregatorAutoKot }
+          : {}),
+        ...(typeof agg.aggregatorPayMode === "string"
+          ? { aggregatorPayMode: agg.aggregatorPayMode.trim() || "UPI" }
+          : {}),
+      };
+      mergedOverridesJson = JSON.stringify(merged);
+    }
+
     const updated = await prisma.store.update({
       where: { id: storeId },
       data: {
@@ -116,11 +154,20 @@ export async function PATCH(request: Request) {
         ...(typeof body.showUpiQrOnScanner === "boolean"
           ? { showUpiQrOnScanner: body.showUpiQrOnScanner }
           : {}),
+        ...(mergedOverridesJson !== undefined
+          ? { featureOverridesJson: mergedOverridesJson }
+          : {}),
       },
       include: { plan: true },
     });
 
-    return NextResponse.json({ store: serializeStore(updated) });
+    const categoryFeatures = await hydrateStoreCategoryFeatures(updated);
+    return NextResponse.json({
+      store: {
+        ...serializeStore(updated),
+        categoryFeatures,
+      },
+    });
   } catch (error) {
     console.error("Store settings update error:", error);
     return NextResponse.json(

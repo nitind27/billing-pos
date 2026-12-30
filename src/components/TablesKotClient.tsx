@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import type { DiningTableDTO, KitchenOrderDTO, ProductDTO } from "@/types/pos";
 import { formatINR } from "@/lib/format";
+import { subscribeStoreRealtime } from "@/components/StoreRealtimeBridge";
 
 interface TablesKotClientProps {
   initialTables: DiningTableDTO[];
@@ -172,8 +173,16 @@ export function TablesKotClient({
   }, []);
 
   useEffect(() => {
-    const t = setInterval(refreshTables, 4000);
-    return () => clearInterval(t);
+    const t = setInterval(refreshTables, 8000);
+    const unsubscribe = subscribeStoreRealtime((ev) => {
+      if (!ev.type || ev.type === "order" || ev.type === "table" || ev.type === "bill" || ev.type === "sync") {
+        void refreshTables();
+      }
+    });
+    return () => {
+      clearInterval(t);
+      unsubscribe();
+    };
   }, [refreshTables]);
 
   const areas = useMemo(

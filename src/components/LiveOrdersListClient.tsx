@@ -17,6 +17,7 @@ import {
 import type { DiningTableDTO, KitchenOrderDTO, ProductDTO } from "@/types/pos";
 import { formatDateTime, formatINR } from "@/lib/format";
 import { ConfirmModal } from "@/components/ConfirmModal";
+import { subscribeStoreRealtime } from "@/components/StoreRealtimeBridge";
 
 interface LiveOrdersListClientProps {
   initialOrders: KitchenOrderDTO[];
@@ -85,8 +86,16 @@ export function LiveOrdersListClient({
   }, []);
 
   useEffect(() => {
-    const timer = setInterval(() => void refresh(), 4000);
-    return () => clearInterval(timer);
+    const timer = setInterval(() => void refresh(), 8000);
+    const unsubscribe = subscribeStoreRealtime((ev) => {
+      if (!ev.type || ev.type === "order" || ev.type === "table" || ev.type === "bill" || ev.type === "sync") {
+        void refresh();
+      }
+    });
+    return () => {
+      clearInterval(timer);
+      unsubscribe();
+    };
   }, [refresh]);
 
   const tableOptions = useMemo(() => {

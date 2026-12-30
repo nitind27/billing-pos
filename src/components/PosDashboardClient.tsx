@@ -30,6 +30,7 @@ import type {
 import { formatDateTime, formatINR } from "@/lib/format";
 import { useOfflineSync } from "@/components/OfflineSyncProvider";
 import { ProductThumb } from "@/components/ProductThumb";
+import { subscribeStoreRealtime } from "@/components/StoreRealtimeBridge";
 
 interface PosDashboardClientProps {
   store: StoreDTO;
@@ -95,13 +96,15 @@ export function PosDashboardClient({
         .catch(() => {});
     };
     pullSummary();
-    const timer = setInterval(pullSummary, 4000);
+    const timer = setInterval(pullSummary, 8000);
     const onFocus = () => pullSummary();
+    const unsubscribe = subscribeStoreRealtime(() => pullSummary());
     window.addEventListener("focus", onFocus);
     document.addEventListener("visibilitychange", onFocus);
     return () => {
       active = false;
       clearInterval(timer);
+      unsubscribe();
       window.removeEventListener("focus", onFocus);
       document.removeEventListener("visibilitychange", onFocus);
     };

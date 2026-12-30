@@ -41,6 +41,7 @@ import { BrandLogo } from "@/components/BrandLogo";
 import { DemoVerticalBar } from "@/components/DemoVerticalBar";
 import { HeaderNotificationBell } from "@/components/HeaderNotificationBell";
 import { HeaderPrinterButton } from "@/components/HeaderPrinterButton";
+import { StoreRealtimeBridge } from "@/components/StoreRealtimeBridge";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { AuthUserDTO, BusinessCategoryDTO, StoreDTO } from "@/types/pos";
 import {
@@ -421,6 +422,7 @@ export function PosShell({
               (catMeta.features.enableTablesKot && !catMeta.features.hasLooseWeight)
             }
           />
+          <StoreRealtimeBridge storeId={store.id} />
           <HeaderPrinterButton store={store} />
           {catMeta.code !== "RESTAURANT_CAFE" && catMeta.code !== "HOTEL_RESORT" && (
             <HeaderScannerButton />

@@ -4,6 +4,7 @@ import { getEffectiveStoreId, getSession } from "@/lib/auth";
 import { executeInvoiceCreation } from "@/lib/invoice-service";
 import { prisma } from "@/lib/prisma";
 import { serializeInvoice } from "@/lib/serializers";
+import { publishStoreEvent } from "@/lib/store-bus";
 
 async function reverseInvoiceStockAndDue(
   tx: Prisma.TransactionClient,
@@ -158,6 +159,14 @@ export async function PATCH(
         where: { id: existingEst.id },
         data: { status: "CANCELLED", notes: `Converted to ${created.invoice.invoiceNo}` },
       });
+      publishStoreEvent({
+        storeId: existingEst.storeId,
+        type: "bill",
+        action: "CREATED",
+        title: `Bill ${created.invoice.invoiceNo}`,
+        summary: `${created.invoice.customerName} • ₹${Number(created.invoice.grandTotal).toFixed(0)}`,
+        entityId: created.invoice.id,
+      });
       return NextResponse.json(created);
     }
 
@@ -199,6 +208,14 @@ export async function PATCH(
           store: true,
         },
       });
+    });
+
+    publishStoreEvent({
+      storeId: updated.storeId,
+      type: "bill",
+      action: "UPDATED",
+      title: `Bill ${updated.invoiceNo} cancelled`,
+      entityId: updated.id,
     });
 
     return NextResponse.json({ invoice: serializeInvoice(updated) });
@@ -270,6 +287,14 @@ export async function DELETE(
       await tx.ledgerEntry.deleteMany({ where: { invoiceId: existing.id } });
       await tx.invoice.delete({ where: { id: existing.id } });
       return existing;
+    });
+
+    publishStoreEvent({
+      storeId: deleted.storeId,
+      type: "bill",
+      action: "DELETED",
+      title: `Bill ${deleted.invoiceNo} deleted`,
+      entityId: deleted.id,
     });
 
     return NextResponse.json({

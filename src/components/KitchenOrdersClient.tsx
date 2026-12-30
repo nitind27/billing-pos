@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import type { KitchenOrderDTO, ProductDTO } from "@/types/pos";
 import { formatDateTime, formatINR } from "@/lib/format";
+import { subscribeStoreRealtime } from "@/components/StoreRealtimeBridge";
 
 interface KitchenOrdersClientProps {
   initialOrders: KitchenOrderDTO[];
@@ -60,8 +61,16 @@ export function KitchenOrdersClient({
   }, []);
 
   useEffect(() => {
-    const t = setInterval(refresh, 4000);
-    return () => clearInterval(t);
+    const t = setInterval(refresh, 8000);
+    const unsubscribe = subscribeStoreRealtime((ev) => {
+      if (!ev.type || ev.type === "order" || ev.type === "table" || ev.type === "bill" || ev.type === "sync") {
+        void refresh();
+      }
+    });
+    return () => {
+      clearInterval(t);
+      unsubscribe();
+    };
   }, [refresh]);
 
   const kdsOrders = useMemo(

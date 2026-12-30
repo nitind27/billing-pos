@@ -28,6 +28,7 @@ import { ReturnExchangeModal } from "@/components/ReturnExchangeModal";
 import { ConfirmModal } from "@/components/ConfirmModal";
 
 import { useOfflineSync } from "@/components/OfflineSyncProvider";
+import { subscribeStoreRealtime } from "@/components/StoreRealtimeBridge";
 
 type DateRangeKey = "TODAY" | "YESTERDAY" | "7D" | "ALL" | "CUSTOM";
 
@@ -290,17 +291,31 @@ export function InvoicesHistoryClient({
     };
   }, [filtered, productCategoryMap]);
 
-  async function refreshLiveInvoices() {
-    setRefreshing(true);
-    setActionMsg(null);
+  useEffect(() => {
+    const unsubscribe = subscribeStoreRealtime((ev) => {
+      if (!ev.type || ev.type === "bill" || ev.type === "sync" || ev.type === "order") {
+        void refreshLiveInvoices(true);
+      }
+    });
+    return () => unsubscribe();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  async function refreshLiveInvoices(silent = false) {
+    if (!silent) {
+      setRefreshing(true);
+      setActionMsg(null);
+    }
     try {
       const res = await fetch("/api/pos/invoices", { cache: "no-store" });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setActionMsg({
-          ok: false,
-          text: data.error || "Could not refresh bills list.",
-        });
+        if (!silent) {
+          setActionMsg({
+            ok: false,
+            text: data.error || "Could not refresh bills list.",
+          });
+        }
         return;
       }
       const fresh: InvoiceDTO[] = data.invoices ?? [];

@@ -4,6 +4,7 @@ import { checkStoreModulePermission } from "@/lib/business-categories-server";
 import { ensureOfflineSyncTable } from "@/lib/offline-sync-server";
 import { prisma } from "@/lib/prisma";
 import { serializeDiningTable } from "@/lib/serializers";
+import { publishStoreEvent } from "@/lib/store-bus";
 
 export async function GET() {
   const session = await getSession();
@@ -174,6 +175,12 @@ export async function POST(request: Request) {
               : { status: "VACANT", currentKotId: null, guestCount: 0 },
         }),
       ]);
+      publishStoreEvent({
+        storeId,
+        type: "table",
+        action: "UPDATED",
+        title: `Table ${fromT.tableName} → ${toT.tableName}`,
+      });
       return NextResponse.json({ ok: true });
     }
 
@@ -189,6 +196,13 @@ export async function POST(request: Request) {
         where: { id: tableId, storeId },
         data: { tableName, areaName, capacity },
       });
+      publishStoreEvent({
+        storeId,
+        type: "table",
+        action: "UPDATED",
+        title: `Table ${tableName} updated`,
+        entityId: tableId,
+      });
       return NextResponse.json({ ok: true });
     }
 
@@ -202,6 +216,13 @@ export async function POST(request: Request) {
           ...(status === "VACANT" ? { currentKotId: null, guestCount: 0 } : {}),
         },
       });
+      publishStoreEvent({
+        storeId,
+        type: "table",
+        action: "UPDATED",
+        title: `Table status ${status}`,
+        entityId: tableId,
+      });
       return NextResponse.json({ ok: true });
     }
 
@@ -214,6 +235,13 @@ export async function POST(request: Request) {
 
     const created = await prisma.diningTable.create({
       data: { storeId, areaName, tableName, capacity },
+    });
+    publishStoreEvent({
+      storeId,
+      type: "table",
+      action: "CREATED",
+      title: `Table ${created.tableName} added`,
+      entityId: created.id,
     });
     return NextResponse.json({ table: serializeDiningTable(created) }, { status: 201 });
   } catch (err) {
@@ -261,6 +289,13 @@ export async function DELETE(request: Request) {
   }
   await prisma.diningTable.deleteMany({
     where: { id, storeId },
+  });
+  publishStoreEvent({
+    storeId,
+    type: "table",
+    action: "DELETED",
+    title: `Table ${existing.tableName} deleted`,
+    entityId: id,
   });
   return NextResponse.json({ ok: true });
 }

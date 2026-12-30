@@ -4,6 +4,7 @@ import { checkStoreModulePermission } from "@/lib/business-categories-server";
 import { ensureOfflineSyncTable } from "@/lib/offline-sync-server";
 import { prisma } from "@/lib/prisma";
 import { serializeKitchenOrder } from "@/lib/serializers";
+import { publishStoreEvent } from "@/lib/store-bus";
 import type { KitchenOrderItemDTO } from "@/types/pos";
 
 export async function GET(request: Request) {
@@ -152,6 +153,15 @@ export async function POST(request: Request) {
       return kot;
     });
 
+    publishStoreEvent({
+      storeId,
+      type: "order",
+      action: "CREATED",
+      title: `New ${created.channel} Order (${created.kotNo})`,
+      summary: `${created.tableName || created.orderType} • ₹${Number(created.totalAmount).toFixed(0)}`,
+      entityId: created.id,
+    });
+
     return NextResponse.json({ order: serializeKitchenOrder(created) }, { status: 201 });
   } catch (err) {
     console.error("KOT create error:", err);
@@ -271,6 +281,15 @@ export async function PATCH(request: Request) {
       return order;
     });
 
+    publishStoreEvent({
+      storeId,
+      type: "order",
+      action: "UPDATED",
+      title: `Order ${updated.kotNo} ${updated.status}`,
+      summary: `${updated.tableName || updated.channel} • ${updated.status}`,
+      entityId: updated.id,
+    });
+
     return NextResponse.json({ order: serializeKitchenOrder(updated) });
   } catch (err) {
     console.error("KOT update error:", err);
@@ -332,6 +351,14 @@ export async function DELETE(request: Request) {
             : { status: "VACANT", currentKotId: null, guestCount: 0 },
       });
     }
+  });
+
+  publishStoreEvent({
+    storeId,
+    type: "order",
+    action: "DELETED",
+    title: `Order ${existing.kotNo} deleted`,
+    entityId: id,
   });
 
   return NextResponse.json({ ok: true });

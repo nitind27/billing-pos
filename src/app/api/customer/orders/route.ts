@@ -5,6 +5,7 @@ import { phoneSuffixMatch } from "@/lib/customer-account-server";
 import { ensureOfflineSyncTable } from "@/lib/offline-sync-server";
 import { prisma } from "@/lib/prisma";
 import { serializeKitchenOrder } from "@/lib/serializers";
+import { publishStoreEvent } from "@/lib/store-bus";
 import type { KitchenOrderItemDTO } from "@/types/pos";
 
 export async function GET() {
@@ -189,6 +190,15 @@ export async function POST(request: Request) {
       });
     });
 
+    publishStoreEvent({
+      storeId: store.id,
+      type: "order",
+      action: "CREATED",
+      title: `New App Order (${created.kotNo})`,
+      summary: `${created.customerName || "Customer"} • ₹${Number(created.totalAmount).toFixed(0)}`,
+      entityId: created.id,
+    });
+
     return NextResponse.json(
       {
         order: {
@@ -254,6 +264,14 @@ export async function PATCH(request: Request) {
     const updated = await prisma.kitchenOrder.update({
       where: { id: existing.id },
       data: { status: "CANCELLED" },
+    });
+
+    publishStoreEvent({
+      storeId: updated.storeId,
+      type: "order",
+      action: "UPDATED",
+      title: `Order ${updated.kotNo} cancelled by customer`,
+      entityId: updated.id,
     });
 
     return NextResponse.json({ order: serializeKitchenOrder(updated) });

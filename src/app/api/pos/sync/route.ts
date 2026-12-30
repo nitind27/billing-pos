@@ -6,6 +6,7 @@ import { generateBarcodeValue } from "@/lib/format";
 import { executeInvoiceCreation } from "@/lib/invoice-service";
 import { ensureOfflineSyncTable } from "@/lib/offline-sync-server";
 import { executeReturnExchange } from "@/lib/return-exchange-service";
+import { publishStoreEvent } from "@/lib/store-bus";
 import {
   serializeInvoice,
   serializeProduct,
@@ -500,6 +501,14 @@ export async function POST(request: Request) {
   }
 
   // Return fresh snapshot so client cache matches server immediately after sync
+  if (syncedIds.length > 0) {
+    publishStoreEvent({
+      storeId,
+      type: "sync",
+      action: "SYNCED",
+      title: `${syncedIds.length} offline change(s) synced`,
+    });
+  }
   const snapshot = await buildStoreSyncSnapshot(storeId);
   if (!snapshot) {
     return NextResponse.json({ error: "Store not found." }, { status: 404 });

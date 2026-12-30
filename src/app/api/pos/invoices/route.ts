@@ -4,6 +4,7 @@ import { getEffectiveStoreId, getSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { serializeInvoice } from "@/lib/serializers";
 import { executeInvoiceCreation } from "@/lib/invoice-service";
+import { publishStoreEvent } from "@/lib/store-bus";
 
 export async function GET(request: Request) {
   const session = await getSession();
@@ -72,6 +73,14 @@ export async function POST(request: Request) {
       storeId,
       userId: session.userId,
       body,
+    });
+    publishStoreEvent({
+      storeId,
+      type: "bill",
+      action: "CREATED",
+      title: `Bill ${res.invoice.invoiceNo}`,
+      summary: `${res.invoice.customerName} • ₹${Number(res.invoice.grandTotal).toFixed(0)} (${res.invoice.paymentMode})`,
+      entityId: res.invoice.id,
     });
     return NextResponse.json(res, { status: 201 });
   } catch (error) {
