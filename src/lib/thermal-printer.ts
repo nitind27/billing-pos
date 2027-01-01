@@ -375,7 +375,8 @@ export function buildEscPosReceiptBytes(
     out.push(`${formatGroceryReceiptHeader(cols)}\n`);
     out.push("\x1B\x45\x00");
     out.push(`${sep}\n`);
-    for (const it of invoice.items) {
+    for (let idx = 0; idx < invoice.items.length; idx++) {
+      const it = invoice.items[idx];
       const itSav = computeItemCustomerSaving(it, invoice.subtotal, invoice.discountAmount);
       const unit = it.unit && it.unit !== "pcs" ? ` ${it.unit}` : "";
       const itemName = `${it.productName}${it.packSize ? ` ${it.packSize}` : ""}${unit}`;
@@ -391,6 +392,9 @@ export function buildEscPosReceiptBytes(
       }
       if (itSav.totalSaved > 0.01) {
         out.push(` Saved: Rs.${itSav.totalSaved.toFixed(2)}\n`);
+      }
+      if (idx < invoice.items.length - 1) {
+        out.push(`${"-".repeat(cols)}\n`);
       }
     }
     out.push(`${sep}\n`);
@@ -431,7 +435,8 @@ export function buildEscPosReceiptBytes(
     out.push("\x1B\x45\x01");
     out.push(`${formatPlainReceiptHeader(cols)}\n`);
     out.push("\x1B\x45\x00");
-    for (const it of invoice.items) {
+    for (let idx = 0; idx < invoice.items.length; idx++) {
+      const it = invoice.items[idx];
       const unit = it.unit && it.unit !== "pcs" ? ` ${it.unit}` : "";
       for (const row of formatPlainReceiptRows(
         `${it.productName}${unit}`,
@@ -441,6 +446,9 @@ export function buildEscPosReceiptBytes(
         cols
       )) {
         out.push(`${row}\n`);
+      }
+      if (idx < invoice.items.length - 1) {
+        out.push(`${"-".repeat(cols)}\n`);
       }
     }
 
@@ -1253,7 +1261,8 @@ export function buildPrintReadableLines(
   if (isGrocery) {
     lines.push({ text: formatGroceryReceiptHeader(cols), bold: true });
     lines.push({ text: sep });
-    for (const it of invoice.items) {
+    for (let idx = 0; idx < invoice.items.length; idx++) {
+      const it = invoice.items[idx];
       const itSav = computeItemCustomerSaving(it, invoice.subtotal, invoice.discountAmount);
       const unit = it.unit && it.unit !== "pcs" ? ` ${it.unit}` : "";
       const itemName = `${it.productName}${it.packSize ? ` ${it.packSize}` : ""}${unit}`;
@@ -1265,11 +1274,14 @@ export function buildPrintReadableLines(
         it.lineTotal.toFixed(2),
         cols
       );
-      rows.forEach((text, idx) => {
-        lines.push({ text, bold: idx === 0 });
+      rows.forEach((text, rIdx) => {
+        lines.push({ text, bold: rIdx === 0 });
       });
       if (itSav.totalSaved > 0.01) {
         lines.push({ text: ` Saved: Rs.${itSav.totalSaved.toFixed(2)}` });
+      }
+      if (idx < invoice.items.length - 1) {
+        lines.push({ text: "" });
       }
     }
     lines.push({ text: sep });
@@ -1347,7 +1359,8 @@ export function buildPrintReadableLines(
   } else {
     lines.push({ text: formatPlainReceiptHeader(cols), bold: true });
 
-    for (const it of invoice.items) {
+    for (let idx = 0; idx < invoice.items.length; idx++) {
+      const it = invoice.items[idx];
       const unit = it.unit && it.unit !== "pcs" ? ` ${it.unit}` : "";
       formatPlainReceiptRows(
         `${it.productName}${unit}`,
@@ -1355,9 +1368,12 @@ export function buildPrintReadableLines(
         it.unitPrice.toFixed(2),
         it.lineTotal.toFixed(2),
         cols
-      ).forEach((text, idx) => {
-        lines.push({ text, bold: idx === 0 });
+      ).forEach((text, rIdx) => {
+        lines.push({ text, bold: rIdx === 0 });
       });
+      if (idx < invoice.items.length - 1) {
+        lines.push({ text: "" });
+      }
     }
 
     lines.push({ text: sep });
@@ -1798,7 +1814,7 @@ export async function printViaWindowsLocalSpooler(opts: {
         mode: opts.mode === "GDI" ? "GDI" : "RAW",
         paperWidthMm,
         widthHundredths: Math.round(paperWidthMm / 0.254),
-        fontSize: printWidth === "THERMAL_58" ? 8.2 : 8.8,
+        fontSize: printWidth === "THERMAL_58" ? 7.4 : 8.0,
         rawBase64: uint8ToBase64(rawBytes),
         logoBase64: logoAssets.pngBase64 || undefined,
         lines,

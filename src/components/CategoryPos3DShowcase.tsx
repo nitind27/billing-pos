@@ -1086,36 +1086,49 @@ export function CategoryPos3DShowcase({
 
               <div
                 key={`${cfg.slug}-${isPrinted ? "printed" : "preview"}`}
-                className={`w-[90%] rounded-b-lg border-x border-b border-stone-300 bg-[#fbf8f0] px-3 py-2.5 font-mono text-[9.5px] text-stone-900 shadow-xl transition-all duration-500 ${
+                className={`w-[92%] rounded-b-lg border-x border-b border-stone-300 bg-[#fbf8f0] px-2.5 py-2.5 font-mono text-[8.5px] text-stone-900 shadow-xl transition-all duration-500 ${
                   isPrinted ? "bb-print opacity-100" : "opacity-90"
                 }`}
               >
                 <div className="border-b border-dashed border-stone-400 pb-1 text-center">
-                  <div className="truncate text-[10.5px] font-black">{displayStoreName}</div>
-                  <div className="text-[8px] text-stone-600">
+                  <div className="truncate text-[9.5px] font-black">{displayStoreName}</div>
+                  <div className="text-[7.5px] text-stone-600">
                     TAX INVOICE · {cfg.hsnLabel}
                   </div>
                 </div>
-                <div className="my-1.5 space-y-0.5 text-[9px]">
+                <div className="mt-1.5 grid grid-cols-12 border-b border-dashed border-stone-300 pb-0.5 text-[7.5px] font-extrabold text-stone-700">
+                  <span className="col-span-6">Item</span>
+                  <span className="col-span-3 text-right">Qty</span>
+                  <span className="col-span-3 text-right">Amt</span>
+                </div>
+                <div className="divide-y divide-dotted divide-stone-300">
                   {cfg.items.slice(0, 3).map((it) => (
-                    <div key={it.name} className="flex justify-between gap-1">
-                      <span className="truncate">
-                        {it.name} ({it.qty})
+                    <div
+                      key={it.name}
+                      className="grid grid-cols-12 items-center gap-1 py-1.5 text-[8.25px]"
+                    >
+                      <span className="col-span-6 truncate font-semibold">
+                        {it.name}
                       </span>
-                      <span className="shrink-0 font-bold">{inr(it.price)}</span>
+                      <span className="col-span-3 text-right whitespace-nowrap text-stone-600">
+                        {it.qty}
+                      </span>
+                      <span className="col-span-3 text-right font-bold whitespace-nowrap">
+                        {inr(it.price)}
+                      </span>
                     </div>
                   ))}
                 </div>
-                <div className="flex justify-between border-t border-dashed border-stone-400 pt-1 text-[10px] font-black">
+                <div className="flex justify-between border-t border-dashed border-stone-400 pt-1.5 text-[9px] font-black">
                   <span>NET AMT ({cfg.paymentMode})</span>
                   <span>{inr(totalCartAmt)}</span>
                 </div>
                 {cfg.savingsNote && (
-                  <div className="mt-1 rounded bg-stone-200/70 py-0.5 text-center text-[8px] font-bold">
+                  <div className="mt-1 rounded bg-stone-200/70 py-0.5 text-center text-[7.5px] font-bold">
                     {cfg.savingsNote}
                   </div>
                 )}
-                <div className="mt-1 text-center text-[8px] font-bold text-emerald-700">
+                <div className="mt-1 text-center text-[7.5px] font-bold text-emerald-700">
                   {isPrinted ? "✓ AUTO PRINTED & SYNCED" : "Ready to Print..."}
                 </div>
               </div>
