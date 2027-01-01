@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useState } from "react";
 import {
   ArrowLeftRight,
+  BadgePercent,
   Ban,
   Banknote,
   BookOpen,
@@ -22,7 +23,7 @@ import {
   UtensilsCrossed,
 } from "lucide-react";
 import type { InvoiceDTO, StoreDTO } from "@/types/pos";
-import { formatDateTime, formatINR } from "@/lib/format";
+import { computeItemCustomerSaving, formatDateTime, formatINR } from "@/lib/format";
 import { InvoiceReceiptModal } from "@/components/InvoiceReceiptModal";
 import { ReturnExchangeModal } from "@/components/ReturnExchangeModal";
 import { ConfirmModal } from "@/components/ConfirmModal";
@@ -89,6 +90,7 @@ export function InvoicesHistoryClient({
   const [payStatusFilter, setPayStatusFilter] = useState("ALL");
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [showItemBreakdown, setShowItemBreakdown] = useState(false);
+  const [showDiscountTracker, setShowDiscountTracker] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [actionMsg, setActionMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [deletedIds, setDeletedIds] = useState<string[]>([]);
@@ -251,6 +253,19 @@ export function InvoicesHistoryClient({
       string,
       { name: string; category: string; unit: string; qty: number; amount: number; isThali: boolean }
     >();
+    const discountRows: Array<{
+      id: string;
+      invoice: InvoiceDTO;
+      customerName: string;
+      customerPhone: string | null;
+      productName: string;
+      qty: number;
+      unit: string;
+      unitPrice: number;
+      discountPct: number;
+      cashDiscount: number;
+    }> = [];
+    let totalCashDiscountGiven = 0;
 
     for (const inv of active) {
       totalSales += inv.grandTotal;
@@ -259,6 +274,26 @@ export function InvoicesHistoryClient({
       cardTotal += inv.cardPaid;
       creditDue += inv.dueAmount;
       for (const it of inv.items) {
+        const itSaving = computeItemCustomerSaving(
+          it,
+          inv.subtotal,
+          inv.discountAmount
+        );
+        if (itSaving.discountOff > 0.01) {
+          totalCashDiscountGiven += itSaving.discountOff;
+          discountRows.push({
+            id: `${inv.id}-${it.id}`,
+            invoice: inv,
+            customerName: inv.customerName || "Walk-in Customer",
+            customerPhone: inv.customerPhone ?? null,
+            productName: it.productName,
+            qty: it.qty,
+            unit: it.unit || "pcs",
+            unitPrice: it.unitPrice,
+            discountPct: it.discountPct,
+            cashDiscount: Number(itSaving.discountOff.toFixed(2)),
+          });
+        }
         const cat =
           (it.productId ? productCategoryMap.get(it.productId) : undefined) ??
           productCategoryMap.get(it.productName.trim().toLowerCase()) ??
@@ -301,6 +336,8 @@ export function InvoicesHistoryClient({
       singleQty,
       singleAmount,
       itemsSold,
+      discountRows,
+      totalCashDiscountGiven: Number(totalCashDiscountGiven.toFixed(2)),
     };
   }, [filtered, productCategoryMap]);
 
@@ -601,15 +638,31 @@ export function InvoicesHistoryClient({
             />
           </label>
 
-          <button
-            type="button"
-            onClick={() => setShowItemBreakdown((v) => !v)}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-800 hover:bg-emerald-100 sm:ml-auto cursor-pointer"
-          >
-            <UtensilsCrossed className="h-3.5 w-3.5" />
-            {dateRange === "TODAY" ? "Aaj Kya Kitna Becha" : "Items Sold Breakdown"} ({breakdown.itemsSold.length})
-            {showItemBreakdown ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
-          </button>
+          <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
+            <button
+              type="button"
+              onClick={() => setShowDiscountTracker((v) => !v)}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1 text-xs font-bold cursor-pointer ${
+                showDiscountTracker
+                  ? "border-amber-400 bg-amber-100 text-amber-950"
+                  : "border-amber-200 bg-amber-50 text-amber-900 hover:bg-amber-100"
+              }`}
+              title="See customer-wise and product-wise cash discounts given"
+            >
+              <BadgePercent className="h-3.5 w-3.5" />
+              Cash Discounts ({formatINR(breakdown.totalCashDiscountGiven)} · {breakdown.discountRows.length})
+              {showDiscountTracker ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowItemBreakdown((v) => !v)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-800 hover:bg-emerald-100 cursor-pointer"
+            >
+              <UtensilsCrossed className="h-3.5 w-3.5" />
+              {dateRange === "TODAY" ? "Aaj Kya Kitna Becha" : "Items Sold Breakdown"} ({breakdown.itemsSold.length})
+              {showItemBreakdown ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+            </button>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -756,6 +809,97 @@ export function InvoicesHistoryClient({
             </div>
           </button>
         </div>
+
+        {showDiscountTracker && (
+          <div className="max-h-64 overflow-y-auto rounded-xl border border-amber-200 bg-amber-50/40 p-3">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs font-extrabold text-amber-950">
+              <span>
+                Customer &amp; Product Cash Discount Register — Total:{" "}
+                {formatINR(breakdown.totalCashDiscountGiven)}
+              </span>
+              {search && (
+                <button
+                  type="button"
+                  onClick={() => setSearch("")}
+                  className="text-[11px] font-bold text-rose-600 hover:underline cursor-pointer"
+                >
+                  Clear Filter
+                </button>
+              )}
+            </div>
+            {breakdown.discountRows.length === 0 ? (
+              <div className="text-xs text-slate-500">
+                No cash discounts found in the filtered bills.
+              </div>
+            ) : (
+              <div className="overflow-x-auto rounded-lg border border-amber-200/80 bg-white">
+                <table className="w-full text-left text-[11px]">
+                  <thead className="bg-amber-100/70 text-[10px] font-bold uppercase text-amber-950">
+                    <tr>
+                      <th className="px-2.5 py-1.5">Customer</th>
+                      <th className="px-2.5 py-1.5">Product</th>
+                      <th className="px-2.5 py-1.5 text-center">Qty</th>
+                      <th className="px-2.5 py-1.5 text-right">Cash Disc</th>
+                      <th className="px-2.5 py-1.5 text-right">Bill # / Date</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {breakdown.discountRows.map((row) => (
+                      <tr key={row.id} className="hover:bg-amber-50/40">
+                        <td className="px-2.5 py-1.5 font-bold text-slate-900">
+                          <button
+                            type="button"
+                            onClick={() => setSearch(row.customerName)}
+                            className="text-left hover:text-emerald-700 hover:underline cursor-pointer"
+                          >
+                            {row.customerName}
+                          </button>
+                          {row.customerPhone && (
+                            <div className="text-[10px] font-normal text-slate-500 tabular-nums">
+                              {row.customerPhone}
+                            </div>
+                          )}
+                        </td>
+                        <td className="px-2.5 py-1.5 font-semibold text-slate-800">
+                          <button
+                            type="button"
+                            onClick={() => setSearch(row.productName)}
+                            className="text-left hover:text-emerald-700 hover:underline cursor-pointer"
+                          >
+                            {row.productName}
+                          </button>
+                        </td>
+                        <td className="px-2.5 py-1.5 text-center tabular-nums text-slate-600">
+                          {Number(row.qty.toFixed(2))} {row.unit}
+                        </td>
+                        <td className="px-2.5 py-1.5 text-right font-extrabold text-emerald-700 tabular-nums">
+                          -{formatINR(row.cashDiscount)}
+                          {row.discountPct > 0 && (
+                            <span className="ml-1 text-[9.5px] font-semibold text-slate-500">
+                              ({Number(row.discountPct.toFixed(1))}%)
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-2.5 py-1.5 text-right tabular-nums">
+                          <button
+                            type="button"
+                            onClick={() => setSelectedInvoice(row.invoice)}
+                            className="font-bold text-indigo-700 hover:underline cursor-pointer"
+                          >
+                            #{row.invoice.invoiceNo}
+                          </button>
+                          <div className="text-[9.5px] text-slate-400">
+                            {formatDateTime(row.invoice.createdAt)}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
 
         {showItemBreakdown && (
           <div className="max-h-48 overflow-y-auto rounded-xl border border-emerald-200 bg-emerald-50/40 p-3">

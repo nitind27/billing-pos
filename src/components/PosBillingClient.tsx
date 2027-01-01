@@ -81,6 +81,7 @@ interface CartLine {
   product: ProductDTO;
   qty: number;
   discountPct: number;
+  discMode?: "CASH" | "PCT";
   gstOverride?: number | null;
   customPrice?: number | null;
 }
@@ -2919,10 +2920,13 @@ export function PosBillingClient({
               cart.map((line) => {
                 const effectiveUnitPrice =
                   line.customPrice ?? line.product.sellingPrice;
-                const netLine =
-                  effectiveUnitPrice *
-                  line.qty *
-                  (1 - line.discountPct / 100);
+                const grossLine = effectiveUnitPrice * line.qty;
+                const netLine = grossLine * (1 - line.discountPct / 100);
+                const cashDiscAmt = Math.max(
+                  0,
+                  Number((grossLine - netLine).toFixed(2))
+                );
+                const discMode = line.discMode ?? "CASH";
                 const isWeightUnitLine = isProductWeightSold(
                   line.product.unit,
                   line.product.allowDecimalQty
@@ -2995,8 +2999,9 @@ export function PosBillingClient({
                             {formatINR(netLine)}
                           </div>
                           {line.discountPct > 0 && (
-                            <div className="text-[9.5px] font-semibold text-emerald-700">
-                              -{line.discountPct}% off
+                            <div className="text-[9.5px] font-bold text-emerald-700 tabular-nums">
+                              -{formatINR(cashDiscAmt)} disc (
+                              {Number(line.discountPct.toFixed(1))}%)
                             </div>
                           )}
                         </div>
@@ -3144,22 +3149,40 @@ export function PosBillingClient({
                         </div>
 
                         <div
-                          className="flex items-center gap-0.5 rounded-md border border-slate-200 bg-white px-1.5 py-1 text-[10.5px]"
-                          title="Item Discount %"
+                          className="flex items-center gap-0.5 rounded-md border border-emerald-200 bg-emerald-50/40 px-1.5 py-1 text-[10.5px]"
+                          title={
+                            discMode === "CASH"
+                              ? "Item Cash Discount (₹) — click ₹/% to switch"
+                              : "Item Discount (%) — click ₹/% to switch"
+                          }
                         >
-                          <span className="text-[9.5px] font-semibold text-slate-400">
+                          <span className="text-[9.5px] font-semibold text-slate-500">
                             Disc
                           </span>
                           <input
                             type="number"
                             min={0}
-                            max={100}
-                            value={line.discountPct || ""}
+                            step={discMode === "CASH" ? "1" : "0.5"}
+                            max={
+                              discMode === "CASH"
+                                ? Math.max(0, Number(grossLine.toFixed(2)))
+                                : 100
+                            }
+                            value={
+                              line.discountPct > 0
+                                ? discMode === "CASH"
+                                  ? Number(cashDiscAmt.toFixed(2))
+                                  : Number(line.discountPct.toFixed(2))
+                                : ""
+                            }
                             onChange={(e) => {
-                              const pct = Math.min(
-                                100,
-                                Math.max(0, Number(e.target.value) || 0)
-                              );
+                              const raw = Math.max(0, Number(e.target.value) || 0);
+                              const pct =
+                                discMode === "CASH"
+                                  ? grossLine > 0
+                                    ? Math.min(100, (raw / grossLine) * 100)
+                                    : 0
+                                  : Math.min(100, raw);
                               setCart((prev) =>
                                 prev.map((c) =>
                                   c.product.id === line.product.id
@@ -3169,11 +3192,30 @@ export function PosBillingClient({
                               );
                             }}
                             placeholder="0"
-                            className="w-6 bg-transparent text-right font-bold tabular-nums text-slate-800 outline-none"
+                            className="w-11 bg-transparent text-right font-bold tabular-nums text-slate-900 outline-none"
                           />
-                          <span className="text-[9.5px] font-semibold text-slate-400">
-                            %
-                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setCart((prev) =>
+                                prev.map((c) =>
+                                  c.product.id === line.product.id
+                                    ? {
+                                        ...c,
+                                        discMode:
+                                          (c.discMode ?? "CASH") === "CASH"
+                                            ? "PCT"
+                                            : "CASH",
+                                      }
+                                    : c
+                                )
+                              )
+                            }
+                            title="Switch Cash (₹) or Percent (%) discount"
+                            className="ml-0.5 rounded bg-emerald-600 px-1 py-0.2 text-[9px] font-extrabold text-white hover:bg-emerald-700 cursor-pointer"
+                          >
+                            {discMode === "CASH" ? "₹" : "%"}
+                          </button>
                         </div>
 
                         <select

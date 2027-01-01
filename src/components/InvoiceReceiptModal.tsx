@@ -669,20 +669,20 @@ export function InvoiceReceiptModal({
                 <>
                   <style>{
                     format === "A4"
-                      ? `@media print { @page { size: A4; margin: 10mm; } }`
-                      : `@media print { @page { size: ${paperWidthMm}mm auto; margin: 0; } .bb-thermal-receipt { width: ${paperWidthMm}mm !important; max-width: ${paperWidthMm}mm !important; padding: ${
-                          isCompact58 ? "1.2mm" : "2mm"
+                      ? `@media print { @page { size: A4; margin: 12mm; } }`
+                      : `@media print { @page { size: ${paperWidthMm}mm auto; margin: 0; } .bb-thermal-receipt { box-sizing: border-box !important; width: ${paperWidthMm}mm !important; max-width: ${paperWidthMm}mm !important; padding: ${
+                          isCompact58 ? "2.4mm 2.8mm" : "3mm 3.8mm"
                         } !important; font-family: Arial, Helvetica, sans-serif !important; font-size: ${
                           isCompact58 ? "7.8pt" : "8.4pt"
-                        } !important; line-height: 1.25 !important; } .bb-thermal-receipt table { width: 100% !important; table-layout: fixed !important; } .bb-thermal-receipt th, .bb-thermal-receipt td { white-space: nowrap; vertical-align: middle !important; line-height: 1.22 !important; } .bb-thermal-receipt td:first-child, .bb-thermal-receipt th:first-child { white-space: normal; } .bb-thermal-receipt img { max-width: 42mm !important; print-color-adjust: exact; -webkit-print-color-adjust: exact; } }`
+                        } !important; line-height: 1.28 !important; } .bb-thermal-receipt table { width: 100% !important; table-layout: fixed !important; } .bb-thermal-receipt th, .bb-thermal-receipt td { white-space: nowrap; vertical-align: middle !important; line-height: 1.22 !important; } .bb-thermal-receipt td:first-child, .bb-thermal-receipt th:first-child { white-space: normal; } .bb-thermal-receipt img { max-width: 42mm !important; print-color-adjust: exact; -webkit-print-color-adjust: exact; } }`
                   }</style>
                   {format !== "A4" ? (
                     /* Auto-responsive Thermal Receipt (58mm 2-line / 80mm grid) */
                     <div
                       className={`bb-thermal-receipt mx-auto w-full rounded-md border border-slate-200 bg-white text-slate-900 shadow-sm print:mx-0 print:border-0 print:shadow-none ${
                         isCompact58
-                          ? "p-2 text-[9px] leading-snug"
-                          : "p-2.5 text-[10px] leading-snug"
+                          ? "px-3.5 py-3 text-[9px] leading-snug"
+                          : "px-4 py-3.5 text-[10px] leading-snug"
                       }`}
                       style={{ maxWidth: `${previewMaxPx}px` }}
                     >
@@ -811,9 +811,16 @@ export function InvoiceReceiptModal({
                                         {item.productName}
                                         {item.packSize ? ` ${item.packSize}` : ""}
                                         {isCompact58 ? unitSuffix : ""}
-                                        {itemSaving.totalSaved > 0 && (
+                                        {(itemSaving.discountOff > 0.01 || itemSaving.totalSaved > 0.01) && (
                                           <div className="mt-0.5 text-[7.5px] font-bold normal-case leading-tight text-emerald-700">
-                                            Saved: Rs.{itemSaving.totalSaved.toFixed(2)}
+                                            {itemSaving.discountOff > 0.01
+                                              ? `Cash Disc: -Rs.${itemSaving.discountOff.toFixed(2)}`
+                                              : ""}
+                                            {itemSaving.discountOff > 0.01 && itemSaving.mrpOff > 0.01
+                                              ? ` · Saved: Rs.${itemSaving.totalSaved.toFixed(2)}`
+                                              : itemSaving.discountOff <= 0.01
+                                              ? `Saved: Rs.${itemSaving.totalSaved.toFixed(2)}`
+                                              : ""}
                                           </div>
                                         )}
                                       </td>
@@ -847,6 +854,11 @@ export function InvoiceReceiptModal({
                             {invoice.items.map((item) => {
                               const unitSuffix =
                                 item.unit && item.unit !== "pcs" ? ` ${item.unit}` : "";
+                              const itemSaving = computeItemCustomerSaving(
+                                item,
+                                invoice.subtotal,
+                                invoice.discountAmount
+                              );
                               return (
                                 <div key={item.id} className="py-1.5 space-y-0.5">
                                   <div className="font-semibold leading-snug break-words text-slate-900">
@@ -868,9 +880,13 @@ export function InvoiceReceiptModal({
                                           MRP {item.mrp.toFixed(0)}
                                         </span>
                                       )}
-                                      {item.discountPct > 0 && (
-                                        <span className="ml-1 text-[8px] font-semibold text-emerald-700">
-                                          (-{item.discountPct}%)
+                                      {(item.discountPct > 0 || itemSaving.discountOff > 0.01) && (
+                                        <span className="ml-1 text-[8px] font-bold text-emerald-700">
+                                          (Disc -Rs.{itemSaving.discountOff.toFixed(2)}
+                                          {item.discountPct > 0
+                                            ? ` / ${Number(item.discountPct.toFixed(1))}%`
+                                            : ""}
+                                          )
                                         </span>
                                       )}
                                     </span>
@@ -901,7 +917,13 @@ export function InvoiceReceiptModal({
                             </tr>
                           </thead>
                           <tbody>
-                            {invoice.items.map((item) => (
+                            {invoice.items.map((item) => {
+                              const itemSaving = computeItemCustomerSaving(
+                                item,
+                                invoice.subtotal,
+                                invoice.discountAmount
+                              );
+                              return (
                               <tr
                                 key={item.id}
                                 className="border-b border-dotted border-slate-200 last:border-b-0 align-top"
@@ -915,6 +937,17 @@ export function InvoiceReceiptModal({
                                       {[item.packSize, item.size, item.color]
                                         .filter(Boolean)
                                         .join(" / ")}
+                                    </div>
+                                  )}
+                                  {(itemSaving.discountOff > 0.01 || itemSaving.mrpOff > 0.01) && (
+                                    <div className="mt-0.5 text-[7.8px] font-bold text-emerald-700">
+                                      {itemSaving.discountOff > 0.01
+                                        ? `Cash Disc: -Rs.${itemSaving.discountOff.toFixed(2)}${
+                                            item.discountPct > 0
+                                              ? ` (${Number(item.discountPct.toFixed(1))}%)`
+                                              : ""
+                                          }`
+                                        : `MRP Save: Rs.${itemSaving.mrpOff.toFixed(2)}`}
                                     </div>
                                   )}
                                 </td>
@@ -936,7 +969,8 @@ export function InvoiceReceiptModal({
                                   {item.lineTotal.toFixed(2)}
                                 </td>
                               </tr>
-                            ))}
+                              );
+                            })}
                           </tbody>
                         </table>
                       )}
@@ -1084,11 +1118,11 @@ export function InvoiceReceiptModal({
                               {formatINR(invoice.subtotal)}
                             </span>
                           </div>
-                          {invoice.discountAmount > 0 && (
-                            <div className="flex justify-between gap-2 text-emerald-700">
-                              <span>Discount</span>
+                          {savings.totalDiscountSavings > 0 && (
+                            <div className="flex justify-between gap-2 font-semibold text-emerald-700">
+                              <span>Cash Discount Given</span>
                               <span className="tabular-nums whitespace-nowrap">
-                                -{formatINR(invoice.discountAmount)}
+                                -{formatINR(savings.totalDiscountSavings)}
                               </span>
                             </div>
                           )}
@@ -1203,7 +1237,7 @@ export function InvoiceReceiptModal({
                     </div>
                   ) : (
                     /* A4 Tax Invoice (Auto-Responsive Desktop & Mobile Preview) */
-                    <div className="mx-auto w-full max-w-[740px] rounded-lg border border-slate-300 bg-white p-4 text-xs text-slate-900 shadow-sm sm:p-6 print:border-slate-400 print:p-4 print:shadow-none">
+                    <div className="mx-auto w-full max-w-[740px] rounded-lg border border-slate-300 bg-white p-5 text-xs text-slate-900 shadow-sm sm:p-8 print:border-slate-400 print:p-6 print:shadow-none">
                       <div className="flex flex-col gap-3 border-b-2 border-slate-800 pb-4 sm:flex-row sm:items-start sm:justify-between">
                         <div className="flex items-start gap-3">
                           {activeStore?.logoUrl && (
@@ -1321,11 +1355,9 @@ export function InvoiceReceiptModal({
                               <th className="border border-slate-700 px-2.5 py-2 text-right">
                                 Rate
                               </th>
-                              {isGrocery && (
-                                <th className="border border-slate-700 px-2.5 py-2 text-right">
-                                  Saved
-                                </th>
-                              )}
+                              <th className="border border-slate-700 px-2.5 py-2 text-right">
+                                Cash Disc / Saved
+                              </th>
                               <th className="border border-slate-700 px-2.5 py-2 text-right">
                                 GST
                               </th>
@@ -1367,18 +1399,29 @@ export function InvoiceReceiptModal({
                                 <td className="border border-slate-200 px-2.5 py-2 text-right whitespace-nowrap tabular-nums">
                                   {formatINR(item.unitPrice)}
                                 </td>
-                                {isGrocery && (
-                                  <td className="border border-slate-200 px-2.5 py-2 text-right font-bold text-emerald-700 whitespace-nowrap tabular-nums">
-                                    {(() => {
-                                      const s = computeItemCustomerSaving(
-                                        item,
-                                        invoice.subtotal,
-                                        invoice.discountAmount
+                                <td className="border border-slate-200 px-2.5 py-2 text-right font-bold text-emerald-700 whitespace-nowrap tabular-nums">
+                                  {(() => {
+                                    const s = computeItemCustomerSaving(
+                                      item,
+                                      invoice.subtotal,
+                                      invoice.discountAmount
+                                    );
+                                    if (s.discountOff > 0.01 && s.mrpOff > 0.01) {
+                                      return (
+                                        <div>
+                                          <div>Disc -{formatINR(s.discountOff)}</div>
+                                          <div className="text-[10px] font-medium text-emerald-600">
+                                            Saved {formatINR(s.totalSaved)}
+                                          </div>
+                                        </div>
                                       );
-                                      return s.totalSaved > 0 ? formatINR(s.totalSaved) : "-";
-                                    })()}
-                                  </td>
-                                )}
+                                    }
+                                    if (s.discountOff > 0.01) {
+                                      return `Disc -${formatINR(s.discountOff)}`;
+                                    }
+                                    return s.totalSaved > 0 ? formatINR(s.totalSaved) : "-";
+                                  })()}
+                                </td>
                                 <td className="border border-slate-200 px-2.5 py-2 text-right whitespace-nowrap tabular-nums">
                                   {item.gstRate}%
                                 </td>
@@ -1434,11 +1477,11 @@ export function InvoiceReceiptModal({
                         {formatINR(invoice.subtotal)}
                       </span>
                     </div>
-                    {invoice.discountAmount > 0 && (
-                      <div className="flex justify-between text-emerald-700">
-                        <span>Discount</span>
+                    {savings.totalDiscountSavings > 0 && (
+                      <div className="flex justify-between font-semibold text-emerald-700">
+                        <span>Total Cash Discount</span>
                         <span className="tabular-nums">
-                          -{formatINR(invoice.discountAmount)}
+                          -{formatINR(savings.totalDiscountSavings)}
                         </span>
                       </div>
                     )}

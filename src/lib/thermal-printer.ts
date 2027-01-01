@@ -390,8 +390,11 @@ export function buildEscPosReceiptBytes(
       )) {
         out.push(`${row}\n`);
       }
-      if (itSav.totalSaved > 0.01) {
-        out.push(` Saved: Rs.${itSav.totalSaved.toFixed(2)}\n`);
+      if (itSav.discountOff > 0.01 || itSav.totalSaved > 0.01) {
+        const discPart = itSav.discountOff > 0.01 ? `Cash Disc: -Rs.${itSav.discountOff.toFixed(2)}` : "";
+        const savePart = itSav.mrpOff > 0.01 ? `Saved: Rs.${itSav.totalSaved.toFixed(2)}` : itSav.discountOff <= 0.01 ? `Saved: Rs.${itSav.totalSaved.toFixed(2)}` : "";
+        const line = [discPart, savePart].filter(Boolean).join(" | ");
+        if (line) out.push(` ${line}\n`);
       }
       if (idx < invoice.items.length - 1) {
         out.push(`${"-".repeat(cols)}\n`);
@@ -437,6 +440,7 @@ export function buildEscPosReceiptBytes(
     out.push("\x1B\x45\x00");
     for (let idx = 0; idx < invoice.items.length; idx++) {
       const it = invoice.items[idx];
+      const itSav = computeItemCustomerSaving(it, invoice.subtotal, invoice.discountAmount);
       const unit = it.unit && it.unit !== "pcs" ? ` ${it.unit}` : "";
       for (const row of formatPlainReceiptRows(
         `${it.productName}${unit}`,
@@ -447,12 +451,18 @@ export function buildEscPosReceiptBytes(
       )) {
         out.push(`${row}\n`);
       }
+      if (itSav.discountOff > 0.01) {
+        out.push(` Cash Disc: -Rs.${itSav.discountOff.toFixed(2)}\n`);
+      }
       if (idx < invoice.items.length - 1) {
         out.push(`${"-".repeat(cols)}\n`);
       }
     }
 
     out.push(`${sep}\n`);
+    if (savings.totalDiscountSavings > invoice.discountAmount + 0.01) {
+      out.push(padTwoCol("Total Cash Disc", `-Rs.${savings.totalDiscountSavings.toFixed(2)}`, cols) + "\n");
+    }
     out.push(padTwoCol("Subtotal", `Rs.${invoice.subtotal.toFixed(2)}`, cols) + "\n");
     if (invoice.discountAmount > 0) {
       out.push(padTwoCol("Discount", `-Rs.${invoice.discountAmount.toFixed(2)}`, cols) + "\n");
@@ -554,7 +564,7 @@ export function widthModeForPaperMm(mm: number): ThermalWidthMode {
 export function receiptColumnsForPaperMm(mm: number): number {
   const widthMm = clampPaperWidthMm(mm);
   const charDots = widthMm >= 64 ? 12.45 : widthMm >= 50 ? 11.32 : 10.19;
-  return Math.min(48, Math.floor((widthMm * 8 - 24) / charDots));
+  return Math.min(46, Math.floor((widthMm * 8 - 36) / charDots));
 }
 
 export function formatPaperWidthLabel(mm: number): string {
@@ -1277,8 +1287,11 @@ export function buildPrintReadableLines(
       rows.forEach((text, rIdx) => {
         lines.push({ text, bold: rIdx === 0 });
       });
-      if (itSav.totalSaved > 0.01) {
-        lines.push({ text: ` Saved: Rs.${itSav.totalSaved.toFixed(2)}` });
+      if (itSav.discountOff > 0.01 || itSav.totalSaved > 0.01) {
+        const discPart = itSav.discountOff > 0.01 ? `Cash Disc: -Rs.${itSav.discountOff.toFixed(2)}` : "";
+        const savePart = itSav.mrpOff > 0.01 ? `Saved: Rs.${itSav.totalSaved.toFixed(2)}` : itSav.discountOff <= 0.01 ? `Saved: Rs.${itSav.totalSaved.toFixed(2)}` : "";
+        const text = [discPart, savePart].filter(Boolean).join(" | ");
+        if (text) lines.push({ text: ` ${text}` });
       }
       if (idx < invoice.items.length - 1) {
         lines.push({ text: "" });
@@ -1361,6 +1374,7 @@ export function buildPrintReadableLines(
 
     for (let idx = 0; idx < invoice.items.length; idx++) {
       const it = invoice.items[idx];
+      const itSav = computeItemCustomerSaving(it, invoice.subtotal, invoice.discountAmount);
       const unit = it.unit && it.unit !== "pcs" ? ` ${it.unit}` : "";
       formatPlainReceiptRows(
         `${it.productName}${unit}`,
@@ -1371,12 +1385,21 @@ export function buildPrintReadableLines(
       ).forEach((text, rIdx) => {
         lines.push({ text, bold: rIdx === 0 });
       });
+      if (itSav.discountOff > 0.01) {
+        lines.push({ text: ` Cash Disc: -Rs.${itSav.discountOff.toFixed(2)}` });
+      }
       if (idx < invoice.items.length - 1) {
         lines.push({ text: "" });
       }
     }
 
     lines.push({ text: sep });
+    if (savings.totalDiscountSavings > invoice.discountAmount + 0.01) {
+      lines.push({
+        text: padLine("Total Cash Disc", `-Rs.${savings.totalDiscountSavings.toFixed(2)}`),
+        bold: true,
+      });
+    }
     lines.push({
       text: padLine(
         `Items: ${invoice.items.length} (Qty: ${totalQty})`,
@@ -1813,6 +1836,7 @@ export async function printViaWindowsLocalSpooler(opts: {
         printerName: resolvedName,
         mode: opts.mode === "GDI" ? "GDI" : "RAW",
         paperWidthMm,
+        paddingXMm: 3.5,
         widthHundredths: Math.round(paperWidthMm / 0.254),
         fontSize: printWidth === "THERMAL_58" ? 7.4 : 8.0,
         rawBase64: uint8ToBase64(rawBytes),
