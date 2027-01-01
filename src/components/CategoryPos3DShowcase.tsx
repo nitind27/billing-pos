@@ -146,8 +146,8 @@ export function CategoryPos3DShowcase({
   }
 
   const displayStoreName = cityName
-    ? `${cfg.storeName} (${cityName})`
-    : cfg.storeName;
+    ? `${cfg.shortName} (${cityName})`
+    : cfg.shortName;
 
   const totalCartAmt = cfg.items.slice(0, 3).reduce((s, it) => s + it.price, 0);
   const isHospitality = cfg.rendererKind === "HOSPITALITY_TABLES";
@@ -319,7 +319,7 @@ export function CategoryPos3DShowcase({
                     {displayStoreName}
                   </span>
                   <span className="hidden sm:inline-block rounded bg-emerald-500/20 px-1.5 py-0.5 text-[9px] font-bold text-emerald-300">
-                    {cfg.shortName}
+                    {cfg.hsnLabel}
                   </span>
                 </div>
                 <div className="flex shrink-0 items-center gap-1.5 text-[9.5px]">
@@ -383,7 +383,7 @@ export function CategoryPos3DShowcase({
                                 {displayStoreName}
                               </span>
                               <span className="rounded-full bg-emerald-500/20 px-2 py-0.5 text-[8.5px] font-bold text-emerald-300">
-                                {cfg.shortName}
+                                {cfg.hsnLabel}
                               </span>
                             </div>
                             <p className="mt-0.5 truncate text-[9px] text-slate-300">
