@@ -89,6 +89,7 @@ export function TablesKotClient({
   const [settlePayMode, setSettlePayMode] = useState<"CASH" | "UPI" | "CARD">("CASH");
   const [mergedTableIds, setMergedTableIds] = useState<string[]>([]);
   const [settlingKotId, setSettlingKotId] = useState<string | null>(null);
+  const [modalPane, setModalPane] = useState<"MENU" | "ORDER">("MENU");
   const [busy, setBusy] = useState(false);
 
   function tableKots(t: DiningTableDTO) {
@@ -113,6 +114,7 @@ export function TablesKotClient({
     setKotNotes("");
     setThaliSabjis([]);
     setMenuCategory("ALL");
+    setModalPane("MENU");
   }
 
   const activeSeatKot = useMemo(() => {
@@ -508,7 +510,7 @@ export function TablesKotClient({
               : "Customer name search se turant pending bill nikalein · Cash / UPI / Card se Final Bill Done karein"}
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => {
@@ -584,7 +586,7 @@ export function TablesKotClient({
                 value={customerSearch}
                 onChange={(e) => setCustomerSearch(e.target.value)}
                 placeholder="Search customer name or table (e.g. Rahul, T1)..."
-                className="w-full sm:w-72 rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold outline-none focus:border-emerald-500"
+                className="min-w-0 w-full sm:w-72 rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold outline-none focus:border-emerald-500"
               />
             </div>
 
@@ -732,7 +734,7 @@ export function TablesKotClient({
                 value={customerSearch}
                 onChange={(e) => setCustomerSearch(e.target.value)}
                 placeholder="Search customer name, mobile, table (T1), or bill #..."
-                className="w-full sm:w-80 rounded-xl border border-slate-300 px-3 py-2 font-semibold outline-none focus:border-emerald-500"
+                className="min-w-0 w-full sm:w-80 rounded-xl border border-slate-300 px-3 py-2 font-semibold outline-none focus:border-emerald-500"
               />
             </div>
 
@@ -910,8 +912,7 @@ export function TablesKotClient({
           </div>
         </div>
       ) : (
-      /* Tables Floor Grid (3D Dining Tables with Occupied vs Free Chairs) */
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5">
+      <div className="grid grid-cols-1 min-[360px]:grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3 lg:grid-cols-4 xl:grid-cols-5">
         {filteredTables.map((t) => {
           const kots = tableKots(t);
           return (
@@ -1047,30 +1048,30 @@ export function TablesKotClient({
 
       {/* Table KOT Punch & Settle Modal */}
       {selectedTable && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4">
-          <div className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
-            <div className="flex items-center justify-between bg-slate-900 px-5 py-4 text-white">
-              <div>
-                <h3 className="text-base font-extrabold">
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/65 sm:items-center sm:p-4">
+          <div className="flex h-[100dvh] w-full flex-col overflow-hidden bg-white shadow-2xl sm:h-auto sm:max-h-[92dvh] sm:max-w-5xl sm:rounded-2xl">
+            <div className="shrink-0 flex items-center justify-between gap-2 bg-slate-900 px-4 py-3 sm:px-5 sm:py-4 text-white">
+              <div className="min-w-0">
+                <h3 className="truncate text-sm sm:text-base font-extrabold">
                   Table {selectedTable.tableName} ({selectedTable.areaName})
                 </h3>
-                <p className="text-xs text-slate-300">
+                <p className="truncate text-[11px] sm:text-xs text-slate-300">
                   {tableKots(selectedTable).length > 0
-                    ? `${tableKots(selectedTable).length} Active Seat / Party Order(s) · Same table multi-guest supported`
+                    ? `${tableKots(selectedTable).length} Active Seat / Party Order(s) · Same table multi-guest`
                     : "Vacant Table — Punch New KOT"}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setSelectedTable(null)}
-                className="rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-bold"
+                className="shrink-0 rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-bold hover:bg-slate-700 cursor-pointer"
               >
                 Close
               </button>
             </div>
 
             {/* Multi-Seat Switcher Strip */}
-            <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-200 bg-slate-50 px-5 py-2.5 text-xs">
+            <div className="shrink-0 flex items-center gap-1.5 overflow-x-auto border-b border-slate-200 bg-slate-50 px-4 py-2 text-xs sm:px-5">
               {tableKots(selectedTable).map((kot, idx) => (
                 <button
                   key={kot.id}
@@ -1079,7 +1080,7 @@ export function TablesKotClient({
                     setSelectedKotId(kot.id);
                     setKotDraft([]);
                   }}
-                  className={`rounded-lg border px-2.5 py-1.5 font-bold cursor-pointer ${
+                  className={`shrink-0 rounded-lg border px-2.5 py-1.5 font-bold cursor-pointer ${
                     selectedKotId === kot.id
                       ? "border-amber-500 bg-amber-500 text-white"
                       : "border-slate-200 bg-white text-slate-700 hover:border-amber-300"
@@ -1097,7 +1098,7 @@ export function TablesKotClient({
                   setCustomerPhone("");
                   setKotDraft([]);
                 }}
-                className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 font-extrabold cursor-pointer ${
+                className={`shrink-0 inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 font-extrabold cursor-pointer ${
                   selectedKotId === "NEW_SEAT"
                     ? "border-emerald-600 bg-emerald-600 text-white"
                     : "border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
@@ -1110,9 +1111,37 @@ export function TablesKotClient({
               </button>
             </div>
 
+            {/* Compact Phone / Mini-POS Pane Toggle when in Step 2 */}
+            {!(selectedKotId === "NEW_SEAT" && bookingStep === 1) && (
+              <div className="shrink-0 grid grid-cols-2 gap-1.5 border-b border-slate-200 bg-white px-4 py-2 lg:hidden text-xs">
+                <button
+                  type="button"
+                  onClick={() => setModalPane("MENU")}
+                  className={`rounded-xl py-2 font-extrabold transition cursor-pointer ${
+                    modalPane === "MENU"
+                      ? "bg-slate-900 text-white"
+                      : "bg-slate-100 text-slate-700"
+                  }`}
+                >
+                  Menu &amp; Thalis ({filteredMenu.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setModalPane("ORDER")}
+                  className={`rounded-xl py-2 font-extrabold transition cursor-pointer ${
+                    modalPane === "ORDER"
+                      ? "bg-orange-500 text-white"
+                      : "bg-orange-50 text-orange-900"
+                  }`}
+                >
+                  Order &amp; Bill ({kotDraft.reduce((s, d) => s + d.qty, 0)} new)
+                </button>
+              </div>
+            )}
+
             {selectedKotId === "NEW_SEAT" && bookingStep === 1 ? (
-              <div className="flex-1 overflow-y-auto p-6">
-                <div className="mx-auto max-w-lg rounded-2xl border border-emerald-200 bg-emerald-50/50 p-5 space-y-4 text-xs">
+              <div className="flex-1 overflow-y-auto p-4 sm:p-6">
+                <div className="mx-auto max-w-lg rounded-2xl border border-emerald-200 bg-emerald-50/50 p-4 sm:p-5 space-y-4 text-xs">
                   <div>
                     <h4 className="text-base font-black text-slate-900">
                       Step 1 of 2 · Guest Info &amp; Kitne Log (Guests)
@@ -1196,7 +1225,7 @@ export function TablesKotClient({
                       <>
                         {vacantMergeCandidates.length > 0 && alreadySeated === 0 && (
                           <div className="rounded-xl border border-slate-200 bg-white p-3 space-y-2">
-                            <div className="flex items-center justify-between">
+                            <div className="flex flex-wrap items-center justify-between gap-1">
                               <span className="font-extrabold text-slate-800">
                                 Merge Extra Table (Badi Family ke liye)
                               </span>
@@ -1243,7 +1272,10 @@ export function TablesKotClient({
                         <button
                           type="button"
                           disabled={overLimit}
-                          onClick={() => setBookingStep(2)}
+                          onClick={() => {
+                            setBookingStep(2);
+                            setModalPane("MENU");
+                          }}
                           className="w-full rounded-xl bg-emerald-600 py-3 text-sm font-extrabold text-white hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                         >
                           Step 2: Pick Menu &amp; Fixed Thali Items →
@@ -1254,19 +1286,24 @@ export function TablesKotClient({
                 </div>
               </div>
             ) : (
-            <div className="grid flex-1 grid-cols-1 overflow-y-auto md:grid-cols-2">
+            <>
+            <div className="min-h-0 flex-1 overflow-hidden lg:grid lg:grid-cols-12">
               {/* Left: Category-Wise Menu / All Items Picker */}
-              <div className="border-r border-slate-200 p-4 space-y-2.5">
+              <div
+                className={`h-full flex-col overflow-hidden p-3 sm:p-4 lg:col-span-7 lg:border-r lg:border-slate-200 ${
+                  modalPane === "MENU" ? "flex" : "hidden lg:flex"
+                }`}
+              >
                 {selectedKotId === "NEW_SEAT" && (
-                  <div className="flex items-center justify-between rounded-xl bg-emerald-50 px-3 py-2 text-xs">
-                    <span className="font-bold text-emerald-900">
+                  <div className="mb-2 shrink-0 flex items-center justify-between rounded-xl bg-emerald-50 px-3 py-2 text-xs">
+                    <span className="truncate font-bold text-emerald-900">
                       Guest: {seatLabel.trim() || "Walk-in"}
                       {customerPhone.trim() ? ` · 📞 ${customerPhone.trim()}` : ""} · {guestCount} Log
                     </span>
                     <button
                       type="button"
                       onClick={() => setBookingStep(1)}
-                      className="font-extrabold text-emerald-700 underline cursor-pointer"
+                      className="shrink-0 font-extrabold text-emerald-700 underline cursor-pointer"
                     >
                       Edit Info
                     </button>
@@ -1276,83 +1313,91 @@ export function TablesKotClient({
                   value={searchQ}
                   onChange={(e) => setSearchQ(e.target.value)}
                   placeholder="Search dish, sabji, roti, Fixed Thali..."
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs outline-none"
+                  className="mb-2 shrink-0 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs outline-none focus:border-emerald-600"
                 />
-                <div className="flex gap-1.5 overflow-x-auto pb-1">
+                <div className="mb-2.5 shrink-0 flex gap-1.5 overflow-x-auto pb-1">
                   {menuCategories.map((cat) => (
                     <button
                       key={cat}
                       type="button"
                       onClick={() => setMenuCategory(cat)}
-                      className={`shrink-0 rounded-lg px-2.5 py-1 text-[11px] font-bold cursor-pointer ${
+                      className={`shrink-0 rounded-full px-3 py-1 text-[11px] font-bold cursor-pointer ${
                         menuCategory === cat
                           ? "bg-slate-900 text-white"
-                          : "border border-slate-200 bg-white text-slate-600"
+                          : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
                       }`}
                     >
                       {cat === "ALL" ? `All (${catalogProducts.length})` : cat}
                     </button>
                   ))}
                 </div>
-                <div className="grid max-h-[48vh] grid-cols-2 gap-2.5 overflow-y-auto pr-0.5 sm:grid-cols-3">
-                  {filteredMenu.map((p) => {
-                    const draftLine = kotDraft.find((x) => x.product.id === p.id);
-                    const qtyInDraft = draftLine?.qty ?? 0;
-                    const incDraft = () =>
-                      setKotDraft((prev) => {
-                        const i = prev.findIndex((x) => x.product.id === p.id);
-                        if (i >= 0) {
-                          const next = [...prev];
-                          next[i] = { ...next[i], qty: next[i].qty + 1 };
-                          return next;
-                        }
-                        return [...prev, { product: p, qty: 1 }];
-                      });
-                    const decDraft = () =>
-                      setKotDraft((prev) =>
-                        prev
-                          .map((x) =>
-                            x.product.id === p.id
-                              ? { ...x, qty: x.qty - 1 }
-                              : x
-                          )
-                          .filter((x) => x.qty > 0)
+                <div className="min-h-0 flex-1 overflow-y-auto pr-0.5">
+                  <div className="grid grid-cols-1 min-[360px]:grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-2 xl:grid-cols-3">
+                    {filteredMenu.map((p) => {
+                      const draftLine = kotDraft.find((x) => x.product.id === p.id);
+                      const qtyInDraft = draftLine?.qty ?? 0;
+                      const incDraft = () =>
+                        setKotDraft((prev) => {
+                          const i = prev.findIndex((x) => x.product.id === p.id);
+                          if (i >= 0) {
+                            const next = [...prev];
+                            next[i] = { ...next[i], qty: next[i].qty + 1 };
+                            return next;
+                          }
+                          return [...prev, { product: p, qty: 1 }];
+                        });
+                      const decDraft = () =>
+                        setKotDraft((prev) =>
+                          prev
+                            .map((x) =>
+                              x.product.id === p.id
+                                ? { ...x, qty: x.qty - 1 }
+                                : x
+                            )
+                            .filter((x) => x.qty > 0)
+                        );
+                      return (
+                        <HospitalityMenuCard
+                          key={p.id}
+                          product={p}
+                          qtyInCart={qtyInDraft}
+                          variant="grid"
+                          onAdd={incDraft}
+                          onIncrement={incDraft}
+                          onDecrement={decDraft}
+                        />
                       );
-                    return (
-                      <HospitalityMenuCard
-                        key={p.id}
-                        product={p}
-                        qtyInCart={qtyInDraft}
-                        variant="grid"
-                        onAdd={incDraft}
-                        onIncrement={incDraft}
-                        onDecrement={decDraft}
-                      />
-                    );
-                  })}
+                    })}
+                  </div>
                 </div>
               </div>
 
-              {/* Right: Current Running Seat KOT + Draft Items + Settle */}
-              <div className="flex flex-col justify-between p-4 space-y-4 bg-slate-50/50 text-xs">
+              {/* Right: Current Running Seat KOT + Draft Items + Kitchen Notes */}
+              <div
+                className={`h-full flex-col overflow-y-auto bg-slate-50/60 p-3.5 sm:p-4 text-xs lg:col-span-5 ${
+                  modalPane === "ORDER" ? "flex" : "hidden lg:flex"
+                }`}
+              >
                 <div className="space-y-3">
                   {activeSeatKot && (
                     <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 space-y-1.5">
-                      <div className="flex items-center justify-between font-bold text-amber-900">
-                        <span>
+                      <div className="flex items-center justify-between gap-2 font-bold text-amber-900">
+                        <span className="truncate">
                           {activeSeatKot.customerName || "Running KOT"} ({activeSeatKot.kotNo})
                           {activeSeatKot.customerPhone ? ` · 📞 ${activeSeatKot.customerPhone}` : ""}
                         </span>
-                        <span>{formatINR(activeSeatKot.totalAmount)}</span>
+                        <span className="shrink-0">{formatINR(activeSeatKot.totalAmount)}</span>
                       </div>
-                      {activeSeatKot.items.map((it, idx) => (
-                        <div key={idx} className="flex justify-between text-[11px] text-slate-700">
-                          <span>
-                            {it.productName} × {it.qty}
-                          </span>
-                          <span>{formatINR(it.qty * it.unitPrice)}</span>
-                        </div>
-                      ))}
+                      <div className="max-h-40 overflow-y-auto space-y-1 pr-1">
+                        {activeSeatKot.items.map((it, idx) => (
+                          <div key={idx} className="flex justify-between gap-2 text-[11px] text-slate-700">
+                            <span className="truncate">
+                              {it.productName} × {it.qty}
+                            </span>
+                            <span className="shrink-0 tabular-nums">{formatINR(it.qty * it.unitPrice)}</span>
+                          </div>
+                        ))}
+                      </div>
                       {canSettle && (
                         <div className="pt-1 flex justify-end">
                           <button
@@ -1385,18 +1430,20 @@ export function TablesKotClient({
                       </select>
                     </div>
                     {kotDraft.length === 0 ? (
-                      <p className="rounded-xl border border-dashed border-slate-300 py-4 text-center text-slate-400">
-                        Click menu items or Fixed Thalis on the left
+                      <p className="rounded-xl border border-dashed border-slate-300 bg-white/70 py-4 text-center text-slate-400">
+                        Pick dishes or Fixed Thalis to add
                       </p>
                     ) : (
                       <div className="space-y-1.5 rounded-xl border border-slate-200 bg-white p-2.5">
                         {kotDraft.map((d) => (
-                          <div key={d.product.id} className="flex items-center justify-between">
-                            <span className="font-semibold">
+                          <div key={d.product.id} className="flex items-center justify-between gap-2">
+                            <span className="min-w-0 truncate font-semibold">
                               {d.product.name} × {d.qty}
                             </span>
-                            <div className="flex items-center gap-2">
-                              <span>{formatINR(d.qty * d.product.sellingPrice)}</span>
+                            <div className="flex shrink-0 items-center gap-2">
+                              <span className="tabular-nums font-bold">
+                                {formatINR(d.qty * d.product.sellingPrice)}
+                              </span>
                               <button
                                 type="button"
                                 onClick={() =>
@@ -1404,7 +1451,7 @@ export function TablesKotClient({
                                     p.filter((x) => x.product.id !== d.product.id)
                                   )
                                 }
-                                className="text-rose-500"
+                                className="text-rose-500 cursor-pointer"
                               >
                                 <Trash2 className="h-3.5 w-3.5" />
                               </button>
@@ -1412,8 +1459,8 @@ export function TablesKotClient({
                           </div>
                         ))}
                         <div className="flex justify-between border-t border-slate-100 pt-1.5 font-extrabold text-emerald-700">
-                          <span>Auto Draft Total</span>
-                          <span>{formatINR(draftSubtotal)}</span>
+                          <span>New Items Subtotal</span>
+                          <span className="tabular-nums">{formatINR(draftSubtotal)}</span>
                         </div>
                       </div>
                     )}
@@ -1484,46 +1531,54 @@ export function TablesKotClient({
                     />
                   )}
                 </div>
-
-                <div className="space-y-2 border-t border-slate-200 pt-3">
-                  <button
-                    type="button"
-                    disabled={busy || kotDraft.length === 0}
-                    onClick={handleFireKot}
-                    className="flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 py-2.5 font-extrabold text-white hover:bg-indigo-700 disabled:opacity-50 cursor-pointer"
-                  >
-                    <ChefHat className="h-4 w-4" />
-                    {activeSeatKot ? "Add Items & Update Kitchen KOT" : "Book Order & Send to Kitchen"}
-                  </button>
-
-                  {activeSeatKot && canSettle && (
-                    <div className="flex items-center gap-2">
-                      <select
-                        value={settlePayMode}
-                        onChange={(e) =>
-                          setSettlePayMode(e.target.value as "CASH" | "UPI" | "CARD")
-                        }
-                        className="rounded-xl border border-slate-300 bg-white px-3 py-2.5 font-bold"
-                      >
-                        <option value="CASH">Cash</option>
-                        <option value="UPI">UPI</option>
-                        <option value="CARD">Card</option>
-                      </select>
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={handleSettleTableBill}
-                        className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 py-2.5 font-extrabold text-white hover:bg-emerald-700 cursor-pointer"
-                      >
-                        <ReceiptText className="h-4 w-4" />
-                        Payment Done &amp; Final Bill ({formatINR(activeSeatKot.totalAmount)})
-                        <CheckCircle2 className="h-4 w-4" />
-                      </button>
-                    </div>
-                  )}
-                </div>
               </div>
             </div>
+
+            {/* PERMANENT STICKY BOTTOM CTA BAR */}
+            <div className="shrink-0 border-t border-slate-200 bg-white px-4 py-3 shadow-[0_-4px_16px_rgba(15,23,42,0.08)] text-xs">
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                <button
+                  type="button"
+                  disabled={busy || kotDraft.length === 0}
+                  onClick={handleFireKot}
+                  className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 font-extrabold text-white hover:bg-indigo-700 disabled:opacity-45 cursor-pointer"
+                >
+                  <ChefHat className="h-4 w-4 shrink-0" />
+                  <span className="truncate">
+                    {activeSeatKot
+                      ? `Add ${kotDraft.reduce((s, d) => s + d.qty, 0)} Item(s) & Update KOT (${formatINR(draftSubtotal)})`
+                      : `Book Order & Send to Kitchen (${formatINR(draftSubtotal)})`}
+                  </span>
+                </button>
+
+                {activeSeatKot && canSettle && (
+                  <div className="flex items-center gap-2 sm:shrink-0">
+                    <select
+                      value={settlePayMode}
+                      onChange={(e) =>
+                        setSettlePayMode(e.target.value as "CASH" | "UPI" | "CARD")
+                      }
+                      className="rounded-xl border border-slate-300 bg-white px-2.5 py-2.5 font-bold"
+                    >
+                      <option value="CASH">Cash</option>
+                      <option value="UPI">UPI</option>
+                      <option value="CARD">Card</option>
+                    </select>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={handleSettleTableBill}
+                      className="flex flex-1 sm:flex-initial items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2.5 font-extrabold text-white hover:bg-emerald-700 cursor-pointer"
+                    >
+                      <ReceiptText className="h-4 w-4 shrink-0" />
+                      <span>Pay ({formatINR(activeSeatKot.totalAmount)})</span>
+                      <CheckCircle2 className="h-4 w-4 shrink-0" />
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+            </>
             )}
           </div>
         </div>

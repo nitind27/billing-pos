@@ -287,7 +287,7 @@ export function TodayMenuManagerClient({
           />
 
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="relative flex-1 min-w-[200px]">
+            <div className="relative min-w-[140px] flex-1">
               <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
               <input
                 value={searchQ}

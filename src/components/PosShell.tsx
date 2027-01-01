@@ -400,6 +400,7 @@ export function PosShell({
   const isDemoMode =
     user.email.toLowerCase() === "demo@billbadshah.in" ||
     store.id === "demo_store_showcase";
+  const isBillingRoute = pathname.startsWith("/pos/billing");
   const isAllPanelsDemo =
     catMeta.features.hasLooseWeight &&
     catMeta.features.hasSizeColor &&
@@ -408,15 +409,15 @@ export function PosShell({
   return (
     <OfflineSyncProvider store={store}>
       <ScannerSyncProvider store={store}>
-        <div className="flex h-screen w-full flex-col overflow-hidden bg-[#F4F6F9]">
+        <div className="flex h-[100dvh] w-full flex-col overflow-hidden bg-[#F4F6F9]">
       {/* Slim Desktop Software Titlebar */}
-      <header className="no-print flex h-13 shrink-0 items-center justify-between border-b border-slate-800 bg-slate-950 px-3 text-white sm:px-4 shadow-xs">
-        <div className="flex items-center gap-2.5 min-w-0">
+      <header className="no-print flex h-12 sm:h-13 shrink-0 items-center justify-between gap-2 border-b border-slate-800 bg-slate-950 px-2.5 text-white sm:px-4 shadow-xs">
+        <div className="flex min-w-0 items-center gap-1.5 sm:gap-2.5">
           <button
             type="button"
             onClick={toggleSidebar}
             title={sidebarHidden ? "Show Navigation Sidebar" : "Hide Navigation Sidebar (Full Billing Width)"}
-            className="hidden md:inline-flex items-center gap-1.5 rounded-lg border border-slate-800 bg-slate-900 px-2 py-1.5 text-[11px] font-semibold text-slate-200 transition hover:border-slate-700 hover:bg-slate-800 hover:text-white cursor-pointer"
+            className="hidden md:inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-slate-800 bg-slate-900 px-2 py-1.5 text-[11px] font-semibold text-slate-200 transition hover:border-slate-700 hover:bg-slate-800 hover:text-white cursor-pointer"
           >
             {sidebarHidden ? (
               <PanelLeftOpen className="h-4 w-4 text-emerald-400" />
@@ -438,7 +439,7 @@ export function PosShell({
             <BrandLogo sizeClass="h-8 w-8" />
           )}
           <div className="min-w-0">
-            <div className="flex items-center gap-2">
+            <div className="flex shrink-0 items-center gap-1 sm:gap-2">
               <span className="truncate text-sm font-bold tracking-tight">
                 {store.name}
               </span>
@@ -461,7 +462,7 @@ export function PosShell({
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-1 sm:gap-2">
           <HeaderNotificationBell
             isHospitality={
               catMeta.code === "RESTAURANT_CAFE" ||
@@ -519,16 +520,29 @@ export function PosShell({
       )}
 
       {/* Main Software Workspace: Left Rail + Content */}
-      <div className="flex flex-1 overflow-hidden">
-        {/* Desktop Left Navigation Sidebar tailored strictly to vertical permissions */}
+      <div className="flex min-h-0 flex-1 overflow-hidden">
+        {/* Display-Aware Navigation Sidebar:
+            - <768px (Phone / Handheld): Bottom Nav + More drawer
+            - 768px–1023px Tablet (and 768px–1279px on /pos/billing): Compact w-[72px] Icon Rail so split panes stay spacious
+            - >=1024px Desktop (>=1280px on /pos/billing): Full w-48 labeled sidebar */}
         {!sidebarHidden && (
-        <aside className="no-print hidden w-48 shrink-0 flex-col gap-3 overflow-y-auto border-r border-slate-800 bg-slate-900 px-2.5 py-3 md:flex">
+        <aside
+          className={`no-print hidden shrink-0 flex-col gap-2.5 overflow-y-auto border-r border-slate-800 bg-slate-900 px-1.5 py-2.5 md:flex ${
+            isBillingRoute
+              ? "md:w-[72px] xl:w-48 xl:gap-3 xl:px-2.5 xl:py-3"
+              : "md:w-[72px] lg:w-48 lg:gap-3 lg:px-2.5 lg:py-3"
+          }`}
+        >
           {navSections.map((section) => (
             <div key={section.title} className="space-y-1">
-              <div className="px-2.5 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+              <div
+                className={`px-2.5 text-[10px] font-bold uppercase tracking-wider text-slate-500 hidden ${
+                  isBillingRoute ? "xl:block" : "lg:block"
+                }`}
+              >
                 {section.title}
               </div>
-              <div className="space-y-0.5">
+              <div className="space-y-1">
                 {section.items.map((item) => {
                   const isActive =
                     item.href === "/pos"
@@ -539,14 +553,25 @@ export function PosShell({
                     <Link
                       key={item.href}
                       href={item.href}
-                      className={`flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-xs font-medium transition ${
+                      title={item.label}
+                      className={`flex items-center rounded-xl transition ${
+                        isBillingRoute
+                          ? "flex-col justify-center gap-0.5 px-1 py-2 text-[9px] font-semibold xl:flex-row xl:justify-start xl:gap-2.5 xl:px-2.5 xl:py-2 xl:text-xs"
+                          : "flex-col justify-center gap-0.5 px-1 py-2 text-[9px] font-semibold lg:flex-row lg:justify-start lg:gap-2.5 lg:px-2.5 lg:py-2 lg:text-xs"
+                      } ${
                         isActive
                           ? "bg-emerald-600 text-white font-semibold shadow-sm"
                           : "text-slate-300 hover:bg-slate-800 hover:text-white"
                       }`}
                     >
                       <Icon className="h-4 w-4 shrink-0" />
-                      <span className="truncate">{item.label}</span>
+                      <span
+                        className={`w-full truncate text-center leading-tight ${
+                          isBillingRoute ? "xl:text-left" : "lg:text-left"
+                        }`}
+                      >
+                        {item.label}
+                      </span>
                     </Link>
                   );
                 })}
@@ -554,7 +579,11 @@ export function PosShell({
             </div>
           ))}
 
-          <div className="mt-auto rounded-xl border border-slate-800 bg-slate-950/70 p-2.5 text-[11px] text-slate-300">
+          <div
+            className={`mt-auto rounded-xl border border-slate-800 bg-slate-950/70 p-2.5 text-[11px] text-slate-300 hidden ${
+              isBillingRoute ? "xl:block" : "lg:block"
+            }`}
+          >
             <div className="font-bold text-white">Customer Support</div>
             <a
               href={`tel:${BRAND_CONFIG.supportPhoneTel}`}
@@ -584,11 +613,11 @@ export function PosShell({
         )}
 
         {/* Active View */}
-        <main className="flex-1 overflow-hidden">{children}</main>
+        <main className="min-w-0 flex-1 overflow-hidden">{children}</main>
       </div>
 
       {/* Mobile Bottom Nav + Vyapar More Sheet */}
-      <nav className="no-print flex h-14 shrink-0 items-center justify-around border-t border-slate-200 bg-white md:hidden">
+      <nav className="no-print flex min-h-14 shrink-0 items-center justify-around border-t border-slate-200 bg-white px-1 pb-[env(safe-area-inset-bottom)] md:hidden">
         {primaryMobileItems.map((item) => {
           const isActive =
             item.href === "/pos"
@@ -599,64 +628,75 @@ export function PosShell({
             <Link
               key={item.href}
               href={item.href}
-              className={`flex flex-col items-center justify-center gap-0.5 px-2 py-1 text-[10px] font-semibold ${
+              className={`flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 px-1 py-1.5 text-[10px] font-semibold ${
                 isActive ? "text-emerald-600" : "text-slate-500"
               }`}
             >
-              <Icon className="h-5 w-5" />
-              <span>{item.label}</span>
+              <Icon className="h-5 w-5 shrink-0" />
+              <span className="max-w-full truncate">{item.label}</span>
             </Link>
           );
         })}
         <button
           type="button"
           onClick={() => setMobileMenuOpen(true)}
-          className="flex flex-col items-center justify-center gap-0.5 px-2 py-1 text-[10px] font-semibold text-slate-600 cursor-pointer"
+          className="flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 px-1 py-1.5 text-[10px] font-semibold text-slate-600 cursor-pointer"
         >
-          <Menu className="h-5 w-5" />
-          <span>More</span>
+          <Menu className="h-5 w-5 shrink-0" />
+          <span className="max-w-full truncate">More</span>
         </button>
       </nav>
 
       {mobileMenuOpen && (
         <div className="no-print fixed inset-0 z-50 flex items-end bg-slate-950/60 backdrop-blur-xs md:hidden">
-          <div className="w-full rounded-t-2xl bg-white p-4 shadow-2xl">
-            <div className="mb-3 flex items-center justify-between border-b border-slate-100 pb-2">
+          <div className="flex max-h-[85dvh] w-full flex-col rounded-t-2xl bg-white p-4 shadow-2xl">
+            <div className="mb-3 flex shrink-0 items-center justify-between border-b border-slate-100 pb-2">
               <div className="text-sm font-extrabold text-slate-900">
                 All POS &amp; Vyapar Tools
               </div>
-              <button
-                type="button"
-                onClick={() => setMobileMenuOpen(false)}
-                className="rounded-lg p-1 text-slate-500 hover:bg-slate-100"
-              >
-                <X className="h-5 w-5" />
-              </button>
+              <div className="flex items-center gap-2">
+                <Link
+                  href="/pos/profile"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-bold text-slate-700"
+                >
+                  <UserCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                  <span className="max-w-[90px] truncate">{user.name}</span>
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="rounded-lg p-1 text-slate-500 hover:bg-slate-100"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
             </div>
-            <div className="grid grid-cols-3 gap-2">
-              {navItems.map((item) => {
-                const Icon = item.icon;
-                const active =
-                  item.href === "/pos"
-                    ? pathname === "/pos"
-                    : pathname.startsWith(item.href);
-                return (
-                  <Link
-                    key={item.href}
-                    href={item.href}
-                    onClick={() => setMobileMenuOpen(false)}
-                    className={`flex flex-col items-center gap-1.5 rounded-xl border p-3 text-center text-xs font-bold ${
-                      active
-                        ? "border-emerald-500 bg-emerald-50 text-emerald-700"
-                        : "border-slate-200 bg-slate-50 text-slate-700"
-                    }`}
-                  >
-                    <Icon className="h-5 w-5" />
-                    <span>{item.label}</span>
-                  </Link>
-                );
-              })}
-            </div>
+            <div className="overflow-y-auto pr-0.5">
+              <div className="grid grid-cols-2 min-[380px]:grid-cols-3 gap-2">
+                {navItems.map((item) => {
+                  const Icon = item.icon;
+                  const active =
+                    item.href === "/pos"
+                      ? pathname === "/pos"
+                      : pathname.startsWith(item.href);
+                  return (
+                    <Link
+                      key={item.href}
+                      href={item.href}
+                      onClick={() => setMobileMenuOpen(false)}
+                      className={`flex flex-col items-center gap-1.5 rounded-xl border p-3 text-center text-xs font-bold ${
+                        active
+                          ? "border-emerald-500 bg-emerald-50 text-emerald-700"
+                          : "border-slate-200 bg-slate-50 text-slate-700"
+                      }`}
+                    >
+                      <Icon className="h-5 w-5" />
+                      <span className="leading-tight">{item.label}</span>
+                    </Link>
+                  );
+                })}
+              </div>
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] text-slate-700">
               <span className="font-bold text-slate-900">Support:</span>
               <a
@@ -679,6 +719,7 @@ export function PosShell({
               >
                 {BRAND_CONFIG.websiteLabel}
               </a>
+            </div>
             </div>
           </div>
         </div>

@@ -1693,7 +1693,7 @@ export function PosBillingClient({
   return (
     <div className="flex h-full flex-col overflow-hidden">
       {/* Mobile Switcher Tabs */}
-      <div className="no-print flex border-b border-slate-200 bg-white lg:hidden">
+      <div className="no-print flex border-b border-slate-200 bg-white md:hidden">
         <button
           type="button"
           onClick={() => setMobileTab("ITEMS")}
@@ -1703,7 +1703,12 @@ export function PosBillingClient({
               : "text-slate-500"
           }`}
         >
-          {isGrocery ? "Grocery Catalog" : "Garment Catalog"} ({totalCount})
+          {isHospitality
+            ? "Menu Catalog"
+            : isGrocery
+            ? "Grocery Catalog"
+            : "Garment Catalog"}{" "}
+          ({totalCount})
         </button>
         <button
           type="button"
@@ -1722,14 +1727,14 @@ export function PosBillingClient({
       <div className="flex flex-1 min-h-0 overflow-hidden">
         {/* LEFT PANEL: Category-Wise Load-Balanced Catalog */}
         <section
-          className={`flex-1 flex-col overflow-hidden border-r border-slate-200 bg-[#F4F6F9] ${
-            mobileTab === "ITEMS" ? "flex" : "hidden lg:flex"
+          className={`min-w-0 flex-1 flex-col overflow-hidden md:border-r border-slate-200 bg-[#F4F6F9] ${
+            mobileTab === "ITEMS" ? "flex" : "hidden md:flex"
           }`}
         >
           {/* Search & Scanner Toolbar */}
-          <div className="shrink-0 space-y-2 border-b border-slate-200 bg-white p-3">
+          <div className="shrink-0 space-y-2 border-b border-slate-200 bg-white p-2.5 sm:p-3">
             <div className="relative flex flex-wrap items-center gap-2">
-              <div className="relative min-w-[230px] flex-1">
+              <div className="relative min-w-[140px] flex-1">
                 <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                 <input
                   ref={searchInputRef}
@@ -2076,7 +2081,7 @@ export function PosBillingClient({
                       }
                     }}
                     placeholder="Try typing or speaking: chaval 5 kg 10 ru per kg aur chaval me 5% gst add kare"
-                    className="min-w-[220px] flex-1 rounded-lg border border-emerald-300 bg-white px-2.5 py-1.5 text-xs outline-none"
+                    className="min-w-0 w-full sm:w-auto sm:flex-1 rounded-lg border border-emerald-300 bg-white px-2.5 py-1.5 text-xs outline-none"
                   />
                 </div>
                 {voiceStatus && (
@@ -2187,13 +2192,13 @@ export function PosBillingClient({
 
             {catalogLayout === "LIST" && displayedProducts.length > 0 && !isHospitality && (
               <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
-                <div className="grid grid-cols-12 items-center gap-2 border-b border-slate-200 bg-slate-50 px-3 py-2 text-[10.5px] font-extrabold uppercase tracking-wider text-slate-500">
-                  <div className={isHospitality ? "col-span-8 sm:col-span-8" : "col-span-6 sm:col-span-6"}>
-                    {isHospitality ? "Menu / Thali / Portion" : "Item / Variant / Barcode"}
+                <div className="grid grid-cols-12 items-center gap-1.5 sm:gap-2 border-b border-slate-200 bg-slate-50 px-2.5 sm:px-3 py-2 text-[10.5px] font-extrabold uppercase tracking-wider text-slate-500">
+                  <div className={isHospitality ? "col-span-8" : "col-span-5 sm:col-span-6"}>
+                    {isHospitality ? "Menu / Thali / Portion" : "Item / Variant"}
                   </div>
-                  {!isHospitality && <div className="col-span-2 text-center">Stock</div>}
-                  <div className="col-span-2 text-right">Rate</div>
-                  <div className="col-span-2 text-right">Bill</div>
+                  {!isHospitality && <div className="hidden sm:block sm:col-span-2 text-center">Stock</div>}
+                  <div className="col-span-3 sm:col-span-2 text-right">Rate</div>
+                  <div className="col-span-4 sm:col-span-2 text-right">Bill</div>
                 </div>
                 <div className="divide-y divide-slate-100">
                   {displayedProducts.map((p) => {
@@ -2222,13 +2227,13 @@ export function PosBillingClient({
                         onClick={() => {
                           if (!isRowDisabled) addToCart(p);
                         }}
-                        className={`grid grid-cols-12 items-center gap-2 px-3 py-2 transition ${
+                        className={`grid grid-cols-12 items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-2 transition ${
                           isRowDisabled
                             ? "bg-slate-50/70 opacity-60"
                             : "cursor-pointer hover:bg-emerald-50/60"
                         } ${inCart ? "bg-emerald-50/40" : ""}`}
                       >
-                        <div className={`${isHospitality ? "col-span-8" : "col-span-6"} flex min-w-0 items-center gap-2.5`}>
+                        <div className={`${isHospitality ? "col-span-8" : "col-span-5 sm:col-span-6"} flex min-w-0 items-center gap-2`}>
                           {p.imageUrl && (
                             <ProductThumb
                               src={p.imageUrl}
@@ -2250,6 +2255,21 @@ export function PosBillingClient({
                             </div>
                             <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[10.5px] text-slate-500">
                               <span className="truncate">{p.category}</span>
+                              {!isHospitality && (
+                                <span
+                                  className={`sm:hidden rounded px-1 py-0 text-[9.5px] font-bold ${
+                                    isSvc
+                                      ? "bg-indigo-50 text-indigo-700"
+                                      : outOfStock
+                                      ? "bg-rose-100 text-rose-700"
+                                      : lowStock
+                                      ? "bg-amber-100 text-amber-800"
+                                      : "bg-emerald-50 text-emerald-700"
+                                  }`}
+                                >
+                                  {isSvc ? "Svc" : outOfStock ? "Out" : `${p.stockQty} ${p.unit}`}
+                                </span>
+                              )}
                               {variantText && (
                                 <>
                                   <span>·</span>
@@ -2271,7 +2291,7 @@ export function PosBillingClient({
                         </div>
 
                         {!isHospitality && (
-                        <div className="col-span-2 flex justify-center">
+                        <div className="hidden sm:flex sm:col-span-2 justify-center">
                           <span
                             className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-bold tabular-nums ${
                               isSvc
@@ -2292,7 +2312,7 @@ export function PosBillingClient({
                         </div>
                         )}
 
-                        <div className="col-span-2 text-right">
+                        <div className="col-span-3 sm:col-span-2 text-right">
                           <div className="text-[12.5px] font-extrabold text-slate-900 tabular-nums whitespace-nowrap">
                             {formatINR(p.sellingPrice)}
                             <span className="text-[10px] font-medium text-slate-500">
@@ -2313,7 +2333,7 @@ export function PosBillingClient({
                           )}
                         </div>
 
-                        <div className="col-span-2 flex items-center justify-end gap-1">
+                        <div className="col-span-4 sm:col-span-2 flex items-center justify-end gap-1">
                           {!isRowDisabled && isWeightRow && (
                             <button
                               type="button"
@@ -2355,7 +2375,7 @@ export function PosBillingClient({
             )}
 
             {catalogLayout === "GRID" && isHospitality && (
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
+              <div className="grid grid-cols-1 min-[340px]:grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
                 {displayedProducts.map((p) => {
                   const inCart = cart.find((c) => c.product.id === p.id);
                   const qtyInCart = inCart?.qty ?? 0;
@@ -2391,7 +2411,7 @@ export function PosBillingClient({
             )}
 
             {catalogLayout === "GRID" && !isHospitality && (
-            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 xl:grid-cols-4">
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
               {displayedProducts.map((p) => {
                 const inCart = cart.find((c) => c.product.id === p.id);
                 const isSvc = isServiceUnit(p.unit) || isHospitality;
@@ -2572,12 +2592,32 @@ export function PosBillingClient({
               </div>
             )}
           </div>
+
+          {cart.length > 0 && (
+            <div className="shrink-0 border-t border-emerald-200 bg-white px-3 py-2 shadow-lg md:hidden">
+              <button
+                type="button"
+                onClick={() => setMobileTab("BILL")}
+                className="flex w-full items-center justify-between rounded-xl bg-emerald-600 px-3.5 py-2.5 text-white shadow-sm active:scale-[0.99] cursor-pointer"
+              >
+                <div className="flex items-center gap-2 text-xs font-extrabold">
+                  <span className="rounded-md bg-white/20 px-2 py-0.5 tabular-nums">
+                    {totals.totalItems} items
+                  </span>
+                  <span>View Bill &amp; Checkout</span>
+                </div>
+                <span className="text-sm font-black tabular-nums">
+                  {formatINR(totals.grandTotal)} →
+                </span>
+              </button>
+            </div>
+          )}
         </section>
 
         {/* RIGHT PANEL: Active Bill / Cart & Checkout */}
         <aside
-          className={`h-full min-h-0 w-full shrink-0 flex-col bg-white lg:w-[460px] xl:w-[500px] ${
-            mobileTab === "BILL" ? "flex" : "hidden lg:flex"
+          className={`h-full min-h-0 min-w-0 w-full shrink-0 flex-col bg-white md:w-[325px] lg:w-[395px] xl:w-[465px] ${
+            mobileTab === "BILL" ? "flex" : "hidden md:flex"
           }`}
         >
           {/* Held Bills Strip */}
@@ -3273,7 +3313,7 @@ export function PosBillingClient({
               )}
             </div>
 
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               {(feat.enableTablesKot || feat.enableKdsKitchen) && (
                 <button
                   type="button"
@@ -3316,7 +3356,7 @@ export function PosBillingClient({
                     }
                   }}
                   title={`Send ${term.kotActionLabel} to ${term.kdsNavLabel}`}
-                  className="flex shrink-0 items-center justify-center gap-1 rounded-xl border border-orange-300 bg-orange-50 px-2.5 py-3 text-xs font-bold text-orange-800 hover:bg-orange-100 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
+                  className="flex shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-xl border border-orange-300 bg-orange-50 px-2.5 py-2.5 sm:py-3 text-xs font-bold text-orange-800 hover:bg-orange-100 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
                 >
                   <ChefHat className="h-3.5 w-3.5 text-orange-600" />
                   {firingKot ? "..." : term.kotActionLabel}
@@ -3327,7 +3367,7 @@ export function PosBillingClient({
                 disabled={cart.length === 0 || submitting}
                 onClick={() => handleCheckout("CASH")}
                 title="Fast Cash Short Bill (F10)"
-                className="flex shrink-0 items-center justify-center gap-1 rounded-xl border border-slate-300 bg-white px-3 py-3 text-xs font-bold text-slate-800 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
+                className="flex shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-xl border border-slate-300 bg-white px-3 py-2.5 sm:py-3 text-xs font-bold text-slate-800 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
               >
                 <Zap className="h-3.5 w-3.5 text-amber-500" />
                 Fast Cash [F10]
@@ -3342,7 +3382,7 @@ export function PosBillingClient({
                     triggerUpiQr(totals.grandTotal);
                   }
                 }}
-                className="flex-1 rounded-xl bg-emerald-600 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
+                className="min-w-[160px] flex-1 rounded-xl bg-emerald-600 px-3 py-2.5 sm:py-3 text-sm font-bold text-white shadow-sm transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
               >
                 {submitting
                   ? "Generating..."
@@ -3578,7 +3618,7 @@ export function PosBillingClient({
                     Select Payment Mode
                   </div>
 
-                  <div className={`grid gap-1.5 ${feat.enableCreditLedger ? "grid-cols-5" : "grid-cols-4"}`}>
+                  <div className={`grid gap-1.5 ${feat.enableCreditLedger ? "grid-cols-3 min-[400px]:grid-cols-5" : "grid-cols-2 min-[360px]:grid-cols-4"}`}>
                     {(
                       [
                         { key: "CASH", label: "Cash", icon: Banknote, show: true },

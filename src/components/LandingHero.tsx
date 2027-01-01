@@ -55,7 +55,7 @@ export function LandingHero() {
   ];
 
   return (
-    <section className="relative z-20 bg-[#030b08] text-white">
+    <section className="relative z-20 overflow-x-clip bg-[#030b08] text-white">
       <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
         <div className="bb-aurora absolute -left-40 -top-40 h-[560px] w-[560px] rounded-full bg-emerald-500/20 blur-[120px]" />
         <div
@@ -142,7 +142,7 @@ export function LandingHero() {
                 Search any Indian city, state or business category to see a setup made for you.
               </p>
             </div>
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <div className="grid grid-cols-1 min-[360px]:grid-cols-2 gap-2 sm:grid-cols-4">
               {stats.map(({ icon: Icon, val, lbl }) => (
                 <div key={lbl} className="flex items-center gap-2 rounded-xl border border-white/[0.08] bg-white/[0.03] px-2.5 py-2">
                   <Icon className="h-4 w-4 shrink-0 text-emerald-300" />

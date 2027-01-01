@@ -28,6 +28,7 @@ import {
   SeoFooter,
   SeoHeader,
 } from "@/components/SeoDirectoryChrome";
+import { CategoryPos3DShowcase } from "@/components/CategoryPos3DShowcase";
 
 type PageProps = {
   params: Promise<{ slug: string }>;
@@ -128,7 +129,7 @@ async function CachedSlugContent({ slug }: { slug: string }) {
     ];
 
     return (
-      <div className="min-h-screen bg-[#F4F6F9] text-slate-900">
+      <div className="min-h-screen overflow-x-clip bg-[#F4F6F9] text-slate-900">
         <JsonLdScript
           data={buildSoftwareJsonLd({
             title: `${cat.name} — BillBadshah POS`,
@@ -181,9 +182,12 @@ async function CachedSlugContent({ slug }: { slug: string }) {
           </div>
         </section>
 
-        <main className="mx-auto max-w-7xl space-y-10 px-4 py-10 sm:px-6">
+        <main className="mx-auto max-w-7xl space-y-8 px-4 py-8 sm:space-y-10 sm:px-6 sm:py-10">
+          {/* Category-Specific 3D Animated PC + Mobile + POS Printer Live Demo */}
+          <CategoryPos3DShowcase categorySlug={cat.slug} />
+
           <div className="grid gap-6 lg:grid-cols-2">
-            <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-xs">
               <h2 className="text-lg font-extrabold text-slate-900">
                 Key Features for {cat.shortName}
               </h2>
@@ -197,14 +201,14 @@ async function CachedSlugContent({ slug }: { slug: string }) {
               </ul>
             </div>
 
-            <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-xs">
               <h2 className="text-lg font-extrabold text-slate-900">
                 Bill Types &amp; Tax Structure
               </h2>
               <p className="mt-2 text-xs font-medium text-emerald-700">
                 {cat.gstNote} · {cat.hsnSample}
               </p>
-              <div className="mt-4 grid grid-cols-2 gap-2.5">
+              <div className="mt-4 grid grid-cols-1 min-[360px]:grid-cols-2 gap-2.5">
                 {cat.billTypes.map((bt) => (
                   <div
                     key={bt}
@@ -282,7 +286,7 @@ async function CachedSlugContent({ slug }: { slug: string }) {
     ];
 
     return (
-      <div className="min-h-screen bg-[#F4F6F9] text-slate-900">
+      <div className="min-h-screen overflow-x-clip bg-[#F4F6F9] text-slate-900">
         <JsonLdScript
           data={buildSoftwareJsonLd({
             title: `BillBadshah POS — Billing Software in ${st.name}`,

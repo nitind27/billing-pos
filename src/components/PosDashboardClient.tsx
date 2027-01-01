@@ -224,7 +224,7 @@ export function PosDashboardClient({
             Live today&apos;s sales, payment collections, receivable balances &amp; low-stock alerts
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Link
             href="/pos/ledger"
             className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
@@ -243,13 +243,13 @@ export function PosDashboardClient({
       </div>
 
       {/* Top KPI Cards */}
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
+      <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-5">
         <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
           <div className="flex items-center justify-between text-xs font-medium text-slate-500">
             <span>Today&apos;s Sales</span>
             <IndianRupee className="h-4 w-4 text-emerald-600" />
           </div>
-          <div className="mt-2 text-2xl font-extrabold text-slate-900 tabular-nums">
+          <div className="mt-2 text-xl sm:text-2xl font-extrabold text-slate-900 tabular-nums">
             {formatINR(summary.todaySales)}
           </div>
           <div className="mt-0.5 text-[11px] text-slate-500">
@@ -265,7 +265,7 @@ export function PosDashboardClient({
             <span>Today&apos;s Bills</span>
             <Receipt className="h-4 w-4 text-indigo-600" />
           </div>
-          <div className="mt-2 text-2xl font-extrabold text-slate-900 tabular-nums">
+          <div className="mt-2 text-xl sm:text-2xl font-extrabold text-slate-900 tabular-nums">
             {summary.todayBills}
           </div>
           <div className="mt-0.5 text-[11px] font-semibold text-indigo-700">
@@ -281,7 +281,7 @@ export function PosDashboardClient({
             <span>Receivable Due</span>
             <Wallet className="h-4 w-4 text-rose-600" />
           </div>
-          <div className="mt-2 text-2xl font-extrabold text-rose-700 tabular-nums">
+          <div className="mt-2 text-xl sm:text-2xl font-extrabold text-rose-700 tabular-nums">
             {formatINR(summary.totalReceivableDue)}
           </div>
           <div className="mt-0.5 text-[11px] text-rose-600">
@@ -294,7 +294,7 @@ export function PosDashboardClient({
             <span>Active Catalog</span>
             <Package className="h-4 w-4 text-slate-700" />
           </div>
-          <div className="mt-2 text-2xl font-extrabold text-slate-900 tabular-nums">
+          <div className="mt-2 text-xl sm:text-2xl font-extrabold text-slate-900 tabular-nums">
             {summary.totalProducts}
           </div>
           <div className="mt-0.5 text-[11px] text-slate-500">
@@ -302,7 +302,7 @@ export function PosDashboardClient({
           </div>
         </div>
 
-        <div className="col-span-2 lg:col-span-1 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+        <div className="col-span-1 min-[380px]:col-span-2 lg:col-span-1 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
           <div className="flex items-center justify-between text-xs font-medium text-slate-500">
             <span>Low Stock Alerts</span>
             <AlertTriangle className="h-4 w-4 text-amber-500" />

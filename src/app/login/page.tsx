@@ -76,9 +76,9 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-950 flex flex-col lg:flex-row">
+    <div className="min-h-[100dvh] overflow-x-clip bg-slate-950 flex flex-col lg:flex-row">
       {/* Left Brand Showcase */}
-      <div className="relative flex flex-col justify-between bg-gradient-to-br from-slate-900 via-slate-900 to-emerald-950 px-8 py-10 text-white lg:w-5/12 lg:px-12 lg:py-14">
+      <div className="relative flex flex-col justify-between bg-gradient-to-br from-slate-900 via-slate-900 to-emerald-950 px-5 py-8 text-white sm:px-8 sm:py-10 lg:w-5/12 lg:px-12 lg:py-14">
         <BrandLogo
           sizeClass="h-12 w-12"
           showWordmark
@@ -100,7 +100,7 @@ export default function LoginPage() {
             camera or USB scanners and print GST + UPI QR bills in seconds.
           </p>
 
-          <div className="grid grid-cols-2 gap-3 pt-2 max-w-md text-xs">
+          <div className="grid grid-cols-1 min-[360px]:grid-cols-2 gap-3 pt-2 max-w-md text-xs">
             <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-3">
               <div className="font-semibold text-white">80mm &amp; A4 Bills</div>
               <div className="mt-0.5 text-slate-400">

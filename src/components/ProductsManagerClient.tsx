@@ -1649,7 +1649,7 @@ export function ProductsManagerClient({
 
         {/* Search, Stock Status, Expiry Window & Sort Filters */}
         <div className="flex flex-wrap items-center gap-2">
-          <div className="relative flex-1 min-w-[200px]">
+          <div className="relative min-w-[140px] flex-1">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <input
               type="text"
@@ -2256,7 +2256,7 @@ export function ProductsManagerClient({
                       }
                     }}
                     placeholder="Scan barcode or click Generate"
-                    className="min-w-[180px] flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-sm outline-none focus:border-emerald-600"
+                    className="min-w-0 w-full sm:w-auto sm:flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-sm outline-none focus:border-emerald-600"
                   />
                   {!editingProduct && (
                     <>

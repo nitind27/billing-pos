@@ -1341,7 +1341,7 @@ export function AdminConsoleClient({
   );
 
   return (
-    <div className="flex h-screen w-full flex-col overflow-hidden bg-[#F4F6F9]">
+    <div className="flex h-[100dvh] w-full flex-col overflow-hidden bg-[#F4F6F9]">
       {/* Slim Top SaaS Command Header */}
       <header className="z-30 shrink-0 border-b border-slate-800 bg-slate-950 text-white shadow-md">
         <div className="flex h-14 items-center justify-between gap-3 px-4 sm:px-6">
@@ -1537,7 +1537,7 @@ export function AdminConsoleClient({
 
             {/* SaaS Platform KPIs */}
             {activeTab !== "ANALYSIS" && (
-            <div className="grid grid-cols-2 gap-3.5 xl:grid-cols-5">
+            <div className="grid grid-cols-1 min-[360px]:grid-cols-2 gap-3.5 xl:grid-cols-5">
               <button
                 type="button"
                 onClick={() => switchTab("STORES")}
@@ -1785,7 +1785,7 @@ export function AdminConsoleClient({
 
             {/* Filter & Search Bar */}
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3">
-              <div className="relative flex-1 min-w-[220px]">
+              <div className="relative flex-1 min-w-[140px]">
                 <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                 <input
                   type="text"

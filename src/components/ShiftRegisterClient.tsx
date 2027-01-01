@@ -196,13 +196,13 @@ export function ShiftRegisterClient({
             value={openingCash}
             onChange={(e) => setOpeningCash(e.target.value)}
             placeholder="Opening Drawer Cash ₹"
-            className="w-56 rounded-xl border border-slate-300 px-3 py-2.5 font-bold"
+            className="w-full sm:w-56 rounded-xl border border-slate-300 px-3 py-2.5 font-bold"
           />
           <input
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
             placeholder="Opening notes"
-            className="min-w-[200px] flex-1 rounded-xl border border-slate-300 px-3 py-2.5"
+            className="min-w-0 w-full sm:w-auto sm:flex-1 rounded-xl border border-slate-300 px-3 py-2.5"
           />
           <button
             type="submit"

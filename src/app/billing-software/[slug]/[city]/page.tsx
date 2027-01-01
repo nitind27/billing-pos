@@ -19,6 +19,7 @@ import {
   SeoFooter,
   SeoHeader,
 } from "@/components/SeoDirectoryChrome";
+import { CategoryPos3DShowcase } from "@/components/CategoryPos3DShowcase";
 
 type PageProps = {
   params: Promise<{ slug: string; city: string }>;
@@ -96,7 +97,7 @@ async function CachedComboContent({
   ];
 
   return (
-    <div className="min-h-screen bg-[#F4F6F9] text-slate-900">
+    <div className="min-h-screen overflow-x-clip bg-[#F4F6F9] text-slate-900">
       <JsonLdScript
         data={buildSoftwareJsonLd({
           title: `${cat.shortName} in ${city.name}, ${city.stateName} — BillBadshah POS`,
@@ -155,9 +156,12 @@ async function CachedComboContent({
         </div>
       </section>
 
-      <main className="mx-auto max-w-7xl space-y-10 px-4 py-10 sm:px-6">
+      <main className="mx-auto max-w-7xl space-y-8 px-4 py-8 sm:space-y-10 sm:px-6 sm:py-10">
+        {/* Localized Category + City 3D Live POS Demo */}
+        <CategoryPos3DShowcase categorySlug={cat.slug} cityName={city.name} />
+
         <div className="grid gap-6 lg:grid-cols-2">
-          <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-xs">
             <h2 className="text-lg font-extrabold text-slate-900">
               Built-in Capabilities for {city.name} Counters
             </h2>
@@ -171,14 +175,14 @@ async function CachedComboContent({
             </ul>
           </div>
 
-          <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-xs">
             <h2 className="text-lg font-extrabold text-slate-900">
               Supported Bills &amp; Tax Setup
             </h2>
             <p className="mt-2 text-xs font-semibold text-emerald-700">
               {cat.gstNote}
             </p>
-            <div className="mt-4 grid grid-cols-2 gap-2.5">
+            <div className="mt-4 grid grid-cols-1 min-[360px]:grid-cols-2 gap-2.5">
               {cat.billTypes.map((bt) => (
                 <div
                   key={bt}

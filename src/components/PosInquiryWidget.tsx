@@ -199,7 +199,7 @@ export function PosInquiryWidget({ sourcePage = "/" }: { sourcePage?: string }) 
         </div>
       </div>
 
-      <div className="grid gap-8 p-6 sm:p-8 lg:grid-cols-12">
+      <div className="grid gap-6 p-4 sm:gap-8 sm:p-8 lg:grid-cols-12">
         {/* Left: Interactive Hardware & Software Bundle Selector */}
         <div className="space-y-4 lg:col-span-6">
           <div className="flex items-center justify-between">

@@ -527,7 +527,7 @@ export function InvoicesHistoryClient({
               Cash, UPI, Card, Thali/Category filters &amp; daily sold item breakdown with 1-click thermal / A4 reprint
             </p>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3">
             <button
               type="button"
               onClick={() => {
@@ -604,7 +604,7 @@ export function InvoicesHistoryClient({
           <button
             type="button"
             onClick={() => setShowItemBreakdown((v) => !v)}
-            className="ml-auto inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-800 hover:bg-emerald-100 cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-800 hover:bg-emerald-100 sm:ml-auto cursor-pointer"
           >
             <UtensilsCrossed className="h-3.5 w-3.5" />
             {dateRange === "TODAY" ? "Aaj Kya Kitna Becha" : "Items Sold Breakdown"} ({breakdown.itemsSold.length})
@@ -613,7 +613,7 @@ export function InvoicesHistoryClient({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="relative flex-1 min-w-[220px]">
+          <div className="relative min-w-[140px] flex-1">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <input
               type="text"

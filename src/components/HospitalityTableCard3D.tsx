@@ -125,7 +125,7 @@ export function HospitalityTableCard3D({
   return (
     <div
       onClick={onSelect}
-      className={`group relative flex flex-col justify-between rounded-2xl border p-2.5 shadow-xs transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md cursor-pointer ${statusTone.border} ${statusTone.cardBg}`}
+      className={`group relative flex min-w-0 flex-col justify-between overflow-hidden rounded-2xl border p-2.5 shadow-xs transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md cursor-pointer ${statusTone.border} ${statusTone.cardBg}`}
     >
       {/* Top Status Strip */}
       <div className="flex items-center justify-between gap-1">
@@ -161,34 +161,34 @@ export function HospitalityTableCard3D({
       </div>
 
       {/* 3D Perspective Dining Table + Individual Seats */}
-      <div className="my-2 flex flex-col items-center justify-center py-0.5">
+      <div className="my-1.5 flex w-full flex-col items-center justify-center overflow-hidden py-0.5">
         <div
-          className="flex flex-col items-center gap-1 transition-transform duration-300 group-hover:scale-[1.03]"
+          className="flex max-w-full flex-col items-center gap-1 transition-transform duration-300 group-hover:scale-[1.03]"
           style={{
             transform: "perspective(420px) rotateX(20deg)",
             transformStyle: "preserve-3d",
           }}
         >
           {/* Top Chairs */}
-          <div className="flex items-center justify-center gap-1.5">
+          <div className="flex max-w-full flex-wrap items-center justify-center gap-1">
             {Array.from({ length: topSeats }, (_, i) => renderChair(i, true))}
           </div>
 
           {/* 3D Tabletop */}
           <div
-            className={`flex h-10 items-center justify-center gap-1.5 rounded-xl px-3 text-white ring-1 ring-white/25 transition-all ${
-              totalSlots >= 6 ? "min-w-[110px]" : "min-w-[88px]"
+            className={`flex h-9 max-w-full items-center justify-center gap-1.5 rounded-xl px-2.5 text-white ring-1 ring-white/25 transition-all ${
+              totalSlots >= 6 ? "min-w-[88px] sm:min-w-[106px]" : "min-w-[78px] sm:min-w-[88px]"
             } ${statusTone.tableTop}`}
           >
             <UtensilsCrossed className="h-3.5 w-3.5 shrink-0 opacity-90" />
-            <span className="truncate text-xs font-black tracking-wide">
+            <span className="truncate text-[11.5px] sm:text-xs font-black tracking-wide">
               {table.tableName}
             </span>
           </div>
 
           {/* Bottom Chairs */}
           {bottomSeats > 0 && (
-            <div className="flex items-center justify-center gap-1.5">
+            <div className="flex max-w-full flex-wrap items-center justify-center gap-1">
               {Array.from({ length: bottomSeats }, (_, j) =>
                 renderChair(topSeats + j, false)
               )}

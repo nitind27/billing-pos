@@ -4,6 +4,7 @@ import { BrandLogo } from "@/components/BrandLogo";
 import { DesktopDownloadTrigger } from "@/components/DesktopSetupDownload";
 import { FloatingWhatsAppButton } from "@/components/FloatingWhatsAppButton";
 import { LandingAuthButtons } from "@/components/LandingAuthButtons";
+import { SeoMobileNavMenu } from "@/components/SeoMobileNavMenu";
 import { BRAND_CONFIG } from "@/lib/brand";
 import {
   SEO_CATEGORIES,
@@ -24,17 +25,21 @@ export function JsonLdScript({ data }: { data: Record<string, unknown> }) {
 export function SeoHeader() {
   return (
     <header className="sticky top-0 z-30 border-b border-slate-800/90 bg-slate-950/95 text-white backdrop-blur">
-      <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-4 py-2 sm:px-6">
-        <Link href="/" className="shrink-0">
+      <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-3 py-2 sm:px-6">
+        <Link href="/" className="min-w-0 shrink">
           <BrandLogo
-            sizeClass="h-9 w-9"
+            sizeClass="h-8 w-8 sm:h-9 sm:w-9"
             showWordmark
-            wordmarkSize="text-base"
+            wordmarkSize="text-sm sm:text-base"
             subtitle="All-India GST Billing & Service POS"
           />
         </Link>
 
-        <nav className="flex items-center gap-1.5 overflow-x-auto bb-no-scrollbar text-[11.5px] font-semibold sm:gap-2">
+        {/* Mobile / Handheld Drawer Menu */}
+        <SeoMobileNavMenu />
+
+        {/* Tablet & Desktop Nav */}
+        <nav className="hidden md:flex items-center gap-1.5 text-[11.5px] font-semibold sm:gap-2">
           <Link
             href="/billing-software"
             className="whitespace-nowrap rounded-lg px-2 py-1.5 text-slate-200 transition hover:bg-slate-800"
@@ -84,7 +89,7 @@ export function SeoFooter() {
     <>
       <footer className="border-t border-slate-800 bg-slate-950 text-slate-300">
         <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6">
-          <div className="grid gap-8 md:grid-cols-4">
+          <div className="grid gap-8 sm:grid-cols-2 lg:grid-cols-4">
             <div className="space-y-3">
               <BrandLogo
                 sizeClass="h-10 w-10"

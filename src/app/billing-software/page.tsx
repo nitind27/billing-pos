@@ -16,6 +16,7 @@ import {
   SeoHeader,
 } from "@/components/SeoDirectoryChrome";
 import { SeoCitySearchBar } from "@/components/SeoCitySearchBar";
+import { CategoryPos3DShowcase } from "@/components/CategoryPos3DShowcase";
 
 export const metadata: Metadata = {
   title:
@@ -30,7 +31,7 @@ export const metadata: Metadata = {
 
 export default function BillingSoftwareDirectoryPage() {
   return (
-    <div className="min-h-screen bg-[#F4F6F9] text-slate-900">
+    <div className="min-h-screen overflow-x-clip bg-[#F4F6F9] text-slate-900">
       <JsonLdScript
         data={buildSoftwareJsonLd({
           title: "BillBadshah POS — All-India State, City & Industry Billing Directory",
@@ -65,7 +66,10 @@ export default function BillingSoftwareDirectoryPage() {
         </div>
       </section>
 
-      <main className="mx-auto max-w-7xl space-y-12 px-4 py-10 sm:px-6">
+      <main className="mx-auto max-w-7xl space-y-10 px-4 py-8 sm:space-y-12 sm:px-6 sm:py-10">
+        {/* Interactive 3D Multi-Category Live Preview */}
+        <CategoryPos3DShowcase showCategorySwitcher />
+
         {/* Categories */}
         <section>
           <h2 className="flex items-center gap-2 text-xl font-extrabold text-slate-900">

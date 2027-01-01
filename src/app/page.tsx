@@ -37,6 +37,8 @@ import {
 } from "@/components/SeoDirectoryChrome";
 import { LandingHero } from "@/components/LandingHero";
 import { PosInquiryWidget } from "@/components/PosInquiryWidget";
+import { CategoryPos3DShowcase } from "@/components/CategoryPos3DShowcase";
+import { resolveCategoryDemo } from "@/lib/category-demos";
 
 export const metadata: Metadata = {
   title:
@@ -82,7 +84,7 @@ const HOME_FAQS = [
 
 export default function HomePage() {
   return (
-    <div className="min-h-screen bg-[#F4F6F9] text-slate-900">
+    <div className="min-h-screen overflow-x-clip bg-[#F4F6F9] text-slate-900">
       <JsonLdScript data={buildOrganizationJsonLd()} />
       <JsonLdScript data={buildSoftwareJsonLd()} />
       <JsonLdScript data={buildFaqJsonLd(HOME_FAQS)} />
@@ -108,7 +110,7 @@ export default function HomePage() {
         </div>
 
         <div className="mt-8 grid gap-6 lg:grid-cols-2">
-          <div className="flex flex-col justify-between rounded-3xl border border-slate-200 bg-white p-7 shadow-xs">
+          <div className="flex flex-col justify-between rounded-3xl border border-slate-200 bg-white p-5 sm:p-7 shadow-xs">
             <div>
               <div className="inline-flex items-center gap-2 rounded-full bg-emerald-50 px-3 py-1 text-xs font-extrabold text-emerald-700">
                 <Store className="h-4 w-4" />
@@ -150,7 +152,7 @@ export default function HomePage() {
             </div>
           </div>
 
-          <div className="flex flex-col justify-between rounded-3xl border border-indigo-200 bg-gradient-to-br from-white to-indigo-50/40 p-7 shadow-xs">
+          <div className="flex flex-col justify-between rounded-3xl border border-indigo-200 bg-gradient-to-br from-white to-indigo-50/40 p-5 sm:p-7 shadow-xs">
             <div>
               <div className="inline-flex items-center gap-2 rounded-full bg-indigo-100 px-3 py-1 text-xs font-extrabold text-indigo-800">
                 <Users className="h-4 w-4" />
@@ -602,15 +604,19 @@ export default function HomePage() {
       </section>
 
       {/* 6. All 16+ Industry & Service Verticals (SEO Hub) */}
-      <section className="mx-auto max-w-7xl px-4 pb-12 sm:px-6">
+      <section className="mx-auto max-w-7xl px-4 pb-12 sm:px-6 space-y-6">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <span className="text-xs font-extrabold uppercase tracking-wider text-emerald-700">
-              Every Retail &amp; Service Industry
+              Every Retail &amp; Service Industry · 3D Live Multi-Device Demo
             </span>
             <h2 className="mt-1 text-2xl font-extrabold text-slate-900 sm:text-3xl">
               Specialized Billing Solutions Across 16+ Categories
             </h2>
+            <p className="mt-1 max-w-2xl text-xs sm:text-sm text-slate-600">
+              Pick any industry below to preview its dedicated PC Counter, Mobile App &amp; POS
+              Thermal Printer live workflow—from order booking to UPI payment and 80mm receipt print.
+            </p>
           </div>
           <Link
             href="/billing-software"
@@ -620,39 +626,57 @@ export default function HomePage() {
           </Link>
         </div>
 
-        <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {SEO_CATEGORIES.map((cat) => (
-            <Link
-              key={cat.slug}
-              href={`/billing-software/${cat.slug}`}
-              className="group flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-xs transition hover:-translate-y-0.5 hover:border-emerald-400 hover:shadow-md"
-            >
-              <div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[10px] font-bold text-emerald-700">
-                    {cat.hsnSample.split(" ")[0]} GST Ready
-                  </span>
-                  <ArrowRight className="h-4 w-4 text-slate-400 transition group-hover:translate-x-0.5 group-hover:text-emerald-600" />
+        {/* Live 3D Category Interactive Stage */}
+        <CategoryPos3DShowcase showCategorySwitcher />
+
+        <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
+          {SEO_CATEGORIES.map((cat) => {
+            const demo = resolveCategoryDemo(cat.slug);
+            return (
+              <Link
+                key={cat.slug}
+                href={`/billing-software/${cat.slug}`}
+                className="group flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-xs transition hover:-translate-y-0.5 hover:border-emerald-400 hover:shadow-md"
+              >
+                <div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-900 px-2.5 py-0.5 text-[10px] font-bold text-white">
+                      <span
+                        className="h-1.5 w-1.5 rounded-full"
+                        style={{ backgroundColor: demo.accent }}
+                      />
+                      3D PC + Mobile Demo
+                    </span>
+                    <ArrowRight className="h-4 w-4 shrink-0 text-slate-400 transition group-hover:translate-x-0.5 group-hover:text-emerald-600" />
+                  </div>
+                  <h3 className="mt-3 text-base font-extrabold text-slate-900 group-hover:text-emerald-700">
+                    {cat.shortName}
+                  </h3>
+                  <div className="mt-0.5 text-[10.5px] font-bold text-emerald-700">
+                    {demo.badgeText}
+                  </div>
+                  <p className="mt-1.5 line-clamp-3 text-xs leading-relaxed text-slate-600">
+                    {cat.description}
+                  </p>
                 </div>
-                <h3 className="mt-3 text-base font-extrabold text-slate-900 group-hover:text-emerald-700">
-                  {cat.shortName}
-                </h3>
-                <p className="mt-1.5 line-clamp-3 text-xs leading-relaxed text-slate-600">
-                  {cat.description}
-                </p>
-              </div>
-              <div className="mt-4 flex flex-wrap gap-1">
-                {cat.searchAliases.slice(0, 3).map((tag) => (
-                  <span
-                    key={tag}
-                    className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600"
-                  >
-                    {tag}
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-1.5 border-t border-slate-100 pt-3">
+                  <div className="flex flex-wrap gap-1">
+                    {cat.searchAliases.slice(0, 2).map((tag) => (
+                      <span
+                        key={tag}
+                        className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600"
+                      >
+                        {tag}
+                      </span>
+                    ))}
+                  </div>
+                  <span className="text-[10.5px] font-extrabold text-emerald-700">
+                    Live Demo →
                   </span>
-                ))}
-              </div>
-            </Link>
-          ))}
+                </div>
+              </Link>
+            );
+          })}
         </div>
       </section>
 
@@ -693,13 +717,13 @@ export default function HomePage() {
             <div className="mt-6 flex flex-wrap gap-2 border-t border-slate-100 pt-4">
               <Link
                 href="/login"
-                className="flex-1 rounded-xl bg-slate-950 py-2.5 text-center text-xs font-extrabold text-white hover:bg-slate-800"
+                className="min-w-[130px] flex-1 rounded-xl bg-slate-950 px-3 py-2.5 text-center text-xs font-extrabold text-white hover:bg-slate-800"
               >
                 Merchant Sign In
               </Link>
               <Link
                 href="/user-panel"
-                className="flex-1 rounded-xl bg-indigo-600 py-2.5 text-center text-xs font-extrabold text-white hover:bg-indigo-700"
+                className="min-w-[130px] flex-1 rounded-xl bg-indigo-600 px-3 py-2.5 text-center text-xs font-extrabold text-white hover:bg-indigo-700"
               >
                 Customer User Panel
               </Link>
