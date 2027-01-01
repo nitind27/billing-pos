@@ -4,17 +4,23 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   ArrowRight,
+  Barcode,
+  Bell,
   CheckCircle2,
-  Monitor,
+  ChefHat,
+  Cpu,
   Pause,
   Play,
   Printer,
   QrCode,
   RotateCcw,
+  Search,
   Smartphone,
   Sparkles,
   Wifi,
+  Zap,
 } from "lucide-react";
+import { BrandLogo } from "@/components/BrandLogo";
 import {
   CATEGORY_DEMOS,
   resolveCategoryDemo,
@@ -22,10 +28,10 @@ import {
 } from "@/lib/category-demos";
 
 const STEP_LABELS = [
-  { id: 0, title: "1. Book / Scan", short: "Book Order" },
-  { id: 1, title: "2. Live Cart & GST", short: "Order & Tax" },
-  { id: 2, title: "3. Instant Payment", short: "UPI / Pay" },
-  { id: 3, title: "4. Bill & 3D Print", short: "Bill Printed" },
+  { id: 0, title: "1. Book / Scan Item", note: "Phone & PC start entry" },
+  { id: 1, title: "2. Cart, KOT & GST", note: "Live sync on both screens" },
+  { id: 2, title: "3. UPI QR / Payment", note: "Instant counter pay" },
+  { id: 3, title: "4. Print 80mm Bill", note: "POS thermal print + User App" },
 ] as const;
 
 function inr(n: number) {
@@ -38,12 +44,10 @@ export function CategoryPos3DShowcase({
   categorySlug,
   cityName,
   showCategorySwitcher = false,
-  compactHeader = false,
 }: {
   categorySlug?: string;
   cityName?: string;
   showCategorySwitcher?: boolean;
-  compactHeader?: boolean;
 }) {
   const [selectedSlug, setSelectedSlug] = useState<string>(
     categorySlug || CATEGORY_DEMOS[1].slug
@@ -62,7 +66,7 @@ export function CategoryPos3DShowcase({
     if (!playing) return;
     const id = window.setInterval(() => {
       setStep((prev) => (prev + 1) % 4);
-    }, 2400);
+    }, 2600);
     return () => window.clearInterval(id);
   }, [playing]);
 
@@ -72,44 +76,38 @@ export function CategoryPos3DShowcase({
   );
 
   const displayStoreName = cityName
-    ? `${activeConfig.storeName} · ${cityName}`
+    ? `${activeConfig.storeName} (${cityName})`
     : activeConfig.storeName;
 
-  const grandTotal = useMemo(
-    () => activeConfig.items.reduce((sum, it) => sum + it.price, 0),
-    [activeConfig.items]
-  );
-
-  const visibleItemCount = step === 0 ? 2 : 3;
-  const isPayingOrPaid = step >= 2;
-  const isPaid = step >= 3;
+  const visibleCount = step === 0 ? 1 : 3;
+  const visibleItems = activeConfig.items.slice(0, visibleCount);
+  const grandTotal = visibleItems.reduce((sum, it) => sum + it.price, 0);
+  const fullTotal = activeConfig.items.reduce((sum, it) => sum + it.price, 0);
+  const isHospitality = activeConfig.uiFlavor === "HOSPITALITY";
+  const isPaying = step === 2;
+  const isPaid = step === 3;
 
   return (
-    <div className="relative overflow-hidden rounded-3xl border border-slate-800 bg-[#050d0a] text-white shadow-2xl">
-      {/* Dynamic Ambient Category Glow */}
+    <div className="relative overflow-hidden rounded-3xl border border-slate-200 bg-gradient-to-b from-slate-100 via-[#F4F6F9] to-slate-200/80 shadow-xl">
+      {/* Subtle architectural background grid */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute -right-24 -top-24 h-72 w-72 rounded-full opacity-35 blur-3xl transition-colors duration-500"
-        style={{ background: activeConfig.accent }}
-      />
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute -bottom-24 -left-24 h-64 w-64 rounded-full bg-indigo-500/20 blur-3xl"
+        className="pointer-events-none absolute inset-0 opacity-60 [background-image:linear-gradient(to_right,rgba(15,23,42,0.04)_1px,transparent_1px),linear-gradient(to_bottom,rgba(15,23,42,0.04)_1px,transparent_1px)] [background-size:32px_32px]"
       />
 
-      {/* Category Switcher Bar (Homepage Interactive Mode) */}
+      {/* Category Switcher Bar (on Homepage & Directory) */}
       {showCategorySwitcher && (
-        <div className="relative z-10 border-b border-white/10 bg-black/30 px-3 py-3 sm:px-5">
+        <div className="relative z-10 border-b border-slate-800 bg-slate-950 px-3 py-3 text-white sm:px-5">
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-[11px] font-extrabold uppercase tracking-wider text-emerald-300">
               <Sparkles className="h-3.5 w-3.5" />
-              Interactive 3D Multi-Device Live Demo · Select Industry
+              Click Any Industry to Run Live 3D Web PC + Mobile App + POS Printer Demo
             </div>
             <Link
               href={`/billing-software/${activeConfig.slug}`}
-              className="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 px-3 py-1 text-[11px] font-bold text-emerald-300 ring-1 ring-emerald-400/30 transition hover:bg-emerald-500/30"
+              className="inline-flex items-center gap-1 rounded-full bg-emerald-500 px-3 py-1 text-[11px] font-extrabold text-slate-950 transition hover:bg-emerald-400"
             >
-              Open {activeConfig.shortName} Page <ArrowRight className="h-3 w-3" />
+              Open {activeConfig.shortName} <ArrowRight className="h-3 w-3" />
             </Link>
           </div>
           <div className="flex gap-1.5 overflow-x-auto pb-1">
@@ -126,10 +124,9 @@ export function CategoryPos3DShowcase({
                   }}
                   className={`shrink-0 rounded-xl px-3 py-1.5 text-[11px] font-bold transition cursor-pointer ${
                     active
-                      ? "text-slate-950 shadow-sm"
-                      : "border border-white/10 bg-white/[0.04] text-slate-300 hover:bg-white/[0.08]"
+                      ? "bg-emerald-500 text-slate-950 shadow-sm"
+                      : "border border-slate-800 bg-slate-900 text-slate-300 hover:bg-slate-800"
                   }`}
-                  style={active ? { backgroundColor: cat.accent } : undefined}
                 >
                   {cat.shortName}
                 </button>
@@ -139,25 +136,23 @@ export function CategoryPos3DShowcase({
         </div>
       )}
 
-      {/* Stage Header + Playback Controls */}
-      <div className="relative z-10 flex flex-wrap items-center justify-between gap-3 border-b border-white/10 px-4 py-3 sm:px-6">
+      {/* Stage Header & Controls */}
+      <div className="relative z-10 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white/90 px-4 py-3 backdrop-blur sm:px-6">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <span
-              className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[10.5px] font-extrabold text-slate-950"
+              className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[10.5px] font-extrabold text-white"
               style={{ backgroundColor: activeConfig.accent }}
             >
-              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-slate-950" />
-              LIVE 3D {activeConfig.shortName.toUpperCase()}
+              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-white" />
+              {activeConfig.shortName.toUpperCase()} LIVE SOFTWARE DEMO
             </span>
-            {!compactHeader && (
-              <span className="rounded-full border border-white/15 bg-white/5 px-2.5 py-0.5 text-[10px] font-semibold text-slate-300">
-                {activeConfig.badgeText}
-              </span>
-            )}
+            <span className="rounded-full border border-slate-200 bg-slate-100 px-2.5 py-0.5 text-[10px] font-bold text-slate-700">
+              {activeConfig.badgeText}
+            </span>
           </div>
-          <h3 className="mt-1 truncate text-sm font-extrabold text-white sm:text-base">
-            {displayStoreName} — Book Order → Payment → 80mm Print Flow
+          <h3 className="mt-1 truncate text-sm font-extrabold text-slate-900 sm:text-base">
+            {displayStoreName} — Real Web Counter + Android App + 80mm Thermal POS
           </h3>
         </div>
 
@@ -165,11 +160,10 @@ export function CategoryPos3DShowcase({
           <button
             type="button"
             onClick={() => setPlaying((p) => !p)}
-            aria-label={playing ? "Pause 3D Demo" : "Play 3D Demo"}
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-2.5 text-[11px] font-bold text-slate-200 hover:bg-white/10 cursor-pointer"
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 text-[11px] font-bold text-slate-800 hover:bg-slate-50 cursor-pointer"
           >
             {playing ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
-            <span className="hidden sm:inline">{playing ? "Pause" : "Play"}</span>
+            <span>{playing ? "Pause" : "Auto Play"}</span>
           </button>
           <button
             type="button"
@@ -177,16 +171,16 @@ export function CategoryPos3DShowcase({
               setStep(0);
               setPlaying(true);
             }}
-            aria-label="Restart 3D Demo"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-white/15 bg-white/5 text-slate-200 hover:bg-white/10 cursor-pointer"
+            aria-label="Restart Demo"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 cursor-pointer"
           >
             <RotateCcw className="h-3.5 w-3.5" />
           </button>
         </div>
       </div>
 
-      {/* Interactive 4-Step Pipeline Strip */}
-      <div className="relative z-10 grid grid-cols-2 gap-1.5 border-b border-white/10 bg-black/20 px-4 py-2.5 sm:grid-cols-4 sm:px-6">
+      {/* 4-Step Live Action Bar */}
+      <div className="relative z-10 grid grid-cols-2 gap-1.5 border-b border-slate-200 bg-slate-50 px-3 py-2 sm:grid-cols-4 sm:px-6">
         {STEP_LABELS.map((s) => {
           const active = step === s.id;
           const done = step > s.id;
@@ -198,292 +192,530 @@ export function CategoryPos3DShowcase({
                 setStep(s.id);
                 setPlaying(false);
               }}
-              className={`flex items-center justify-between gap-2 rounded-xl border px-2.5 py-1.5 text-left text-[11px] font-bold transition cursor-pointer ${
+              className={`flex items-center justify-between gap-1.5 rounded-xl border px-2.5 py-1.5 text-left transition cursor-pointer ${
                 active
-                  ? "border-white/30 bg-white/10 text-white shadow-sm"
+                  ? "border-slate-900 bg-slate-900 text-white shadow-xs"
                   : done
-                  ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
-                  : "border-white/5 bg-white/[0.02] text-slate-400 hover:bg-white/[0.06]"
+                  ? "border-emerald-300 bg-emerald-50 text-emerald-900"
+                  : "border-slate-200 bg-white text-slate-600 hover:bg-slate-100"
               }`}
             >
-              <span className="truncate">{s.title}</span>
-              {active && (
-                <span
-                  className="h-2 w-2 shrink-0 animate-ping rounded-full"
-                  style={{ backgroundColor: activeConfig.accent }}
-                />
-              )}
-              {done && <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />}
+              <div className="min-w-0">
+                <div className="truncate text-[11px] font-extrabold">{s.title}</div>
+                <div
+                  className={`truncate text-[9.5px] ${
+                    active ? "text-emerald-300" : "text-slate-400"
+                  }`}
+                >
+                  {s.note}
+                </div>
+              </div>
+              {done && <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600" />}
             </button>
           );
         })}
       </div>
 
-      {/* 3D Perspective Hardware Stage: Desktop PC + Synced Mobile App + Thermal POS Printer */}
-      <div className="relative z-10 p-4 sm:p-6">
-        <div className="grid items-center gap-5 lg:grid-cols-[1.35fr_0.95fr] lg:[perspective:1400px]">
-          {/* 1. 3D PC / Counter Desktop Display */}
-          <div className="relative transition-transform duration-700 lg:[transform:rotateY(5deg)_rotateX(1.5deg)] lg:hover:[transform:rotateY(1deg)_rotateX(0deg)]">
-            <div className="overflow-hidden rounded-2xl border-2 border-slate-700/80 bg-[#0b1612] shadow-[0_24px_60px_rgba(0,0,0,0.6)]">
-              {/* PC Monitor Window Titlebar */}
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-slate-950 px-3 py-2 text-[10.5px]">
-                <div className="flex items-center gap-2 min-w-0">
-                  <Monitor className="h-3.5 w-3.5 shrink-0" style={{ color: activeConfig.accent }} />
-                  <span className="truncate font-extrabold text-white">
-                    {activeConfig.pcPanelTitle}
+      {/* 3D COUNTER STAGE: Real Web Desktop Monitor + Real Android App + 80mm Thermal POS Printer */}
+      <div className="relative z-10 px-3 py-5 sm:px-6 sm:py-7">
+        <div className="grid items-center gap-6 xl:grid-cols-[1.45fr_0.95fr] xl:[perspective:1600px]">
+          {/* ==================== 1. 3D PC / DESKTOP MONITOR (REAL WEB POS UI) ==================== */}
+          <div className="relative transition-transform duration-700 xl:[transform:rotateY(4deg)_rotateX(1deg)] xl:hover:[transform:rotateY(1deg)_rotateX(0deg)]">
+            {/* Monitor Bezel */}
+            <div className="overflow-hidden rounded-2xl border-[5px] border-slate-900 bg-[#F4F6F9] shadow-[0_28px_60px_-12px_rgba(15,23,42,0.42)]">
+              {/* REAL PosShell Dark Top Titlebar */}
+              <div className="flex items-center justify-between gap-2 bg-slate-950 px-2.5 py-1.5 text-white">
+                <div className="flex min-w-0 items-center gap-2">
+                  <BrandLogo sizeClass="h-5 w-5" />
+                  <span className="truncate text-[11px] font-extrabold tracking-tight">
+                    {displayStoreName}
+                  </span>
+                  <span className="hidden sm:inline-block rounded bg-emerald-500/20 px-1.5 py-0.5 text-[9px] font-bold text-emerald-300">
+                    {activeConfig.shortName}
                   </span>
                 </div>
-                <div className="flex items-center gap-1.5">
-                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[9.5px] font-bold text-emerald-300">
-                    <Wifi className="h-2.5 w-2.5" /> Synced Live
+                <div className="flex shrink-0 items-center gap-1.5 text-[9.5px]">
+                  <span className="inline-flex items-center gap-1 rounded bg-slate-800 px-1.5 py-0.5 text-emerald-400">
+                    <Printer className="h-2.5 w-2.5" /> 80mm Ready
                   </span>
-                  <span className="hidden sm:inline rounded bg-white/10 px-1.5 py-0.5 font-mono text-[9.5px] text-slate-300">
-                    {activeConfig.hsnLabel}
+                  <span className="inline-flex items-center gap-1 rounded bg-emerald-500/20 px-1.5 py-0.5 font-bold text-emerald-300">
+                    <Wifi className="h-2.5 w-2.5" /> Live
                   </span>
+                  <Bell className="h-3 w-3 text-slate-400" />
                 </div>
               </div>
 
-              {/* PC POS Split Screen */}
-              <div className="grid gap-3 p-3 sm:grid-cols-12">
-                {/* Left: Category-Specific Workspace Grid */}
-                <div className="space-y-2.5 sm:col-span-6">
-                  <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
-                    Live Operations · {activeConfig.shortName}
-                  </div>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    {activeConfig.slots.map((slot, idx) => {
-                      const activeSlot = idx === (step % 2 === 0 ? 0 : 1) || slot.status === "ACTIVE";
+              {/* REAL PosShell Workspace: Left Dark Sidebar + Light Split POS Billing */}
+              <div className="relative flex min-h-[300px] sm:min-h-[330px]">
+                {/* Left Sidebar (hidden on narrow mobile inside monitor, visible sm+) */}
+                <div className="hidden w-28 shrink-0 flex-col justify-between bg-slate-900 p-2 text-slate-300 sm:flex">
+                  <div className="space-y-1">
+                    {activeConfig.sidebarLinks.map((nav, idx) => {
+                      const active = idx === 1;
                       return (
                         <div
-                          key={slot.label}
-                          className={`rounded-xl border p-2 transition-all duration-300 ${
-                            activeSlot
-                              ? "border-white/25 bg-white/[0.08]"
-                              : slot.status === "READY"
-                              ? "border-emerald-500/30 bg-emerald-500/10"
-                              : "border-white/10 bg-white/[0.02]"
+                          key={nav}
+                          className={`truncate rounded-lg px-2 py-1 text-[9.5px] font-semibold ${
+                            active
+                              ? "bg-emerald-600 text-white font-bold shadow-xs"
+                              : "text-slate-400"
                           }`}
                         >
-                          <div className="flex items-center justify-between gap-1">
-                            <span className="truncate text-[10.5px] font-extrabold text-white">
-                              {slot.label}
-                            </span>
-                            <span
-                              className="h-1.5 w-1.5 shrink-0 rounded-full"
-                              style={{
-                                backgroundColor:
-                                  slot.status === "READY"
-                                    ? "#34d399"
-                                    : activeSlot
-                                    ? activeConfig.accent
-                                    : "#64748b",
-                              }}
-                            />
-                          </div>
-                          <div className="mt-0.5 truncate text-[9.5px] text-slate-400">
-                            {slot.sub}
-                          </div>
+                          {nav}
                         </div>
                       );
                     })}
                   </div>
-
-                  {/* Flow Status Banner */}
-                  <div className="rounded-xl border border-white/10 bg-black/35 px-2.5 py-2 text-[10.5px]">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-semibold text-slate-300">
-                        {activeConfig.customerLabel}
-                      </span>
-                      <span
-                        className="font-extrabold"
-                        style={{ color: activeConfig.accent }}
-                      >
-                        {isPaid
-                          ? "Settled ✓"
-                          : isPayingOrPaid
-                          ? `Awaiting ${activeConfig.paymentMode}`
-                          : "Live Entry..."}
-                      </span>
-                    </div>
-                    <div className="mt-1 truncate text-[9.5px] text-slate-400">
-                      {activeConfig.kotOrFlowNote}
-                    </div>
+                  <div className="rounded-lg border border-slate-800 bg-slate-950/70 p-1.5 text-[8.5px] text-slate-400">
+                    <div className="font-bold text-white">Offline SQLite</div>
+                    <div className="text-emerald-400">Auto Cron Sync ✓</div>
                   </div>
                 </div>
 
-                {/* Right: PC Live Bill Cart */}
-                <div className="flex flex-col justify-between rounded-xl border border-white/10 bg-slate-950/75 p-2.5 sm:col-span-6">
-                  <div>
-                    <div className="mb-1.5 flex items-center justify-between border-b border-white/10 pb-1.5 text-[10px] font-bold text-slate-400">
-                      <span>ACTIVE BILL ITEMS</span>
-                      <span className="text-emerald-300">{visibleItemCount} Items</span>
-                    </div>
-                    <div className="space-y-1.5">
-                      {activeConfig.items.slice(0, visibleItemCount).map((item, i) => (
-                        <div
-                          key={item.name}
-                          className="bb-pop flex items-start justify-between gap-2 rounded-lg bg-white/[0.04] px-2 py-1.5"
-                          style={{ animationDelay: `${i * 80}ms` }}
-                        >
-                          <div className="min-w-0">
-                            <div className="truncate text-[11px] font-bold text-white">
-                              {item.name}
-                            </div>
-                            <div className="truncate text-[9.5px] text-slate-400">
-                              {item.meta} · {item.qty}
-                            </div>
-                          </div>
-                          <div className="shrink-0 text-right">
-                            <div className="text-[11px] font-extrabold tabular-nums text-white">
-                              {inr(item.price)}
-                            </div>
-                            <div className="text-[9px] text-slate-400">GST {item.gst}</div>
-                          </div>
+                {/* Split POS Body: Catalog/Tables (Left) + Active Bill Cart (Right) */}
+                <div className="relative grid flex-1 grid-cols-1 md:grid-cols-12">
+                  {/* Left: Real Catalog / Tables & KOT */}
+                  <div className="flex flex-col border-b border-slate-200 bg-[#F4F6F9] md:col-span-7 md:border-b-0 md:border-r">
+                    {/* Search & Scanner Strip */}
+                    <div className="space-y-1.5 border-b border-slate-200 bg-white p-2">
+                      <div className="flex items-center gap-1.5">
+                        <div className="flex flex-1 items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-50 px-2 py-1 text-[9.5px] text-slate-500">
+                          <Search className="h-3 w-3 shrink-0 text-slate-400" />
+                          <span className="truncate">{activeConfig.searchPlaceholder}</span>
                         </div>
-                      ))}
+                        <span className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-slate-900 px-2 py-1 text-[9px] font-bold text-white">
+                          <Barcode className="h-2.5 w-2.5 text-emerald-400" />
+                          [F6]
+                        </span>
+                      </div>
+
+                      {/* Category Filter Pills */}
+                      <div className="flex gap-1 overflow-x-auto">
+                        {activeConfig.categoryPills.map((pill, i) => (
+                          <span
+                            key={pill}
+                            className={`shrink-0 rounded-md px-2 py-0.5 text-[9px] font-bold ${
+                              i === 0
+                                ? "bg-emerald-600 text-white"
+                                : "bg-slate-100 text-slate-600"
+                            }`}
+                          >
+                            {pill}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Live Floor / Status Cards Strip */}
+                    <div className="px-2 pt-2">
+                      <div className="grid grid-cols-4 gap-1">
+                        {activeConfig.slots.map((slot, idx) => {
+                          const highlighted =
+                            (step === 0 && idx === 1) || slot.status === "ACTIVE";
+                          return (
+                            <div
+                              key={slot.label}
+                              className={`rounded-lg border px-1.5 py-1 text-[8.5px] transition-all duration-300 ${
+                                highlighted
+                                  ? isHospitality
+                                    ? "border-orange-400 bg-orange-50 text-orange-950 ring-1 ring-orange-300"
+                                    : "border-emerald-500 bg-emerald-50 text-emerald-950"
+                                  : slot.status === "READY"
+                                  ? "border-emerald-300 bg-white text-emerald-800"
+                                  : "border-slate-200 bg-white text-slate-600"
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-1 font-extrabold">
+                                <span className="truncate">{slot.label}</span>
+                                <span
+                                  className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                                    slot.status === "READY"
+                                      ? "bg-emerald-500"
+                                      : highlighted
+                                      ? isHospitality
+                                        ? "bg-orange-500"
+                                        : "bg-emerald-600"
+                                      : "bg-slate-300"
+                                  }`}
+                                />
+                              </div>
+                              <div className="truncate text-[8px] opacity-80">
+                                {slot.sub}
+                                {slot.used !== undefined && slot.capacity !== undefined
+                                  ? ` · ${slot.used}/${slot.capacity}`
+                                  : ""}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Real Product / Menu Cards */}
+                    <div className="grid flex-1 grid-cols-1 gap-1.5 p-2 sm:grid-cols-3">
+                      {activeConfig.items.map((item, idx) => {
+                        const inCart = idx < visibleCount;
+                        return (
+                          <div
+                            key={item.name}
+                            className={`relative flex flex-col justify-between rounded-xl border bg-white p-2 shadow-2xs transition-all duration-300 ${
+                              inCart
+                                ? isHospitality
+                                  ? "border-orange-500 ring-1 ring-orange-200"
+                                  : "border-emerald-500 ring-1 ring-emerald-200"
+                                : "border-slate-200"
+                            }`}
+                          >
+                            <div>
+                              <div className="flex items-center justify-between gap-1">
+                                <span className="rounded bg-slate-900 px-1 py-0.2 font-mono text-[8px] font-bold text-amber-300">
+                                  #{item.shortcode}
+                                </span>
+                                <span className="rounded bg-emerald-50 px-1 py-0.2 text-[8px] font-bold text-emerald-700">
+                                  {item.stockBadge}
+                                </span>
+                              </div>
+                              <div className="mt-1 line-clamp-2 text-[10px] font-extrabold leading-tight text-slate-900">
+                                {item.name}
+                              </div>
+                              <div className="mt-0.5 truncate text-[8.5px] text-slate-500">
+                                {item.meta}
+                              </div>
+                            </div>
+
+                            <div className="mt-2 flex items-center justify-between gap-1 border-t border-slate-100 pt-1.5">
+                              <div>
+                                <div className="text-[10.5px] font-black tabular-nums text-slate-900">
+                                  {inr(item.price)}
+                                </div>
+                                {item.mrp && item.mrp > item.price && (
+                                  <div className="text-[8px] text-slate-400 line-through">
+                                    {inr(item.mrp)}
+                                  </div>
+                                )}
+                              </div>
+                              <span
+                                className={`rounded-md px-1.5 py-0.5 text-[8.5px] font-extrabold text-white ${
+                                  inCart
+                                    ? isHospitality
+                                      ? "bg-orange-500"
+                                      : "bg-emerald-600"
+                                    : "bg-slate-900"
+                                }`}
+                              >
+                                {inCart ? "✓ Added" : "+ Add"}
+                              </span>
+                            </div>
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
 
-                  <div className="mt-2.5 border-t border-white/10 pt-2">
-                    {activeConfig.savingsNote && (
-                      <div className="mb-1 rounded bg-emerald-500/15 px-2 py-0.5 text-center text-[9.5px] font-bold text-emerald-300">
-                        {activeConfig.savingsNote}
-                      </div>
-                    )}
-                    <div className="flex items-center justify-between">
-                      <span className="text-[10.5px] font-bold text-slate-300">
-                        Net Payable
-                      </span>
-                      <span
-                        className="text-base font-black tabular-nums"
-                        style={{ color: activeConfig.accent }}
-                      >
-                        {inr(grandTotal)}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-            {/* PC Monitor Stand Base */}
-            <div className="mx-auto hidden h-2.5 w-24 rounded-b-lg bg-slate-700/80 lg:block" />
-            <div className="mx-auto hidden h-1.5 w-40 rounded-full bg-slate-800 lg:block" />
-          </div>
-
-          {/* 2 & 3. Floating 3D Mobile App + Live 80mm Thermal Printer Stack */}
-          <div className="grid items-stretch gap-3.5 sm:grid-cols-2 lg:grid-cols-[1fr_0.92fr] lg:[transform:rotateY(-5deg)_rotateX(1.5deg)]">
-            {/* Synced Mobile App */}
-            <div className="bb-float flex flex-col justify-between rounded-[1.5rem] border-[3px] border-slate-700 bg-slate-950 p-3 shadow-2xl">
-              <div>
-                <div className="flex items-center justify-between border-b border-white/10 pb-2 text-[10px]">
-                  <span className="flex items-center gap-1 font-extrabold text-white">
-                    <Smartphone className="h-3 w-3" style={{ color: activeConfig.accent }} />
-                    Mobile App
-                  </span>
-                  <span className="rounded-full bg-white/10 px-1.5 py-0.5 text-[9px] font-bold text-slate-300">
-                    {activeConfig.mobileRoleLabel}
-                  </span>
-                </div>
-
-                {/* Animated Mobile Screen State */}
-                <div className="mt-2.5 space-y-2">
-                  {step < 2 ? (
-                    <div className="rounded-xl border border-white/10 bg-white/[0.04] p-2.5 text-center">
-                      <div className="relative mx-auto flex h-14 w-14 items-center justify-center rounded-xl border border-dashed border-white/25 bg-black/40">
-                        <QrCode className="h-7 w-7 text-slate-300" />
-                        <span
-                          className="bb-scan absolute inset-x-1 h-0.5"
-                          style={{ backgroundColor: activeConfig.accent }}
-                        />
-                      </div>
-                      <div className="mt-2 text-[11px] font-extrabold text-white">
-                        {activeConfig.mobileActionVerb}
-                      </div>
-                      <div className="mt-0.5 text-[9.5px] text-slate-400">
-                        {step === 0
-                          ? "Booking & syncing to PC Counter..."
-                          : `${visibleItemCount} lines synced (${inr(grandTotal)})`}
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="rounded-xl border border-emerald-400/30 bg-emerald-500/10 p-2.5 text-center">
-                      <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-xl bg-white p-1.5 text-slate-950">
-                        {isPaid ? (
-                          <CheckCircle2 className="h-9 w-9 text-emerald-600" />
-                        ) : (
-                          <QrCode className="h-10 w-10 text-slate-900" />
+                  {/* Right: Real PosBillingClient Active Bill / Checkout Panel */}
+                  <div className="flex flex-col justify-between bg-white p-2.5 md:col-span-5">
+                    <div>
+                      <div className="flex items-center justify-between gap-1 border-b border-slate-100 pb-1.5">
+                        <div className="flex gap-1">
+                          {activeConfig.orderTypes.slice(0, 2).map((ot, i) => (
+                            <span
+                              key={ot}
+                              className={`rounded-md px-1.5 py-0.5 text-[8.5px] font-bold ${
+                                i === 0
+                                  ? "bg-slate-900 text-white"
+                                  : "bg-slate-100 text-slate-600"
+                              }`}
+                            >
+                              {ot}
+                            </span>
+                          ))}
+                        </div>
+                        {activeConfig.tableOrBayLabel && (
+                          <span className="rounded bg-orange-100 px-1.5 py-0.5 text-[8.5px] font-extrabold text-orange-800">
+                            {activeConfig.tableOrBayLabel}
+                          </span>
                         )}
                       </div>
-                      <div className="mt-2 text-[11px] font-extrabold text-white">
-                        {isPaid
-                          ? `${inr(grandTotal)} ${activeConfig.paymentMode} Done ✓`
-                          : `Collect ${inr(grandTotal)} via ${activeConfig.paymentMode}`}
+
+                      <div className="mt-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[9px] font-bold text-slate-700">
+                        {activeConfig.customerLabel} · {activeConfig.customerPhone}
                       </div>
-                      <div className="mt-0.5 text-[9.5px] text-emerald-300">
-                        {isPaid
-                          ? "Sent to Customer User Panel!"
-                          : "Direct to Merchant Bank UPI"}
+
+                      {/* Real Cart Rows */}
+                      <div className="mt-2 space-y-1">
+                        {visibleItems.map((it) => (
+                          <div
+                            key={it.name}
+                            className="bb-pop flex items-center justify-between gap-1.5 rounded-lg border border-slate-100 bg-slate-50/70 px-2 py-1 text-[9.5px]"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="truncate font-bold text-slate-900">
+                                {it.name}
+                              </div>
+                              <div className="text-[8px] text-slate-500">
+                                {it.qty} · GST {it.gst}
+                              </div>
+                            </div>
+                            <div className="shrink-0 font-extrabold tabular-nums text-slate-900">
+                              {inr(it.price)}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="mt-2 space-y-1.5 border-t border-slate-200 pt-2">
+                      {activeConfig.savingsNote && (
+                        <div className="rounded bg-emerald-50 px-2 py-0.5 text-center text-[8.5px] font-extrabold text-emerald-800">
+                          {activeConfig.savingsNote}
+                        </div>
+                      )}
+                      <div className="flex items-center justify-between text-xs font-black text-slate-900">
+                        <span>Net Payable</span>
+                        <span className="tabular-nums text-emerald-700">
+                          {inr(grandTotal)}
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap gap-1">
+                        {activeConfig.hasKotButton && (
+                          <span className="inline-flex items-center gap-0.5 rounded-lg border border-orange-300 bg-orange-50 px-1.5 py-1 text-[8.5px] font-extrabold text-orange-800">
+                            <ChefHat className="h-2.5 w-2.5" /> KOT
+                          </span>
+                        )}
+                        <span className="inline-flex items-center gap-0.5 rounded-lg border border-slate-300 bg-white px-1.5 py-1 text-[8.5px] font-bold text-slate-700">
+                          <Zap className="h-2.5 w-2.5 text-amber-500" /> Fast Cash
+                        </span>
+                        <span
+                          className={`flex-1 rounded-lg px-2 py-1 text-center text-[9px] font-extrabold text-white transition ${
+                            isPaying || isPaid
+                              ? "bg-emerald-600 ring-2 ring-emerald-300"
+                              : "bg-emerald-600"
+                          }`}
+                        >
+                          {isPaid
+                            ? "✓ Paid & Printed"
+                            : isPaying
+                            ? `Paying ${activeConfig.paymentMode}...`
+                            : `Pay & Print [F8]`}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Step 2 & 3 Real Checkout Modal Overlay inside PC Screen */}
+                  {(isPaying || isPaid) && (
+                    <div className="bb-pop absolute inset-0 z-20 flex items-center justify-center bg-slate-950/55 p-3 backdrop-blur-[1px]">
+                      <div className="w-full max-w-[270px] rounded-2xl border border-slate-200 bg-white p-3.5 text-center shadow-2xl">
+                        <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">
+                          {activeConfig.paymentMode} Checkout · {displayStoreName}
+                        </div>
+                        <div className="mt-1 text-xl font-black tabular-nums text-emerald-700">
+                          {inr(fullTotal)}
+                        </div>
+                        <div className="mx-auto mt-2 flex h-20 w-20 items-center justify-center rounded-xl border-2 border-emerald-500 bg-emerald-50 p-1.5">
+                          {isPaid ? (
+                            <CheckCircle2 className="h-12 w-12 text-emerald-600" />
+                          ) : (
+                            <QrCode className="h-14 w-14 text-slate-900" />
+                          )}
+                        </div>
+                        <div className="mt-2 text-[10.5px] font-extrabold text-slate-900">
+                          {isPaid
+                            ? "Payment Verified · Auto Printing 80mm!"
+                            : `Scan ${activeConfig.paymentMode} to Settle Directly`}
+                        </div>
+                        <div className="mt-0.5 text-[9px] text-slate-500">
+                          {activeConfig.kotOrFlowNote}
+                        </div>
                       </div>
                     </div>
                   )}
                 </div>
               </div>
-
-              <div className="mt-2.5 flex items-center justify-between rounded-lg bg-white/[0.04] px-2.5 py-1.5 text-[9.5px] font-bold">
-                <span className="text-slate-400">Live Link</span>
-                <span style={{ color: activeConfig.accent }}>PC ↔ App Sync ✓</span>
-              </div>
             </div>
 
-            {/* 3D POS Thermal Printer & Auto Slip Output */}
-            <div className="flex flex-col justify-between rounded-2xl border border-slate-700/80 bg-gradient-to-b from-slate-900 to-slate-950 p-3 shadow-2xl">
-              <div className="flex items-center justify-between text-[10px]">
-                <span className="flex items-center gap-1 font-extrabold text-white">
-                  <Printer className="h-3.5 w-3.5 text-emerald-400" />
-                  POS Printer
-                </span>
-                <span className="truncate text-[9px] font-semibold text-slate-400">
-                  {activeConfig.posMachineLabel}
+            {/* Realistic Desktop Monitor Stand & Desk Shadow */}
+            <div className="mx-auto hidden h-5 w-16 bg-gradient-to-b from-slate-700 to-slate-800 xl:block" />
+            <div className="mx-auto hidden h-2 w-44 rounded-full bg-slate-400/80 shadow-md xl:block" />
+          </div>
+
+          {/* ==================== 2 & 3. 3D ANDROID MOBILE APP + 80MM POS PRINTER ==================== */}
+          <div className="grid items-end gap-4 sm:grid-cols-2 xl:grid-cols-[1.05fr_0.95fr] xl:[transform:rotateY(-5deg)_rotateX(1deg)]">
+            {/* REAL FLUTTER MOBILE APP DISPLAY */}
+            <div className="bb-float mx-auto w-full max-w-[270px] rounded-[2rem] border-[6px] border-slate-900 bg-[#F4F6F9] shadow-[0_24px_50px_rgba(15,23,42,0.38)] overflow-hidden">
+              {/* Top Phone Speaker Notch */}
+              <div className="flex justify-center bg-slate-950 pt-1.5 pb-1">
+                <div className="h-1.5 w-12 rounded-full bg-slate-700" />
+              </div>
+
+              {/* REAL Flutter AppBar (PosTheme.ink = #0F172A) */}
+              <div className="flex items-center justify-between gap-1.5 bg-[#0F172A] px-2.5 py-2 text-white">
+                <div className="flex min-w-0 items-center gap-1.5">
+                  <BrandLogo sizeClass="h-6 w-6" />
+                  <div className="min-w-0">
+                    <div className="truncate text-[10px] font-extrabold leading-tight">
+                      {activeConfig.storeName}
+                    </div>
+                    <div className="truncate text-[8.5px] font-semibold text-emerald-300">
+                      {activeConfig.mobileRoleLabel}
+                    </div>
+                  </div>
+                </div>
+                <span className="shrink-0 rounded-full border border-emerald-400 bg-emerald-950 px-1.5 py-0.5 text-[8px] font-black text-emerald-300">
+                  ● LIVE
                 </span>
               </div>
 
-              {/* Printer Slot & Animated Receipt Paper */}
-              <div className="mt-2 flex-1">
-                <div className="mx-auto h-2 w-[90%] rounded-full bg-black ring-1 ring-white/15" />
-                <div
-                  key={`${activeConfig.slug}-${isPaid ? "paid" : "draft"}`}
-                  className={`mx-auto -mt-0.5 w-[92%] rounded-b-lg bg-[#fbf8f0] px-2.5 py-2 font-mono text-[9.5px] text-stone-800 shadow-lg transition-all duration-500 ${
-                    isPaid ? "bb-print opacity-100" : "opacity-80"
-                  }`}
-                >
-                  <div className="border-b border-dashed border-stone-400 pb-1 text-center font-bold">
-                    <div className="truncate text-[10px] text-stone-900">
-                      {displayStoreName}
-                    </div>
-                    <div className="text-[8.5px] text-stone-500">
-                      TAX INVOICE · {activeConfig.hsnLabel}
-                    </div>
+              {/* REAL Flutter Screen Body (#F4F6F9) */}
+              <div className="space-y-2 p-2.5 min-h-[215px] flex flex-col justify-between">
+                <div>
+                  <div className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[9px] font-bold text-slate-600 flex items-center justify-between">
+                    <span className="flex items-center gap-1 truncate">
+                      <Smartphone className="h-3 w-3 text-emerald-600 shrink-0" />
+                      {activeConfig.mobileActionTitle}
+                    </span>
                   </div>
-                  <div className="my-1.5 space-y-0.5">
-                    {activeConfig.items.slice(0, visibleItemCount).map((it) => (
-                      <div key={it.name} className="flex justify-between gap-1">
-                        <span className="truncate">{it.name}</span>
-                        <span className="shrink-0 font-bold">{inr(it.price)}</span>
+
+                  {/* Mobile App Step-Specific Real UI */}
+                  {step < 2 ? (
+                    <div className="mt-2 grid grid-cols-2 gap-1.5">
+                      {activeConfig.items.slice(0, 2).map((item, idx) => {
+                        const added = idx < visibleCount;
+                        return (
+                          <div
+                            key={item.name}
+                            className={`rounded-xl border bg-white p-2 shadow-2xs ${
+                              added ? "border-orange-500" : "border-slate-200"
+                            }`}
+                          >
+                            <div className="truncate text-[9.5px] font-extrabold text-slate-900">
+                              {item.name}
+                            </div>
+                            <div className="truncate text-[8px] text-slate-500">
+                              {item.qty}
+                            </div>
+                            <div className="mt-1.5 flex items-center justify-between">
+                              <span className="text-[10px] font-black text-emerald-700">
+                                {inr(item.price)}
+                              </span>
+                              <span className="rounded-full bg-orange-500 px-1.5 py-0.5 text-[8px] font-extrabold text-white">
+                                {added ? "- 1 +" : "+ Add"}
+                              </span>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div className="mt-2 rounded-xl border border-emerald-500 bg-emerald-50 p-2.5 text-center">
+                      <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-lg bg-white p-1 shadow-xs">
+                        {isPaid ? (
+                          <CheckCircle2 className="h-8 w-8 text-emerald-600" />
+                        ) : (
+                          <QrCode className="h-9 w-9 text-slate-900" />
+                        )}
                       </div>
-                    ))}
+                      <div className="mt-1.5 text-[10px] font-black text-slate-900">
+                        {isPaid
+                          ? `Bill Paid ${inr(fullTotal)} ✓`
+                          : `UPI QR • ${inr(fullTotal)}`}
+                      </div>
+                      <div className="text-[8.5px] font-semibold text-emerald-700">
+                        {isPaid
+                          ? "Synced to Customer User Panel"
+                          : "Customer scanning QR..."}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* REAL Flutter Sticky Dark Checkout Strip */}
+                <div className="flex items-center justify-between gap-2 rounded-xl bg-[#0F172A] px-2.5 py-1.5 text-white">
+                  <div className="min-w-0">
+                    <div className="truncate text-[9.5px] font-extrabold">
+                      {visibleCount} Items · {inr(grandTotal)}
+                    </div>
+                    <div className="truncate text-[7.5px] text-slate-400">
+                      {isPaid ? "Receipt Ready" : "Tap View & Bill"}
+                    </div>
                   </div>
-                  <div className="flex justify-between border-t border-dashed border-stone-400 pt-1 text-[10px] font-extrabold text-stone-950">
-                    <span>TOTAL ({activeConfig.paymentMode})</span>
-                    <span>{inr(grandTotal)}</span>
-                  </div>
-                  <div className="mt-1 text-center text-[8.5px] font-bold text-emerald-700">
-                    {isPaid ? "✓ PRINTED & CUT AUTOMATICALLY" : "Preparing 80mm Receipt..."}
-                  </div>
+                  <span className="shrink-0 rounded-lg bg-emerald-600 px-2 py-1 text-[8.5px] font-extrabold text-white">
+                    {isPaid ? "Done ✓" : "View & Bill"}
+                  </span>
                 </div>
               </div>
 
-              <div className="mt-2.5 text-center text-[9.5px] font-semibold text-slate-400">
-                58mm / 80mm USB &amp; Bluetooth Auto-Cut
+              {/* REAL Flutter Bottom NavigationBar */}
+              <div className="grid grid-cols-4 border-t border-slate-200 bg-white py-1.5 text-center text-[8px] font-bold">
+                {activeConfig.mobileTabLabels.map((lbl, idx) => (
+                  <div
+                    key={lbl}
+                    className={idx === 1 ? "text-emerald-700 font-extrabold" : "text-slate-400"}
+                  >
+                    {lbl}
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* 3D 80MM THERMAL POS PRINTER & MACHINE */}
+            <div className="mx-auto flex w-full max-w-[260px] flex-col items-center">
+              {/* Printer Top Chassis */}
+              <div className="w-full rounded-t-2xl border border-slate-700 bg-gradient-to-b from-slate-800 to-slate-900 p-3 text-white shadow-xl">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 text-[10px] font-extrabold">
+                    <Cpu className="h-3.5 w-3.5 text-emerald-400" />
+                    80mm Thermal POS
+                  </div>
+                  <span
+                    className={`h-2 w-2 rounded-full ${
+                      isPaid ? "animate-ping bg-emerald-400" : "bg-emerald-500"
+                    }`}
+                  />
+                </div>
+                <div className="mt-1 truncate text-[9px] text-slate-300">
+                  {activeConfig.posMachineLabel}
+                </div>
+                {/* Paper Cutter Slot */}
+                <div className="mt-2.5 h-2.5 w-full rounded-full bg-black shadow-inner ring-1 ring-white/15" />
+              </div>
+
+              {/* REAL 80mm Thermal Receipt Sliding Out */}
+              <div
+                key={`${activeConfig.slug}-${isPaid ? "printed" : "preview"}`}
+                className={`w-[90%] rounded-b-lg border-x border-b border-stone-300 bg-[#fbf8f0] px-3 py-2.5 font-mono text-[9.5px] text-stone-900 shadow-xl transition-all duration-500 ${
+                  isPaid ? "bb-print opacity-100" : "opacity-90"
+                }`}
+              >
+                <div className="border-b border-dashed border-stone-400 pb-1 text-center">
+                  <div className="truncate text-[10.5px] font-black">{displayStoreName}</div>
+                  <div className="text-[8px] text-stone-600">
+                    TAX INVOICE · {activeConfig.hsnLabel}
+                  </div>
+                </div>
+                <div className="my-1.5 space-y-0.5 text-[9px]">
+                  {activeConfig.items.slice(0, visibleCount).map((it) => (
+                    <div key={it.name} className="flex justify-between gap-1">
+                      <span className="truncate">
+                        {it.name} ({it.qty})
+                      </span>
+                      <span className="shrink-0 font-bold">{inr(it.price)}</span>
+                    </div>
+                  ))}
+                </div>
+                <div className="flex justify-between border-t border-dashed border-stone-400 pt-1 text-[10px] font-black">
+                  <span>NET AMT ({activeConfig.paymentMode})</span>
+                  <span>{inr(grandTotal)}</span>
+                </div>
+                {activeConfig.savingsNote && (
+                  <div className="mt-1 rounded bg-stone-200/70 py-0.5 text-center text-[8px] font-bold">
+                    {activeConfig.savingsNote}
+                  </div>
+                )}
+                <div className="mt-1 text-center text-[8px] font-bold text-emerald-700">
+                  {isPaid ? "✓ AUTO PRINTED & SYNCED" : "Ready to Print..."}
+                </div>
               </div>
             </div>
           </div>
