@@ -28,7 +28,6 @@ import {
   buildOrganizationJsonLd,
   buildSoftwareJsonLd,
   GLOBAL_INDIA_SEO_KEYWORDS,
-  SEO_CATEGORIES,
 } from "@/lib/seo-india";
 import {
   JsonLdScript,
@@ -37,8 +36,7 @@ import {
 } from "@/components/SeoDirectoryChrome";
 import { LandingHero } from "@/components/LandingHero";
 import { PosInquiryWidget } from "@/components/PosInquiryWidget";
-import { CategoryPos3DShowcase } from "@/components/CategoryPos3DShowcase";
-import { resolveCategoryDemo } from "@/lib/category-demos";
+import { CategoriesInteractiveHub } from "@/components/CategoriesInteractiveHub";
 
 export const metadata: Metadata = {
   title:
@@ -603,82 +601,8 @@ export default function HomePage() {
         <PosInquiryWidget sourcePage="/" />
       </section>
 
-      {/* 6. All 16+ Industry & Service Verticals (SEO Hub) */}
-      <section className="mx-auto max-w-7xl px-4 pb-12 sm:px-6 space-y-6">
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <span className="text-xs font-extrabold uppercase tracking-wider text-emerald-700">
-              Every Retail &amp; Service Industry · 3D Live Multi-Device Demo
-            </span>
-            <h2 className="mt-1 text-2xl font-extrabold text-slate-900 sm:text-3xl">
-              Specialized Billing Solutions Across 16+ Categories
-            </h2>
-            <p className="mt-1 max-w-2xl text-xs sm:text-sm text-slate-600">
-              Pick any industry below to preview its dedicated PC Counter, Mobile App &amp; POS
-              Thermal Printer live workflow—from order booking to UPI payment and 80mm receipt print.
-            </p>
-          </div>
-          <Link
-            href="/billing-software"
-            className="text-xs font-bold text-emerald-700 hover:underline"
-          >
-            View Complete Pan-India Directory →
-          </Link>
-        </div>
-
-        {/* Live 3D Category Interactive Stage */}
-        <CategoryPos3DShowcase showCategorySwitcher />
-
-        <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
-          {SEO_CATEGORIES.map((cat) => {
-            const demo = resolveCategoryDemo(cat.slug);
-            return (
-              <Link
-                key={cat.slug}
-                href={`/billing-software/${cat.slug}`}
-                className="group flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-xs transition hover:-translate-y-0.5 hover:border-emerald-400 hover:shadow-md"
-              >
-                <div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-900 px-2.5 py-0.5 text-[10px] font-bold text-white">
-                      <span
-                        className="h-1.5 w-1.5 rounded-full"
-                        style={{ backgroundColor: demo.accent }}
-                      />
-                      3D PC + Mobile Demo
-                    </span>
-                    <ArrowRight className="h-4 w-4 shrink-0 text-slate-400 transition group-hover:translate-x-0.5 group-hover:text-emerald-600" />
-                  </div>
-                  <h3 className="mt-3 text-base font-extrabold text-slate-900 group-hover:text-emerald-700">
-                    {cat.shortName}
-                  </h3>
-                  <div className="mt-0.5 text-[10.5px] font-bold text-emerald-700">
-                    {demo.badgeText}
-                  </div>
-                  <p className="mt-1.5 line-clamp-3 text-xs leading-relaxed text-slate-600">
-                    {cat.description}
-                  </p>
-                </div>
-                <div className="mt-4 flex flex-wrap items-center justify-between gap-1.5 border-t border-slate-100 pt-3">
-                  <div className="flex flex-wrap gap-1">
-                    {cat.searchAliases.slice(0, 2).map((tag) => (
-                      <span
-                        key={tag}
-                        className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600"
-                      >
-                        {tag}
-                      </span>
-                    ))}
-                  </div>
-                  <span className="text-[10.5px] font-extrabold text-emerald-700">
-                    Live Demo →
-                  </span>
-                </div>
-              </Link>
-            );
-          })}
-        </div>
-      </section>
+      {/* 6. All 16+ Industry & Service Verticals (Interactive 3D Hub) */}
+      <CategoriesInteractiveHub />
 
       {/* 8. Support CTA + FAQs */}
       <section className="mx-auto max-w-7xl px-4 py-12 sm:px-6">
