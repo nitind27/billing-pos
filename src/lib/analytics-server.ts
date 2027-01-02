@@ -2,12 +2,13 @@ import { randomUUID } from "node:crypto";
 import { prisma } from "@/lib/prisma";
 import { getCustomerSession, getSession } from "@/lib/auth";
 import { findSeoCity, findSeoState } from "@/lib/seo-india";
-import type {
-  AnalyticsCollectInput,
-  AnalyticsEventDTO,
-  AnalyticsEventType,
-  AnalyticsOverviewDTO,
-  AnalyticsRange,
+import {
+  isLandingAnalyticsPath,
+  type AnalyticsCollectInput,
+  type AnalyticsEventDTO,
+  type AnalyticsEventType,
+  type AnalyticsOverviewDTO,
+  type AnalyticsRange,
 } from "@/lib/analytics-types";
 
 export type {
@@ -360,8 +361,8 @@ export async function collectAnalyticsEvent(
   if (!path || !visitorId || !/^[a-zA-Z0-9_-]{8,80}$/.test(visitorId)) {
     return { ok: false, skipped: "invalid" };
   }
-  if (path.startsWith("/api") || path.startsWith("/_next")) {
-    return { ok: true, skipped: "internal" };
+  if (!isLandingAnalyticsPath(path)) {
+    return { ok: true, skipped: "non-landing" };
   }
 
   const ua = clip(request.headers.get("user-agent"), 500);
@@ -450,12 +451,28 @@ export async function loadAnalyticsOverview(
   await ensureAnalyticsTable();
   const since = rangeStart(range);
   const rows = (await prisma.pageAnalyticsEvent.findMany({
-    where: { createdAt: { gte: since } },
+    where: {
+      createdAt: { gte: since },
+      OR: [
+        { path: "/" },
+        { path: { startsWith: "/?" } },
+        { path: "/billing-software" },
+        { path: { startsWith: "/billing-software/" } },
+        { path: { startsWith: "/billing-software?" } },
+        { path: "/inquiry" },
+        { path: { startsWith: "/inquiry/" } },
+        { path: { startsWith: "/inquiry?" } },
+        { path: "/privacy" },
+        { path: "/privacy-policy" },
+        { path: "/terms" },
+        { path: "/terms-and-conditions" },
+      ],
+    },
     orderBy: { createdAt: "desc" },
     take: 8000,
   })) as RawEventRow[];
 
-  const events = rows.map(mapEvent);
+  const events = rows.filter((r) => isLandingAnalyticsPath(r.path)).map(mapEvent);
   const pageViews = events.filter((e) => e.eventType === "PAGE_VIEW");
   const searches = events.filter((e) => e.eventType === "SEARCH");
 
@@ -737,4 +754,32 @@ export async function loadAnalyticsOverview(
       return { hour: key, ...current };
     }),
   };
+}
+
+/**
+ * Deletes only Page Analysis records (`pageanalyticsevent`) without touching
+ * any stores, invoices, products, users, or inquiries.
+ */
+export async function deleteAnalyticsEvents(opts: {
+  id?: string | null;
+  scope?: "all" | "range";
+  range?: AnalyticsRange;
+}): Promise<{ deletedCount: number }> {
+  await ensureAnalyticsTable();
+  const id = clip(opts.id, 191);
+  if (id) {
+    const res = await prisma.pageAnalyticsEvent.deleteMany({
+      where: { id },
+    });
+    return { deletedCount: res.count };
+  }
+  if (opts.scope === "range" && opts.range) {
+    const since = rangeStart(opts.range);
+    const res = await prisma.pageAnalyticsEvent.deleteMany({
+      where: { createdAt: { gte: since } },
+    });
+    return { deletedCount: res.count };
+  }
+  const res = await prisma.pageAnalyticsEvent.deleteMany({});
+  return { deletedCount: res.count };
 }

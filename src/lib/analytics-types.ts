@@ -1,6 +1,41 @@
 export type AnalyticsEventType = "PAGE_VIEW" | "SEARCH";
 export type AnalyticsRange = "today" | "7d" | "30d" | "90d";
 
+const LANDING_EXACT_PATHS = new Set([
+  "/",
+  "/billing-software",
+  "/inquiry",
+  "/privacy",
+  "/privacy-policy",
+  "/terms",
+  "/terms-and-conditions",
+]);
+
+export function normalizeAnalyticsPathname(
+  rawPath: string | null | undefined
+): string {
+  const pathOnly = String(rawPath ?? "").trim().split(/[?#]/)[0] || "";
+  if (!pathOnly) return "";
+  if (pathOnly.length > 1 && pathOnly.endsWith("/")) {
+    return pathOnly.slice(0, -1);
+  }
+  return pathOnly;
+}
+
+/**
+ * Only public marketing/landing routes are tracked and counted in Page Analysis.
+ * Post-login workspaces (/pos/*, /admin/*, /user-panel, /login, /menu/*) are excluded.
+ */
+export function isLandingAnalyticsPath(
+  rawPath: string | null | undefined
+): boolean {
+  const pathname = normalizeAnalyticsPathname(rawPath);
+  if (!pathname) return false;
+  if (LANDING_EXACT_PATHS.has(pathname)) return true;
+  if (pathname.startsWith("/billing-software/")) return true;
+  return false;
+}
+
 export interface AnalyticsCollectInput {
   eventType?: string;
   path?: string;

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
+import { isLandingAnalyticsPath } from "@/lib/analytics-types";
 
 const VISITOR_KEY = "bb_vid";
 const CUSTOMER_TOKEN_KEY = "billbadshah_customer_token";
@@ -91,7 +92,7 @@ export function PageAnalyticsTracker() {
   const searchTimer = useRef<number | null>(null);
 
   useEffect(() => {
-    if (!pathname || pathname.startsWith("/api")) return;
+    if (!pathname || !isLandingAnalyticsPath(pathname)) return;
     const query = searchParams?.toString() ?? "";
     const path = query ? `${pathname}?${query}` : pathname;
     const pageKey = path;
@@ -131,7 +132,7 @@ export function PageAnalyticsTracker() {
     const emitSearch = (query: string, source: string) => {
       const trimmed = query.trim();
       if (trimmed.length < SEARCH_MIN_LEN) return;
-      if (window.location.pathname.startsWith("/admin/analysis")) return;
+      if (!isLandingAnalyticsPath(window.location.pathname)) return;
       const path = `${window.location.pathname}${window.location.search}`;
       const searchKey = `${path}::${trimmed.toLowerCase()}`;
       if (lastSearchKey.current === searchKey) return;
@@ -147,6 +148,7 @@ export function PageAnalyticsTracker() {
     };
 
     const onInput = (event: Event) => {
+      if (!isLandingAnalyticsPath(window.location.pathname)) return;
       if (!isSearchField(event.target)) return;
       const el = event.target;
       if (searchTimer.current) window.clearTimeout(searchTimer.current);
