@@ -130,6 +130,18 @@ const DISCRETE_COUNT_UNITS = new Set([
   "bowl",
   "serving",
   "glass",
+  "ream",
+  "reams",
+  "sheet",
+  "sheets",
+  "page",
+  "pages",
+  "book",
+  "books",
+  "pad",
+  "pads",
+  "bundle",
+  "kit",
 ]);
 
 export function isWeightUnit(unit?: string | null): boolean {
@@ -961,6 +973,65 @@ export const DEFAULT_BUSINESS_CATEGORIES: CategoryMeta[] = [
   },
   {
     key: "GENERAL",
+    code: "STATIONERY",
+    label: "Stationery, Books & Office Supplies",
+    shortLabel: "Stationery & Books",
+    description:
+      "Book depots & stationery stores with printed books (0% GST), notebooks, loose A4 sheets/reams, pack-to-piece pen/pencil breakup, barcode scan & school book-set billing.",
+    badgeColor: "bg-sky-50 text-sky-800 border-sky-200",
+    isPrimary: false,
+    productCategories: [
+      "Printed Books & Guides",
+      "Notebooks & Registers",
+      "Pens & Markers",
+      "Pencils, Erasers & Geometry",
+      "A4 Paper, Sheets & Chart",
+      "Staplers, Clips & Desk",
+      "Files, Folders & Tape",
+      "Art & Craft Supplies",
+      "School Bags & Exam Kits",
+    ],
+    sizePresets: [
+      "Standard",
+      "A4 (Single Line)",
+      "A4 (Unruled)",
+      "A5 Diary",
+      "Long Book (172 Pgs)",
+      "Long Book (300 Pgs)",
+      "4-Line / Graph",
+      "70 GSM / 500 Sheets",
+      "0.5mm / 0.7mm",
+      "100 Pages",
+      "Paperback",
+    ],
+    unitPresets: ["pcs", "book", "pack", "box", "ream", "sheet", "set", "dozen", "pad", "roll"],
+    defaultHsn: "4820",
+    defaultGstRate: 12,
+    features: normalizeCategoryFeatures({
+      hasSizeColor: true,
+      hasExpiryBatch: false,
+      hasLooseWeight: false,
+      hasSerialImei: false,
+      hasKotTable: false,
+      hasShortcodes: true,
+      isServiceIndustry: false,
+      enableTablesKot: false,
+      enableKdsKitchen: false,
+      enableOnlineOrders: false,
+      enableRecipes: false,
+      enableCrmLoyalty: true,
+      enableShiftClose: true,
+      enablePurchases: true,
+      enableReturnExchange: true,
+      enableCreditLedger: true,
+      enableExpenses: true,
+      enableVoiceBilling: true,
+      enableBarcodeTags: true,
+      barcodePrefix: "890",
+    }),
+  },
+  {
+    key: "GENERAL",
     code: "GENERAL",
     label: "General Retail & Multi-Service Store",
     shortLabel: "General Retail",
@@ -1175,6 +1246,8 @@ export function getVerticalTerminology(catMeta: CategoryMeta) {
         ? "Member Bill"
         : code === "JEWELLERY"
         ? "Jewellery Bill"
+        : code === "STATIONERY"
+        ? "Stationery Bill"
         : code === "LAUNDRY_DRYCLEAN"
         ? "Laundry Bill"
         : isServiceJob
@@ -1195,6 +1268,8 @@ export function getVerticalTerminology(catMeta: CategoryMeta) {
         ? "Plans & Items"
         : code === "JEWELLERY"
         ? "Jewellery"
+        : code === "STATIONERY"
+        ? "Books & Stock"
         : code === "LAUNDRY_DRYCLEAN"
         ? "Laundry Menu"
         : code === "ELECTRONICS"
@@ -1221,6 +1296,8 @@ export function getVerticalTerminology(catMeta: CategoryMeta) {
         ? "Member Bills"
         : code === "JEWELLERY"
         ? "Sales & Exchange"
+        : code === "STATIONERY"
+        ? "Bills & Book Sets"
         : isServiceJob
         ? "Job Bills"
         : "Bills",

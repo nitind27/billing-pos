@@ -85,6 +85,7 @@ const BUSINESS_TYPES = [
   "Sweet Shop & Bakery",
   "Electronics & Mobile Showroom",
   "Hardware, Paint & Sanitary",
+  "Stationery, Books & Office Supplies",
   "Salon, Spa & Beauty Studio",
   "Clinic, OPD & Pathology Lab",
   "Auto Garage & Repair Workshop",

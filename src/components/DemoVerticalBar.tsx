@@ -15,6 +15,7 @@ const VERTICAL_OPTIONS = [
   { code: "CLINIC_LAB", label: "Clinic & Lab" },
   { code: "REPAIR_SERVICE", label: "Garage / Repair" },
   { code: "HARDWARE_PAINT", label: "Hardware & Paint" },
+  { code: "STATIONERY", label: "Stationery & Books" },
   { code: "SWEET_SHOP", label: "Mithai & Bakery" },
   { code: "JEWELLERY", label: "Jewellery" },
 ];

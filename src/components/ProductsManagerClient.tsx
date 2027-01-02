@@ -132,6 +132,7 @@ export function ProductsManagerClient({
   const catMeta = resolveStoreCategoryMeta(store, businessCategories);
   const feat = catMeta.features;
   const isGrocery = store.category === "GROCERY" || feat.hasLooseWeight;
+  const isStationery = catMeta.code === "STATIONERY";
   const isHospitality =
     catMeta.code === "RESTAURANT_CAFE" ||
     catMeta.code === "HOTEL_RESORT" ||
@@ -1745,9 +1746,13 @@ export function ProductsManagerClient({
               <Plus className="h-4 w-4" />
               {isHospitality
                 ? "Add Menu / Thali"
+                : isStationery
+                ? "Add Stationery / Book"
                 : isGrocery
                 ? "Add Grocery Item"
-                : "Add Garment"}
+                : isCloth
+                ? "Add Garment"
+                : "Add Item"}
             </button>
           </div>
         </div>
@@ -2385,9 +2390,13 @@ export function ProductsManagerClient({
                   <h2 className="truncate text-base font-extrabold tracking-tight sm:text-lg">
                     {editingProduct
                       ? "Edit Product Details"
+                      : isStationery
+                      ? "Add Stationery, Book or Paper Item"
                       : isGrocery
                       ? "Add Grocery / Packaged Product"
-                      : "Add Garment / Catalog Item"}
+                      : isCloth
+                      ? "Add Garment / Variant"
+                      : "Add Catalog Product"}
                   </h2>
                   <p className="truncate text-[11.5px] text-slate-300">
                     Scan barcode or enter details · HSN auto-calculates GST · Supports Pack &amp; Single Loose Piece billing
@@ -2615,6 +2624,132 @@ export function ProductsManagerClient({
                         </div>
                       )}
 
+                      {isStationery && !editingProduct && (
+                        <div className="rounded-xl border border-sky-200 bg-sky-50/70 p-3 space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[11px] font-extrabold text-sky-950">
+                              Quick Stationery Presets (1-Click Setup):
+                            </span>
+                            <span className="text-[10px] font-semibold text-sky-700">
+                              Auto-fills Unit, HSN, GST &amp; Pack Breakup
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {[
+                              {
+                                label: "A4 Paper / Loose Sheet",
+                                category: "A4 Paper, Sheets & Chart",
+                                unit: "ream",
+                                size: "75 GSM / 500 Sheets",
+                                hsn: "4802",
+                                gstRate: "12",
+                                gstType: "INCLUSIVE" as ProductGstType,
+                                piecesPerPack: "500",
+                                looseUnit: "sheet",
+                              },
+                              {
+                                label: "Printed Book (0% GST)",
+                                category: "Printed Books & Guides",
+                                unit: "book",
+                                size: "Paperback",
+                                hsn: "4901",
+                                gstRate: "0",
+                                gstType: "EXEMPT" as ProductGstType,
+                                piecesPerPack: "",
+                                looseUnit: "pcs",
+                              },
+                              {
+                                label: "Notebook / Register",
+                                category: "Notebooks & Registers",
+                                unit: "pack",
+                                size: "Long Book (172 Pgs)",
+                                hsn: "4820",
+                                gstRate: "12",
+                                gstType: "INCLUSIVE" as ProductGstType,
+                                piecesPerPack: "6",
+                                looseUnit: "book",
+                              },
+                              {
+                                label: "Pen Box (Pack ↔ Loose)",
+                                category: "Pens & Markers",
+                                unit: "box",
+                                size: "0.7mm",
+                                hsn: "9608",
+                                gstRate: "18",
+                                gstType: "INCLUSIVE" as ProductGstType,
+                                piecesPerPack: "10",
+                                looseUnit: "pcs",
+                              },
+                              {
+                                label: "Pencil / Eraser Box",
+                                category: "Pencils, Erasers & Geometry",
+                                unit: "box",
+                                size: "Standard",
+                                hsn: "9609",
+                                gstRate: "12",
+                                gstType: "INCLUSIVE" as ProductGstType,
+                                piecesPerPack: "10",
+                                looseUnit: "pcs",
+                              },
+                              {
+                                label: "Stapler / Pins / Clips",
+                                category: "Staplers, Clips & Desk",
+                                unit: "pcs",
+                                size: "Standard",
+                                hsn: "8305",
+                                gstRate: "18",
+                                gstType: "INCLUSIVE" as ProductGstType,
+                                piecesPerPack: "",
+                                looseUnit: "pcs",
+                              },
+                              {
+                                label: "Glue / Tape Roll",
+                                category: "Files, Folders & Tape",
+                                unit: "roll",
+                                size: "Standard",
+                                hsn: "3919",
+                                gstRate: "18",
+                                gstType: "INCLUSIVE" as ProductGstType,
+                                piecesPerPack: "",
+                                looseUnit: "pcs",
+                              },
+                            ].map((preset) => (
+                              <button
+                                key={preset.label}
+                                type="button"
+                                onClick={() => {
+                                  setForm((f) => {
+                                    const sNum = Number(f.sellingPrice) || 0;
+                                    const pCount = Number(preset.piecesPerPack) || 0;
+                                    return {
+                                      ...f,
+                                      category: preset.category,
+                                      unit: preset.unit,
+                                      size: preset.size,
+                                      hsnCode: preset.hsn,
+                                      gstRate: preset.gstRate,
+                                      gstType: preset.gstType,
+                                      piecesPerPack: preset.piecesPerPack,
+                                      looseUnit: preset.looseUnit,
+                                      loosePrice:
+                                        pCount > 1 && sNum > 0
+                                          ? String(Number((sNum / pCount).toFixed(2)))
+                                          : "",
+                                    };
+                                  });
+                                  setHsnAutoHint(
+                                    `${preset.label}: HSN ${preset.hsn} -> ${preset.gstRate}% GST`
+                                  );
+                                }}
+                                className="rounded-lg border border-sky-200 bg-white px-2.5 py-1 text-[11px] font-bold text-sky-900 hover:bg-sky-100 cursor-pointer"
+                              >
+                                + {preset.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
                       <div>
                         <label className="mb-1.5 block text-xs font-bold text-slate-700">
                           Product Name <span className="text-rose-600">*</span>
@@ -2627,7 +2762,9 @@ export function ProductsManagerClient({
                             setForm((f) => ({ ...f, name: nextName }));
                           }}
                           placeholder={
-                            isGrocery
+                            isStationery
+                              ? "e.g. A4 Copier Paper Ream, Ball Pen Box, Long Notebook 172 Pgs, Stapler"
+                              : isGrocery
                               ? "e.g. Packaged Biscuits, Cooking Oil 1L, Basmati Rice 5kg"
                               : "e.g. Slim Fit Indigo Denim Jeans"
                           }
@@ -2890,7 +3027,7 @@ export function ProductsManagerClient({
                           <>
                             <div>
                               <label className="mb-1.5 block text-xs font-bold text-slate-700">
-                                Size / Variant
+                                {isStationery ? "Size / Format / Pages" : "Size / Variant"}
                               </label>
                               <div className="flex gap-1.5">
                                 <input
@@ -2920,14 +3057,18 @@ export function ProductsManagerClient({
                             </div>
                             <div>
                               <label className="mb-1.5 block text-xs font-bold text-slate-700">
-                                Color / Style
+                                {isStationery ? "Ink Color / Ruling / Edition" : "Color / Style"}
                               </label>
                               <input
                                 value={form.color}
                                 onChange={(e) =>
                                   setForm((f) => ({ ...f, color: e.target.value }))
                                 }
-                                placeholder="Optional"
+                                placeholder={
+                                  isStationery
+                                    ? "e.g. Blue, Single Line, Class 10"
+                                    : "Optional"
+                                }
                                 className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-emerald-600"
                               />
                             </div>

@@ -384,6 +384,33 @@ export const SEO_CATEGORIES: SeoCategory[] = [
     searchAliases: ["Hardware & Tools", "Paint & Putty", "Tiles & Sanitary", "Electrical Shop"],
   },
   {
+    slug: "stationery-book-store-billing-software",
+    code: "STATIONERY",
+    name: "Stationery, Book Depot & Office Supplies Billing Software",
+    shortName: "Stationery & Book POS",
+    headline: "Complete Stationery, Book Store & Paper Supply POS Software",
+    tagline: "0% GST books, A4 ream-to-sheet breakup, box-to-piece pens/pencils, staplers & school sets",
+    description:
+      "Tailored billing and inventory software for Indian stationery shops and book depots—handling 0% GST printed books (HSN 4901), 12% notebooks/A4 paper reams with loose sheet billing, 18% pens/staplers/files, barcode tag printing, and school/office credit ledgers.",
+    hsnSample: "4901 (0% Books) · 4820 (12% Notebooks) · 9608 (18% Pens)",
+    gstNote: "Mixed 0% Exempt Books + 12% Paper/Notebooks + 18% Desk Hardware",
+    keyFeatures: [
+      "Ream-to-Sheet & Box-to-Piece Auto Loose Billing",
+      "Multi-Slab Stationery HSN Directory (0%, 12%, 18%)",
+      "Fast Barcode Scanning for Individual Pens, Pencils & Boxes",
+      "School Book-Set Estimations & Institute Credit Khata",
+      "Inline Rate/Qty/Unit Editing & Branded Thermal/A4 Receipts",
+    ],
+    billTypes: ["Stationery GST Invoice", "School Book-Set Estimate", "Office Credit Bill", "Barcode Tag Print"],
+    keywords: [
+      "stationery billing software india",
+      "book store pos software",
+      "office supplies gst invoice software",
+      "notebook shop billing app",
+    ],
+    searchAliases: ["Book Depot", "Stationery Mart", "School Books", "Office Supplies"],
+  },
+  {
     slug: "jewellery-billing-software",
     code: "JEWELLERY",
     name: "Jewellery, Gold, Silver & Imitation Billing Software",
