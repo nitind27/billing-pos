@@ -17,7 +17,6 @@ import {
   Package,
   Plus,
   Printer,
-  Receipt,
   RefreshCw,
   Search,
   Smartphone,
@@ -376,6 +375,8 @@ export function ProductsManagerClient({
   const [sortBy, setSortBy] = useState<ProductSortType>("CATEGORY_ASC");
 
   const [modalOpen, setModalOpen] = useState(false);
+  const [showAdvancedPricing, setShowAdvancedPricing] = useState(false);
+  const [showPackBreakup, setShowPackBreakup] = useState(false);
   const [scannerOpen, setScannerOpen] = useState(false);
   const [lookupBanner, setLookupBanner] = useState<string | null>(null);
   const [editingProduct, setEditingProduct] = useState<ProductDTO | null>(null);
@@ -836,6 +837,8 @@ export function ProductsManagerClient({
     setLookupBanner(null);
     setImageNote(null);
     setManualUrlDraft("");
+    setShowAdvancedPricing(false);
+    setShowPackBreakup(false);
     setForm({
       name: "",
       category:
@@ -889,6 +892,15 @@ export function ProductsManagerClient({
     setLookupBanner(null);
     setImageNote(null);
     setManualUrlDraft(p.imageUrl || "");
+    setShowAdvancedPricing(
+      Boolean(
+        (p.wholesalePrice !== undefined && p.wholesalePrice !== null) ||
+          (p.minSellingPrice !== undefined && p.minSellingPrice !== null)
+      )
+    );
+    setShowPackBreakup(
+      Boolean((p.piecesPerPack && p.piecesPerPack > 1) || p.looseBarcode)
+    );
     setForm({
       name: p.name,
       category: p.category,
@@ -944,6 +956,13 @@ export function ProductsManagerClient({
     setFormError(null);
     setImageNote(null);
     setManualUrlDraft(p.imageUrl || "");
+    setShowAdvancedPricing(
+      Boolean(
+        (p.wholesalePrice !== undefined && p.wholesalePrice !== null) ||
+          (p.minSellingPrice !== undefined && p.minSellingPrice !== null)
+      )
+    );
+    setShowPackBreakup(Boolean(p.piecesPerPack && p.piecesPerPack > 1));
     setLookupBanner(
       `Cloned "${p.name}". Select the next size or color and save to generate a new barcode.`
     );
@@ -1656,9 +1675,9 @@ export function ProductsManagerClient({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="text-lg font-bold text-slate-900">
-              {isGrocery
-                ? "Grocery & Stock Management"
-                : "Garments & Stock Management"}
+              {isHospitality
+                ? "Menu & Kitchen Catalog"
+                : `${catMeta.shortLabel} Inventory`}
             </h1>
             <p className="text-xs text-slate-500">
               Live category-wise inventory, remaining stock tracking, inward adjustments, and barcode tags
@@ -2376,30 +2395,30 @@ export function ProductsManagerClient({
         </div>
       )}
 
-      {/* Add / Edit Item Studio Modal */}
+      {/* Clean Executive Add / Edit Product Modal */}
       {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-2 sm:p-4 backdrop-blur-xs">
-          <div className="flex max-h-[94vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-slate-50 shadow-2xl">
-            {/* Sticky Studio Header */}
-            <div className="flex shrink-0 items-center justify-between gap-3 border-b border-slate-800 bg-gradient-to-r from-slate-950 via-slate-900 to-emerald-950 px-5 py-3.5 sm:px-6 sm:py-4 text-white">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-2 sm:p-4 backdrop-blur-xs">
+          <div className="flex max-h-[93vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+            {/* Clean Minimal Header */}
+            <div className="flex shrink-0 items-center justify-between gap-3 border-b border-slate-200 bg-white px-5 py-3.5 sm:px-6">
               <div className="flex min-w-0 items-center gap-3">
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-500/20 border border-emerald-400/30 text-emerald-300">
-                  <Package className="h-5 w-5" />
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700">
+                  <Package className="h-4.5 w-4.5" />
                 </div>
                 <div className="min-w-0">
-                  <h2 className="truncate text-base font-extrabold tracking-tight sm:text-lg">
+                  <h2 className="truncate text-base font-bold text-slate-900">
                     {editingProduct
-                      ? "Edit Product Details"
+                      ? "Edit Product"
                       : isStationery
-                      ? "Add Stationery, Book or Paper Item"
+                      ? "Add Stationery / Book"
                       : isGrocery
-                      ? "Add Grocery / Packaged Product"
+                      ? "Add Grocery Product"
                       : isCloth
                       ? "Add Garment / Variant"
-                      : "Add Catalog Product"}
+                      : "Add New Product"}
                   </h2>
-                  <p className="truncate text-[11.5px] text-slate-300">
-                    Scan barcode or enter details · HSN auto-calculates GST · Supports Pack &amp; Single Loose Piece billing
+                  <p className="truncate text-[11.5px] text-slate-500">
+                    Fill product details, pricing &amp; GST — optional pack breakup &amp; wholesale rates on the right
                   </p>
                 </div>
               </div>
@@ -2412,14 +2431,14 @@ export function ProductsManagerClient({
                   const pct = (profit / c) * 100;
                   return (
                     <span
-                      className={`hidden sm:inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-bold tabular-nums ${
+                      className={`hidden sm:inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold tabular-nums ${
                         profit >= 0
-                          ? "border-emerald-400/40 bg-emerald-500/20 text-emerald-200"
-                          : "border-rose-400/40 bg-rose-500/20 text-rose-200"
+                          ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                          : "border-rose-200 bg-rose-50 text-rose-700"
                       }`}
                     >
                       <TrendingUp className="h-3.5 w-3.5" />
-                      Profit {formatINR(profit)} ({pct >= 0 ? "+" : ""}
+                      Margin {formatINR(profit)} ({pct >= 0 ? "+" : ""}
                       {pct.toFixed(1)}%)
                     </span>
                   );
@@ -2427,7 +2446,7 @@ export function ProductsManagerClient({
                 <button
                   type="button"
                   onClick={() => setModalOpen(false)}
-                  className="rounded-xl p-1.5 text-slate-300 transition hover:bg-white/10 hover:text-white cursor-pointer"
+                  className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
                   title="Close"
                 >
                   <X className="h-5 w-5" />
@@ -2437,25 +2456,25 @@ export function ProductsManagerClient({
 
             <form
               onSubmit={handleSave}
-              className="flex min-h-0 flex-1 flex-col"
+              className="flex min-h-0 flex-1 flex-col bg-slate-50/70"
             >
               {/* Scrollable Body */}
-              <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
+              <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
                 {lookupBanner && (
-                  <div className="flex items-center gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-semibold text-emerald-900 shadow-2xs">
+                  <div className="flex items-center gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-medium text-emerald-900">
                     <Sparkles className="h-4 w-4 shrink-0 text-emerald-600" />
                     <span>{lookupBanner}</span>
                   </div>
                 )}
 
                 {formError && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-300 bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-800 shadow-2xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-800">
                     <span>{formError}</span>
                     {duplicateNameCanOverride && (
                       <button
                         type="button"
                         onClick={(ev) => void handleSave(ev, true)}
-                        className="rounded-lg bg-rose-700 px-3 py-1.5 text-xs font-bold text-white hover:bg-rose-800 cursor-pointer"
+                        className="rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-700 cursor-pointer"
                       >
                         Save Anyway as Separate Item
                       </button>
@@ -2464,44 +2483,43 @@ export function ProductsManagerClient({
                 )}
 
                 {!editingProduct && liveDuplicateMatches.length > 0 && (
-                  <div className="rounded-2xl border border-amber-300 bg-amber-50/90 p-4 space-y-2.5 shadow-xs">
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-extrabold text-amber-950">
-                      <span className="flex items-center gap-1.5">
-                        <AlertTriangle className="h-4 w-4 text-amber-600" />
-                        Already Exists in Store ({liveDuplicateMatches.length} matching item{liveDuplicateMatches.length > 1 ? "s" : ""}) — Select directly to Edit or Add Stock
+                  <div className="rounded-xl border border-amber-200 bg-amber-50/90 p-3.5 space-y-2">
+                    <div className="flex items-center gap-1.5 text-xs font-bold text-amber-900">
+                      <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0" />
+                      <span>
+                        Similar item already exists ({liveDuplicateMatches.length}) — edit existing or add stock directly
                       </span>
                     </div>
-                    <div className="grid max-h-48 grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
+                    <div className="grid max-h-40 grid-cols-1 gap-2 overflow-y-auto sm:grid-cols-2">
                       {liveDuplicateMatches.map((m) => (
                         <div
                           key={m.id}
-                          className="flex items-center justify-between gap-2.5 rounded-xl border border-amber-200 bg-white px-3 py-2 shadow-2xs"
+                          className="flex items-center justify-between gap-2 rounded-lg border border-amber-200 bg-white px-3 py-2"
                         >
-                          <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                          <div className="flex min-w-0 flex-1 items-center gap-2">
                             <ProductThumb
                               src={m.imageUrl}
                               alt={m.name}
-                              sizeClass="h-9 w-9 shrink-0"
-                              roundedClass="rounded-lg"
+                              sizeClass="h-8 w-8 shrink-0"
+                              roundedClass="rounded-md"
                             />
                             <div className="min-w-0">
-                              <div className="truncate text-xs font-bold text-slate-900">
+                              <div className="truncate text-xs font-semibold text-slate-900">
                                 {m.name}
                                 {m.packSize ? ` (${m.packSize})` : ""}
                               </div>
                               <div className="text-[11px] text-slate-500 tabular-nums">
-                                Rate: {formatINR(m.sellingPrice)} · Stock: {m.stockQty} {m.unit}
-                                {m.hsnCode ? ` · HSN ${m.hsnCode}` : ""}
+                                {formatINR(m.sellingPrice)} · Stock: {m.stockQty} {m.unit}
                               </div>
                             </div>
                           </div>
-                          <div className="flex shrink-0 items-center gap-1.5">
+                          <div className="flex shrink-0 items-center gap-1">
                             <button
                               type="button"
                               onClick={() => openEditModal(m)}
-                              className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-bold text-slate-800 hover:bg-slate-100 cursor-pointer"
+                              className="rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
                             >
-                              Select &amp; Edit
+                              Edit
                             </button>
                             <button
                               type="button"
@@ -2509,9 +2527,9 @@ export function ProductsManagerClient({
                                 setModalOpen(false);
                                 void openStockModal(m);
                               }}
-                              className="rounded-lg bg-emerald-600 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-700 cursor-pointer"
+                              className="rounded-md bg-emerald-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700 cursor-pointer"
                             >
-                              + Add Stock
+                              + Stock
                             </button>
                           </div>
                         </div>
@@ -2520,32 +2538,162 @@ export function ProductsManagerClient({
                   </div>
                 )}
 
-                {/* Main 2-Column Workspace */}
-                <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-                  {/* LEFT COLUMN (7 cols): Identity, Pricing, GST */}
-                  <div className="space-y-4 lg:col-span-7">
-                    {/* SECTION 1: Barcode & Basic Identity */}
-                    <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-2xs space-y-4">
-                      <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
-                        <div className="flex items-center gap-2">
-                          <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-slate-900 text-[11px] font-extrabold text-white">
-                            1
-                          </span>
-                          <h3 className="text-sm font-extrabold text-slate-900">
-                            Product Identity &amp; Barcode
-                          </h3>
+                <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+                  {/* MAIN COLUMN (8 cols) */}
+                  <div className="space-y-4 lg:col-span-8">
+                    {/* Card 1: Product Info */}
+                    <div className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5 space-y-3.5 shadow-2xs">
+                      {isStationery && !editingProduct && (
+                        <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 space-y-1.5">
+                          <div className="text-[11px] font-semibold text-slate-600">
+                            Quick Presets:
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {[
+                              {
+                                label: "A4 Paper / Sheet",
+                                category: "A4 Paper, Sheets & Chart",
+                                unit: "ream",
+                                size: "75 GSM / 500 Sheets",
+                                hsn: "4802",
+                                gstRate: "12",
+                                gstType: "INCLUSIVE" as ProductGstType,
+                                piecesPerPack: "500",
+                                looseUnit: "sheet",
+                              },
+                              {
+                                label: "Book (0% GST)",
+                                category: "Printed Books & Guides",
+                                unit: "book",
+                                size: "Paperback",
+                                hsn: "4901",
+                                gstRate: "0",
+                                gstType: "EXEMPT" as ProductGstType,
+                                piecesPerPack: "",
+                                looseUnit: "pcs",
+                              },
+                              {
+                                label: "Notebook / Register",
+                                category: "Notebooks & Registers",
+                                unit: "pack",
+                                size: "Long Book (172 Pgs)",
+                                hsn: "4820",
+                                gstRate: "12",
+                                gstType: "INCLUSIVE" as ProductGstType,
+                                piecesPerPack: "6",
+                                looseUnit: "book",
+                              },
+                              {
+                                label: "Pen Box",
+                                category: "Pens & Markers",
+                                unit: "box",
+                                size: "0.7mm",
+                                hsn: "9608",
+                                gstRate: "18",
+                                gstType: "INCLUSIVE" as ProductGstType,
+                                piecesPerPack: "10",
+                                looseUnit: "pcs",
+                              },
+                              {
+                                label: "Pencil / Eraser Box",
+                                category: "Pencils, Erasers & Geometry",
+                                unit: "box",
+                                size: "Standard",
+                                hsn: "9609",
+                                gstRate: "12",
+                                gstType: "INCLUSIVE" as ProductGstType,
+                                piecesPerPack: "10",
+                                looseUnit: "pcs",
+                              },
+                              {
+                                label: "Stapler / Clips",
+                                category: "Staplers, Clips & Desk",
+                                unit: "pcs",
+                                size: "Standard",
+                                hsn: "8305",
+                                gstRate: "18",
+                                gstType: "INCLUSIVE" as ProductGstType,
+                                piecesPerPack: "",
+                                looseUnit: "pcs",
+                              },
+                              {
+                                label: "Glue / Tape",
+                                category: "Files, Folders & Tape",
+                                unit: "roll",
+                                size: "Standard",
+                                hsn: "3919",
+                                gstRate: "18",
+                                gstType: "INCLUSIVE" as ProductGstType,
+                                piecesPerPack: "",
+                                looseUnit: "pcs",
+                              },
+                            ].map((preset) => (
+                              <button
+                                key={preset.label}
+                                type="button"
+                                onClick={() => {
+                                  const hasPack = Number(preset.piecesPerPack) > 1;
+                                  setShowPackBreakup(hasPack);
+                                  setForm((f) => {
+                                    const sNum = Number(f.sellingPrice) || 0;
+                                    const pCount = Number(preset.piecesPerPack) || 0;
+                                    return {
+                                      ...f,
+                                      category: preset.category,
+                                      unit: preset.unit,
+                                      size: preset.size,
+                                      hsnCode: preset.hsn,
+                                      gstRate: preset.gstRate,
+                                      gstType: preset.gstType,
+                                      piecesPerPack: preset.piecesPerPack,
+                                      looseUnit: preset.looseUnit,
+                                      loosePrice:
+                                        pCount > 1 && sNum > 0
+                                          ? String(Number((sNum / pCount).toFixed(2)))
+                                          : "",
+                                    };
+                                  });
+                                  setHsnAutoHint(
+                                    `HSN ${preset.hsn} (${preset.gstRate}% GST)`
+                                  );
+                                }}
+                                className="rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:border-emerald-400 hover:text-emerald-700 cursor-pointer"
+                              >
+                                {preset.label}
+                              </button>
+                            ))}
+                          </div>
                         </div>
-                        <span className="text-[11px] font-semibold text-slate-400">
-                          * Required
-                        </span>
+                      )}
+
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold text-slate-700">
+                          Product Name <span className="text-rose-500">*</span>
+                        </label>
+                        <input
+                          required
+                          value={form.name}
+                          onChange={(e) => {
+                            const nextName = e.target.value;
+                            setForm((f) => ({ ...f, name: nextName }));
+                          }}
+                          placeholder={
+                            isStationery
+                              ? "e.g. A4 Copier Paper Ream, Ball Pen Box, Long Notebook 172 Pgs"
+                              : isGrocery
+                              ? "e.g. Basmati Rice 5kg, Sunflower Oil 1L"
+                              : "e.g. Cotton Formal Shirt, Slim Denim"
+                          }
+                          className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-900 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100"
+                        />
                       </div>
 
                       {!isHospitality && (
-                        <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3">
-                          <label className="mb-1.5 block text-xs font-bold text-slate-700">
-                            Barcode (EAN-13 / Code128) — Scan, Lookup or Generate
+                        <div>
+                          <label className="mb-1 block text-xs font-semibold text-slate-700">
+                            Barcode (Scan or Auto-Generate)
                           </label>
-                          <div className="flex flex-wrap gap-2">
+                          <div className="flex flex-wrap gap-1.5">
                             <input
                               ref={barcodeInputRef}
                               autoFocus={!editingProduct}
@@ -2569,25 +2717,25 @@ export function ProductsManagerClient({
                                   void lookupBarcodeIntoForm(trimmed);
                                 }
                               }}
-                              placeholder="Scan barcode or click Generate"
-                              className="min-w-0 w-full sm:w-auto sm:flex-1 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 font-mono text-sm font-semibold outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100"
+                              placeholder="Scan or type barcode..."
+                              className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-xs text-slate-900 outline-none focus:border-emerald-600"
                             />
                             {!editingProduct && (
                               <>
                                 <button
                                   type="button"
                                   onClick={() => lookupBarcodeIntoForm(form.barcode)}
-                                  className="shrink-0 rounded-xl bg-indigo-600 px-3.5 py-2.5 text-xs font-bold text-white hover:bg-indigo-700 cursor-pointer"
+                                  className="shrink-0 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
                                 >
                                   Lookup
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => setScannerOpen(true)}
-                                  className="shrink-0 rounded-xl bg-slate-900 px-3 py-2.5 text-white hover:bg-slate-800 cursor-pointer"
+                                  className="shrink-0 rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-slate-700 hover:bg-slate-50 cursor-pointer"
                                   title="Open Camera Scanner"
                                 >
-                                  <Camera className="h-4 w-4 text-emerald-400" />
+                                  <Camera className="h-4 w-4 text-emerald-600" />
                                 </button>
                               </>
                             )}
@@ -2601,7 +2749,7 @@ export function ProductsManagerClient({
                                   sku: f.sku || `SKU-${code.slice(-6)}`,
                                 }));
                               }}
-                              className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-2.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100 cursor-pointer"
+                              className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 cursor-pointer"
                               title="Generate valid 13-digit EAN-13 Store Barcode"
                             >
                               <RefreshCw className="h-3.5 w-3.5" />
@@ -2609,14 +2757,14 @@ export function ProductsManagerClient({
                             </button>
                           </div>
                           {form.barcode.trim().length > 0 && (
-                            <div className="mt-2.5 flex items-center justify-between rounded-xl border border-slate-200 bg-white px-3.5 py-2">
-                              <span className="text-[11px] font-semibold text-slate-500">
-                                Scannable Label Preview:
+                            <div className="mt-2 flex items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5">
+                              <span className="text-[11px] font-medium text-slate-500">
+                                Barcode Preview
                               </span>
                               <BarcodeCanvas
                                 value={form.barcode.trim()}
-                                height={28}
-                                width={1.25}
+                                height={24}
+                                width={1.15}
                                 fontSize={9}
                               />
                             </div>
@@ -2624,167 +2772,19 @@ export function ProductsManagerClient({
                         </div>
                       )}
 
-                      {isStationery && !editingProduct && (
-                        <div className="rounded-xl border border-sky-200 bg-sky-50/70 p-3 space-y-2">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-[11px] font-extrabold text-sky-950">
-                              Quick Stationery Presets (1-Click Setup):
-                            </span>
-                            <span className="text-[10px] font-semibold text-sky-700">
-                              Auto-fills Unit, HSN, GST &amp; Pack Breakup
-                            </span>
-                          </div>
-                          <div className="flex flex-wrap gap-1.5">
-                            {[
-                              {
-                                label: "A4 Paper / Loose Sheet",
-                                category: "A4 Paper, Sheets & Chart",
-                                unit: "ream",
-                                size: "75 GSM / 500 Sheets",
-                                hsn: "4802",
-                                gstRate: "12",
-                                gstType: "INCLUSIVE" as ProductGstType,
-                                piecesPerPack: "500",
-                                looseUnit: "sheet",
-                              },
-                              {
-                                label: "Printed Book (0% GST)",
-                                category: "Printed Books & Guides",
-                                unit: "book",
-                                size: "Paperback",
-                                hsn: "4901",
-                                gstRate: "0",
-                                gstType: "EXEMPT" as ProductGstType,
-                                piecesPerPack: "",
-                                looseUnit: "pcs",
-                              },
-                              {
-                                label: "Notebook / Register",
-                                category: "Notebooks & Registers",
-                                unit: "pack",
-                                size: "Long Book (172 Pgs)",
-                                hsn: "4820",
-                                gstRate: "12",
-                                gstType: "INCLUSIVE" as ProductGstType,
-                                piecesPerPack: "6",
-                                looseUnit: "book",
-                              },
-                              {
-                                label: "Pen Box (Pack ↔ Loose)",
-                                category: "Pens & Markers",
-                                unit: "box",
-                                size: "0.7mm",
-                                hsn: "9608",
-                                gstRate: "18",
-                                gstType: "INCLUSIVE" as ProductGstType,
-                                piecesPerPack: "10",
-                                looseUnit: "pcs",
-                              },
-                              {
-                                label: "Pencil / Eraser Box",
-                                category: "Pencils, Erasers & Geometry",
-                                unit: "box",
-                                size: "Standard",
-                                hsn: "9609",
-                                gstRate: "12",
-                                gstType: "INCLUSIVE" as ProductGstType,
-                                piecesPerPack: "10",
-                                looseUnit: "pcs",
-                              },
-                              {
-                                label: "Stapler / Pins / Clips",
-                                category: "Staplers, Clips & Desk",
-                                unit: "pcs",
-                                size: "Standard",
-                                hsn: "8305",
-                                gstRate: "18",
-                                gstType: "INCLUSIVE" as ProductGstType,
-                                piecesPerPack: "",
-                                looseUnit: "pcs",
-                              },
-                              {
-                                label: "Glue / Tape Roll",
-                                category: "Files, Folders & Tape",
-                                unit: "roll",
-                                size: "Standard",
-                                hsn: "3919",
-                                gstRate: "18",
-                                gstType: "INCLUSIVE" as ProductGstType,
-                                piecesPerPack: "",
-                                looseUnit: "pcs",
-                              },
-                            ].map((preset) => (
-                              <button
-                                key={preset.label}
-                                type="button"
-                                onClick={() => {
-                                  setForm((f) => {
-                                    const sNum = Number(f.sellingPrice) || 0;
-                                    const pCount = Number(preset.piecesPerPack) || 0;
-                                    return {
-                                      ...f,
-                                      category: preset.category,
-                                      unit: preset.unit,
-                                      size: preset.size,
-                                      hsnCode: preset.hsn,
-                                      gstRate: preset.gstRate,
-                                      gstType: preset.gstType,
-                                      piecesPerPack: preset.piecesPerPack,
-                                      looseUnit: preset.looseUnit,
-                                      loosePrice:
-                                        pCount > 1 && sNum > 0
-                                          ? String(Number((sNum / pCount).toFixed(2)))
-                                          : "",
-                                    };
-                                  });
-                                  setHsnAutoHint(
-                                    `${preset.label}: HSN ${preset.hsn} -> ${preset.gstRate}% GST`
-                                  );
-                                }}
-                                className="rounded-lg border border-sky-200 bg-white px-2.5 py-1 text-[11px] font-bold text-sky-900 hover:bg-sky-100 cursor-pointer"
-                              >
-                                + {preset.label}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-
-                      <div>
-                        <label className="mb-1.5 block text-xs font-bold text-slate-700">
-                          Product Name <span className="text-rose-600">*</span>
-                        </label>
-                        <input
-                          required
-                          value={form.name}
-                          onChange={(e) => {
-                            const nextName = e.target.value;
-                            setForm((f) => ({ ...f, name: nextName }));
-                          }}
-                          placeholder={
-                            isStationery
-                              ? "e.g. A4 Copier Paper Ream, Ball Pen Box, Long Notebook 172 Pgs, Stapler"
-                              : isGrocery
-                              ? "e.g. Packaged Biscuits, Cooking Oil 1L, Basmati Rice 5kg"
-                              : "e.g. Slim Fit Indigo Denim Jeans"
-                          }
-                          className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-semibold text-slate-900 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100"
-                        />
-                      </div>
-
-                      <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                         <div>
-                          <div className="mb-1.5 flex items-center justify-between">
-                            <label className="text-xs font-bold text-slate-700">
+                          <div className="mb-1 flex items-center justify-between">
+                            <label className="text-xs font-semibold text-slate-700">
                               Category
                             </label>
                             <button
                               type="button"
                               onClick={() => setAddCatOpen((o) => !o)}
-                              className="inline-flex items-center gap-0.5 text-[11px] font-bold text-emerald-700 hover:underline cursor-pointer"
+                              className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-emerald-700 hover:underline cursor-pointer"
                             >
                               <Plus className="h-3 w-3" />
-                              Add Category
+                              New Category
                             </button>
                           </div>
                           <select
@@ -2792,7 +2792,7 @@ export function ProductsManagerClient({
                             onChange={(e) =>
                               setForm((f) => ({ ...f, category: e.target.value }))
                             }
-                            className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-medium outline-none focus:border-emerald-600"
+                            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-900 outline-none focus:border-emerald-600"
                           >
                             {allCategoryOptions.map((c) => (
                               <option key={c} value={c}>
@@ -2802,7 +2802,7 @@ export function ProductsManagerClient({
                           </select>
 
                           {addCatOpen && (
-                            <div className="mt-2 flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50/70 p-2">
+                            <div className="mt-1.5 flex items-center gap-1.5">
                               <input
                                 type="text"
                                 value={newCatDraft}
@@ -2813,14 +2813,14 @@ export function ProductsManagerClient({
                                     void handleAddCustomCategory();
                                   }
                                 }}
-                                placeholder="e.g. Organic Oils, Baby Care"
+                                placeholder="Category name..."
                                 className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs outline-none focus:border-emerald-600"
                               />
                               <button
                                 type="button"
                                 disabled={savingCat || !newCatDraft.trim()}
                                 onClick={() => void handleAddCustomCategory()}
-                                className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
+                                className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
                               >
                                 {savingCat ? "..." : "Add"}
                               </button>
@@ -2832,14 +2832,14 @@ export function ProductsManagerClient({
                               {customCategories.map((cc) => (
                                 <span
                                   key={cc}
-                                  className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[10.5px] font-semibold text-slate-700"
+                                  className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-700"
                                 >
                                   {cc}
                                   <button
                                     type="button"
                                     onClick={() => void handleRemoveCustomCategory(cc)}
                                     className="text-slate-400 hover:text-rose-600 cursor-pointer"
-                                    title={`Remove custom category "${cc}"`}
+                                    title={`Remove "${cc}"`}
                                   >
                                     ×
                                   </button>
@@ -2850,30 +2850,36 @@ export function ProductsManagerClient({
                         </div>
 
                         <div>
-                          <label className="mb-1.5 block text-xs font-bold text-slate-700">
-                            Brand / Make
+                          <label className="mb-1 block text-xs font-semibold text-slate-700">
+                            Brand / Publisher
                           </label>
                           <input
                             value={form.brand}
                             onChange={(e) =>
                               setForm((f) => ({ ...f, brand: e.target.value }))
                             }
-                            placeholder={isGrocery ? "e.g. Amul, Tata, Britannia" : catMeta.shortLabel}
-                            className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-emerald-600"
+                            placeholder={
+                              isStationery
+                                ? "e.g. Classmate, Cello, Apsara"
+                                : isGrocery
+                                ? "e.g. Amul, Tata, Fortune"
+                                : catMeta.shortLabel
+                            }
+                            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 outline-none focus:border-emerald-600"
                           />
                         </div>
 
                         <div>
-                          <div className="mb-1.5 flex items-center justify-between gap-2">
-                            <label className="text-xs font-bold text-slate-700">
+                          <div className="mb-1 flex items-center justify-between gap-2">
+                            <label className="text-xs font-semibold text-slate-700">
                               Billing Unit
                             </label>
                             <button
                               type="button"
                               onClick={() => setAddUnitOpen((v) => !v)}
-                              className="text-[11px] font-bold text-emerald-700 hover:underline cursor-pointer"
+                              className="text-[11px] font-semibold text-emerald-700 hover:underline cursor-pointer"
                             >
-                              {addUnitOpen ? "Close" : "+ Custom Unit"}
+                              {addUnitOpen ? "Close" : "+ New Unit"}
                             </button>
                           </div>
                           <select
@@ -2890,7 +2896,7 @@ export function ProductsManagerClient({
                                 allowDecimalQty: isWeightUnit(nextUnit),
                               }));
                             }}
-                            className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-medium outline-none focus:border-emerald-600"
+                            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-900 outline-none focus:border-emerald-600"
                           >
                             {Array.from(
                               new Set([
@@ -2915,7 +2921,7 @@ export function ProductsManagerClient({
                             <option value="__ADD_CUSTOM__">+ Add Custom Unit...</option>
                           </select>
                           {addUnitOpen && (
-                            <div className="mt-2 flex items-center gap-1.5">
+                            <div className="mt-1.5 flex items-center gap-1.5">
                               <input
                                 value={newUnitDraft}
                                 onChange={(e) => setNewUnitDraft(e.target.value)}
@@ -2925,14 +2931,14 @@ export function ProductsManagerClient({
                                     void handleAddCustomUnit();
                                   }
                                 }}
-                                placeholder="e.g. bottle, crate, can, pouch"
-                                className="flex-1 rounded-xl border border-emerald-400 bg-emerald-50/40 px-3 py-1.5 text-xs outline-none focus:border-emerald-600"
+                                placeholder="e.g. ream, bottle, crate"
+                                className="flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs outline-none focus:border-emerald-600"
                               />
                               <button
                                 type="button"
                                 disabled={savingUnit || !newUnitDraft.trim()}
                                 onClick={() => void handleAddCustomUnit()}
-                                className="rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
+                                className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
                               >
                                 {savingUnit ? "..." : "Add"}
                               </button>
@@ -2940,13 +2946,10 @@ export function ProductsManagerClient({
                           )}
                           {customUnits.length > 0 && (
                             <div className="mt-1.5 flex flex-wrap items-center gap-1">
-                              <span className="text-[10px] font-semibold text-slate-400">
-                                Your Units:
-                              </span>
                               {customUnits.map((cu) => (
                                 <span
                                   key={cu}
-                                  className="inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800"
+                                  className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-medium text-slate-700"
                                 >
                                   <button
                                     type="button"
@@ -2965,7 +2968,7 @@ export function ProductsManagerClient({
                                     type="button"
                                     onClick={() => void handleRemoveCustomUnit(cu)}
                                     title={`Remove "${cu}"`}
-                                    className="text-rose-500 hover:text-rose-700 cursor-pointer"
+                                    className="text-slate-400 hover:text-rose-600 cursor-pointer"
                                   >
                                     ×
                                   </button>
@@ -2977,7 +2980,7 @@ export function ProductsManagerClient({
 
                         {feat.hasLooseWeight && (
                           <div>
-                            <label className="mb-1.5 block text-xs font-bold text-slate-700">
+                            <label className="mb-1 block text-xs font-semibold text-slate-700">
                               Pack Size / Net Weight
                             </label>
                             <input
@@ -2986,39 +2989,39 @@ export function ProductsManagerClient({
                                 setForm((f) => ({ ...f, packSize: e.target.value }))
                               }
                               placeholder="e.g. 200g / 1kg / 500ml"
-                              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-emerald-600"
+                              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 outline-none focus:border-emerald-600"
                             />
                           </div>
                         )}
 
                         {(feat.hasShortcodes || feat.enableTablesKot) && (
                           <div>
-                            <label className="mb-1.5 block text-xs font-bold text-slate-700">
-                              Quick Shortcode (Fast #Code)
+                            <label className="mb-1 block text-xs font-semibold text-slate-700">
+                              Quick Shortcode (#Code)
                             </label>
                             <input
                               value={form.shortcode}
                               onChange={(e) =>
                                 setForm((f) => ({ ...f, shortcode: e.target.value }))
                               }
-                              placeholder="e.g. 101 or PNR (type #101 in billing)"
-                              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-emerald-600"
+                              placeholder="e.g. 101 (type #101 in billing)"
+                              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 outline-none focus:border-emerald-600"
                             />
                           </div>
                         )}
 
                         {feat.hasSerialImei && (
                           <div>
-                            <label className="mb-1.5 block text-xs font-bold text-slate-700">
-                              Serial / IMEI / Warranty Tag
+                            <label className="mb-1 block text-xs font-semibold text-slate-700">
+                              Serial / IMEI / Warranty
                             </label>
                             <input
                               value={form.batchNo}
                               onChange={(e) =>
                                 setForm((f) => ({ ...f, batchNo: e.target.value }))
                               }
-                              placeholder="IMEI / Serial / Warranty period"
-                              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-emerald-600"
+                              placeholder="Optional IMEI or Warranty"
+                              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 outline-none focus:border-emerald-600"
                             />
                           </div>
                         )}
@@ -3026,8 +3029,8 @@ export function ProductsManagerClient({
                         {isCloth && (
                           <>
                             <div>
-                              <label className="mb-1.5 block text-xs font-bold text-slate-700">
-                                {isStationery ? "Size / Format / Pages" : "Size / Variant"}
+                              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                                {isStationery ? "Size / Pages" : "Size / Variant"}
                               </label>
                               <div className="flex gap-1.5">
                                 <input
@@ -3036,7 +3039,7 @@ export function ProductsManagerClient({
                                     setForm((f) => ({ ...f, size: e.target.value }))
                                   }
                                   placeholder={catMeta.sizePresets[0] || "Standard"}
-                                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-emerald-600"
+                                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 outline-none focus:border-emerald-600"
                                 />
                                 <select
                                   value=""
@@ -3044,7 +3047,7 @@ export function ProductsManagerClient({
                                     if (e.target.value)
                                       setForm((f) => ({ ...f, size: e.target.value }));
                                   }}
-                                  className="rounded-xl border border-slate-300 bg-slate-50 px-2.5 text-xs outline-none"
+                                  className="rounded-lg border border-slate-300 bg-slate-50 px-2 text-[11px] outline-none"
                                 >
                                   <option value="">Preset</option>
                                   {catMeta.sizePresets.map((s) => (
@@ -3056,8 +3059,8 @@ export function ProductsManagerClient({
                               </div>
                             </div>
                             <div>
-                              <label className="mb-1.5 block text-xs font-bold text-slate-700">
-                                {isStationery ? "Ink Color / Ruling / Edition" : "Color / Style"}
+                              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                                {isStationery ? "Ink / Ruling / Edition" : "Color / Style"}
                               </label>
                               <input
                                 value={form.color}
@@ -3069,7 +3072,7 @@ export function ProductsManagerClient({
                                     ? "e.g. Blue, Single Line, Class 10"
                                     : "Optional"
                                 }
-                                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-emerald-600"
+                                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 outline-none focus:border-emerald-600"
                               />
                             </div>
                           </>
@@ -3077,16 +3080,11 @@ export function ProductsManagerClient({
                       </div>
 
                       {isHospitality && (
-                        <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3.5 space-y-2.5">
+                        <div className="rounded-lg border border-amber-200 bg-amber-50/70 p-3 space-y-2">
                           <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div>
-                              <p className="text-xs font-extrabold text-amber-900">
-                                Menu Portion / Fixed-Price Thali &amp; Combo Details
-                              </p>
-                              <p className="text-[11px] text-amber-700">
-                                Single plate price ya Fixed Thali combo contents set karein (NO cloth sizes)
-                              </p>
-                            </div>
+                            <span className="text-xs font-bold text-amber-900">
+                              Menu Portion / Thali &amp; Combo Details
+                            </span>
                             <div className="flex flex-wrap gap-1">
                               {["Fixed Thali", "Half Plate", "Full Plate", "1 Piece", "Combo Meal", "Single Cup"].map((preset) => (
                                 <button
@@ -3107,7 +3105,7 @@ export function ProductsManagerClient({
                                         : "plate",
                                     }))
                                   }
-                                  className={`rounded-lg border px-2 py-1 text-[10.5px] font-bold cursor-pointer ${
+                                  className={`rounded-md border px-2 py-0.5 text-[10.5px] font-semibold cursor-pointer ${
                                     form.packSize === preset
                                       ? "border-amber-600 bg-amber-600 text-white"
                                       : "border-amber-200 bg-white text-amber-900 hover:bg-amber-100"
@@ -3119,7 +3117,6 @@ export function ProductsManagerClient({
                             </div>
                           </div>
                           <div className="flex flex-wrap items-center gap-1">
-                            <span className="text-[10px] font-bold text-amber-800">Thali Quick Add:</span>
                             {["4 Chapati", "2 Butter Roti", "2 Sabzi", "Dal Fry", "Jeera Rice", "Papad & Salad", "Sweet", "Chaas"].map((item) => (
                               <button
                                 key={item}
@@ -3134,7 +3131,7 @@ export function ProductsManagerClient({
                                       : item,
                                   }))
                                 }
-                                className="rounded-md border border-amber-300 bg-white px-2 py-0.5 text-[10px] font-semibold text-amber-900 hover:bg-amber-100 cursor-pointer"
+                                className="rounded border border-amber-200 bg-white px-2 py-0.5 text-[10px] font-medium text-amber-900 hover:bg-amber-100 cursor-pointer"
                               >
                                 + {item}
                               </button>
@@ -3145,44 +3142,46 @@ export function ProductsManagerClient({
                             onChange={(e) =>
                               setForm((f) => ({ ...f, packSize: e.target.value }))
                             }
-                            placeholder="e.g. 4 Chapati + Dal Fry + 2 Sabzi + Jeera Rice + Salad or 1 Piece"
-                            className="w-full rounded-lg border border-amber-200 bg-white px-3 py-2 text-xs font-medium outline-none focus:border-amber-500"
+                            placeholder="e.g. 4 Chapati + Dal Fry + 2 Sabzi + Rice"
+                            className="w-full rounded-lg border border-amber-200 bg-white px-3 py-1.5 text-xs outline-none focus:border-amber-500"
                           />
                         </div>
                       )}
                     </div>
 
-                    {/* SECTION 2: Pricing, Profit & Rate Guardrails */}
-                    <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-2xs space-y-4">
-                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
-                        <div className="flex items-center gap-2">
-                          <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-emerald-600 text-[11px] font-extrabold text-white">
-                            2
-                          </span>
-                          <h3 className="text-sm font-extrabold text-slate-900">
-                            Pricing, Margin &amp; Rate Limits
-                          </h3>
+                    {/* Card 2: Pricing & GST Tax */}
+                    <div className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5 space-y-3.5 shadow-2xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                          Pricing &amp; GST Tax
+                        </h3>
+                        <div className="flex flex-wrap items-center gap-2">
+                          {(() => {
+                            const s = Number(form.sellingPrice) || 0;
+                            const m = Number(form.mrp) || 0;
+                            if (s > 0 && m > s) {
+                              const save = m - s;
+                              const pct = (save / m) * 100;
+                              return (
+                                <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 tabular-nums">
+                                  Saves {formatINR(save)} ({pct.toFixed(0)}% OFF)
+                                </span>
+                              );
+                            }
+                            return null;
+                          })()}
+                          {hsnAutoHint && (
+                            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700">
+                              {hsnAutoHint}
+                            </span>
+                          )}
                         </div>
-                        {(() => {
-                          const s = Number(form.sellingPrice) || 0;
-                          const m = Number(form.mrp) || 0;
-                          if (s > 0 && m > s) {
-                            const save = m - s;
-                            const pct = (save / m) * 100;
-                            return (
-                              <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700 tabular-nums">
-                                Customer Saves {formatINR(save)} ({pct.toFixed(0)}% OFF MRP)
-                              </span>
-                            );
-                          }
-                          return null;
-                        })()}
                       </div>
 
-                      <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
-                        <div className="rounded-xl border-2 border-emerald-200 bg-emerald-50/35 p-3">
-                          <label className="mb-1 block text-xs font-extrabold text-emerald-950">
-                            Selling Price (₹) <span className="text-rose-600">*</span>
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                        <div>
+                          <label className="mb-1 block text-xs font-semibold text-slate-700">
+                            Selling Price (₹) <span className="text-rose-500">*</span>
                           </label>
                           <input
                             type="number"
@@ -3212,12 +3211,12 @@ export function ProductsManagerClient({
                               });
                             }}
                             placeholder="e.g. 120"
-                            className="w-full rounded-lg border border-emerald-300 bg-white px-3 py-2 text-base font-extrabold text-slate-900 tabular-nums outline-none focus:border-emerald-600"
+                            className="w-full rounded-lg border border-emerald-300 bg-emerald-50/20 px-3 py-2 text-sm font-bold text-slate-900 tabular-nums outline-none focus:border-emerald-600 focus:bg-white"
                           />
                         </div>
 
-                        <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3">
-                          <label className="mb-1 block text-xs font-bold text-slate-700">
+                        <div>
+                          <label className="mb-1 block text-xs font-semibold text-slate-700">
                             MRP (₹)
                           </label>
                           <input
@@ -3228,14 +3227,14 @@ export function ProductsManagerClient({
                             onChange={(e) =>
                               setForm((f) => ({ ...f, mrp: e.target.value }))
                             }
-                            placeholder="e.g. 140"
-                            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-bold text-slate-900 tabular-nums outline-none focus:border-emerald-600"
+                            placeholder="Optional"
+                            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-900 tabular-nums outline-none focus:border-emerald-600"
                           />
                         </div>
 
-                        <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3">
-                          <label className="mb-1 block text-xs font-bold text-slate-700">
-                            Cost / Purchase (₹)
+                        <div>
+                          <label className="mb-1 block text-xs font-semibold text-slate-700">
+                            Cost Price (₹)
                           </label>
                           <input
                             type="number"
@@ -3245,88 +3244,31 @@ export function ProductsManagerClient({
                             onChange={(e) =>
                               setForm((f) => ({ ...f, costPrice: e.target.value }))
                             }
-                            placeholder="e.g. 95"
-                            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-bold text-slate-900 tabular-nums outline-none focus:border-emerald-600"
+                            placeholder="Optional"
+                            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-900 tabular-nums outline-none focus:border-emerald-600"
                           />
                         </div>
                       </div>
 
-                      <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                         <div>
-                          <label className="mb-1 block text-xs font-bold text-slate-700">
-                            Wholesale / B2B Price (₹){" "}
-                            <span className="font-normal text-slate-400">(Optional)</span>
-                          </label>
-                          <input
-                            type="number"
-                            min={0}
-                            step="0.01"
-                            value={form.wholesalePrice}
-                            onChange={(e) =>
-                              setForm((f) => ({ ...f, wholesalePrice: e.target.value }))
-                            }
-                            placeholder="Bulk rate — 1-tap apply in POS"
-                            className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-emerald-600"
-                          />
-                        </div>
-
-                        <div>
-                          <label className="mb-1 block text-xs font-bold text-slate-700">
-                            Minimum Selling Price (₹){" "}
-                            <span className="font-normal text-slate-400">(Optional)</span>
-                          </label>
-                          <input
-                            type="number"
-                            min={0}
-                            step="0.01"
-                            value={form.minSellingPrice}
-                            onChange={(e) =>
-                              setForm((f) => ({ ...f, minSellingPrice: e.target.value }))
-                            }
-                            placeholder="Floor price — blocks billing lower"
-                            className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-emerald-600"
-                          />
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* SECTION 3: HSN & GST Configuration */}
-                    <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-2xs space-y-3.5">
-                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
-                        <div className="flex items-center gap-2">
-                          <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-indigo-600 text-[11px] font-extrabold text-white">
-                            3
-                          </span>
-                          <h3 className="text-sm font-extrabold text-slate-900">
-                            HSN Code &amp; GST Tax
-                          </h3>
-                        </div>
-                        {hsnAutoHint && (
-                          <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800">
-                            {hsnAutoHint}
-                          </span>
-                        )}
-                      </div>
-
-                      <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
-                        <div>
-                          <label className="mb-1.5 block text-xs font-bold text-slate-700">
+                          <label className="mb-1 block text-xs font-semibold text-slate-700">
                             HSN Code
                           </label>
-                          <div className="flex gap-1.5">
+                          <div className="flex gap-1">
                             <input
                               value={form.hsnCode}
                               onChange={(e) => applyHsnAutoGst(e.target.value)}
-                              placeholder="e.g. 2106"
-                              className="min-w-0 flex-1 rounded-xl border border-slate-300 bg-white px-3 py-2.5 font-mono text-sm outline-none focus:border-emerald-600"
+                              placeholder="e.g. 4820"
+                              className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-2 font-mono text-xs outline-none focus:border-emerald-600"
                             />
                             <select
                               value=""
                               onChange={(e) => {
                                 if (e.target.value) applyHsnAutoGst(e.target.value);
                               }}
-                              className="max-w-[95px] rounded-xl border border-slate-300 bg-slate-50 px-2 py-2.5 text-xs font-semibold outline-none"
-                              title="Pick Indian HSN code to auto-fill GST"
+                              className="max-w-[78px] rounded-lg border border-slate-300 bg-slate-50 px-1.5 py-2 text-[11px] font-medium outline-none"
+                              title="Pick HSN code to auto-fill GST"
                             >
                               <option value="">List</option>
                               {HSN_GST_DIRECTORY.map((h) => (
@@ -3339,8 +3281,8 @@ export function ProductsManagerClient({
                         </div>
 
                         <div>
-                          <label className="mb-1.5 block text-xs font-bold text-slate-700">
-                            GST Rate (%)
+                          <label className="mb-1 block text-xs font-semibold text-slate-700">
+                            GST Slab (%)
                           </label>
                           <select
                             value={form.gstRate}
@@ -3358,19 +3300,19 @@ export function ProductsManagerClient({
                                     : f.gstType,
                               }));
                             }}
-                            className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-semibold outline-none focus:border-emerald-600"
+                            className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs font-medium text-slate-900 outline-none focus:border-emerald-600"
                           >
                             <option value="0">0% (Exempt)</option>
-                            <option value="3">3% (Precious / Jewellery)</option>
-                            <option value="5">5% (Essential / Apparel)</option>
-                            <option value="12">12% (Packaged / Dairy)</option>
-                            <option value="18">18% (Personal Care / Snacks)</option>
-                            <option value="28">28% (Aerated / Luxury)</option>
+                            <option value="3">3% (Jewellery)</option>
+                            <option value="5">5% GST</option>
+                            <option value="12">12% GST</option>
+                            <option value="18">18% GST</option>
+                            <option value="28">28% GST</option>
                           </select>
                         </div>
 
                         <div>
-                          <label className="mb-1.5 block text-xs font-bold text-slate-700">
+                          <label className="mb-1 block text-xs font-semibold text-slate-700">
                             GST Type
                           </label>
                           <select
@@ -3388,227 +3330,93 @@ export function ProductsManagerClient({
                                     : f.gstRate,
                               }));
                             }}
-                            className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-semibold outline-none focus:border-emerald-600"
+                            className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs font-medium text-slate-900 outline-none focus:border-emerald-600"
                           >
-                            <option value="INCLUSIVE">Inclusive of GST (MRP)</option>
-                            <option value="EXCLUSIVE">Exclusive (+GST extra)</option>
-                            <option value="EXEMPT">Exempt / Zero GST (0%)</option>
+                            <option value="INCLUSIVE">Inclusive of GST</option>
+                            <option value="EXCLUSIVE">Exclusive (+GST)</option>
+                            <option value="EXEMPT">Exempt (0%)</option>
                           </select>
                         </div>
                       </div>
 
-                      {(() => {
-                        const rate = Number(form.sellingPrice) || 0;
-                        const gst = form.gstType === "EXEMPT" ? 0 : Number(form.gstRate) || 0;
-                        if (rate <= 0) return null;
-                        const taxAmt =
-                          gst <= 0
-                            ? 0
-                            : form.gstType === "INCLUSIVE"
-                            ? rate - rate / (1 + gst / 100)
-                            : rate * (gst / 100);
-                        const baseAmt =
-                          form.gstType === "INCLUSIVE" ? rate - taxAmt : rate;
-                        const finalAmt =
-                          form.gstType === "INCLUSIVE" ? rate : rate + taxAmt;
-                        return (
-                          <div className="flex flex-wrap items-center gap-2 rounded-xl bg-indigo-50/70 border border-indigo-100 px-3 py-2 text-[11px] font-semibold text-indigo-900 tabular-nums">
-                            <Receipt className="h-3.5 w-3.5 text-indigo-600 shrink-0" />
-                            <span>
-                              Per {form.unit || "unit"} Tax Split: Base {formatINR(baseAmt)} + GST {formatINR(taxAmt)} ({gst}% {form.gstType}) = Final {formatINR(finalAmt)}
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                        <button
+                          type="button"
+                          onClick={() => setShowAdvancedPricing((v) => !v)}
+                          className="text-[11.5px] font-semibold text-emerald-700 hover:underline cursor-pointer"
+                        >
+                          {showAdvancedPricing
+                            ? "Hide Wholesale & Floor Rate"
+                            : "+ Add Wholesale & Min Selling Price (Optional)"}
+                        </button>
+                        {(() => {
+                          const rate = Number(form.sellingPrice) || 0;
+                          const gst = form.gstType === "EXEMPT" ? 0 : Number(form.gstRate) || 0;
+                          if (rate <= 0) return null;
+                          const taxAmt =
+                            gst <= 0
+                              ? 0
+                              : form.gstType === "INCLUSIVE"
+                              ? rate - rate / (1 + gst / 100)
+                              : rate * (gst / 100);
+                          const baseAmt =
+                            form.gstType === "INCLUSIVE" ? rate - taxAmt : rate;
+                          return (
+                            <span className="text-[11px] text-slate-500 tabular-nums">
+                              Base {formatINR(baseAmt)} + GST {formatINR(taxAmt)}
                             </span>
-                          </div>
-                        );
-                      })()}
-                    </div>
-                  </div>
-
-                  {/* RIGHT COLUMN (5 cols): Photo, Live POS Card Preview, Stock & Pack Breakup */}
-                  <div className="space-y-4 lg:col-span-5">
-                    {/* SECTION 4: Product Photo */}
-                    <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-2xs space-y-3.5">
-                      <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
-                        <div className="flex items-center gap-2">
-                          <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-sky-600 text-[11px] font-extrabold text-white">
-                            4
-                          </span>
-                          <h3 className="text-sm font-extrabold text-slate-900">
-                            Product Photo &amp; Live Card
-                          </h3>
-                        </div>
-                        {form.imageUrl && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setForm((f) => ({ ...f, imageUrl: "" }));
-                              setManualUrlDraft("");
-                              setImageNote(null);
-                            }}
-                            className="text-xs font-bold text-rose-600 hover:underline cursor-pointer"
-                          >
-                            Remove
-                          </button>
-                        )}
+                          );
+                        })()}
                       </div>
 
-                      <div className="flex items-start gap-3.5">
-                        <ProductThumb
-                          src={form.imageUrl}
-                          alt={form.name || "Product"}
-                          sizeClass="h-20 w-20 shrink-0"
-                          roundedClass="rounded-2xl"
-                        />
-                        <div className="min-w-0 flex-1 space-y-2">
-                          <div className="flex flex-wrap gap-1.5">
-                            <button
-                              type="button"
-                              disabled={imageBusy}
-                              onClick={() => void autoFindProductImage()}
-                              className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-2 text-xs font-bold text-white hover:bg-indigo-700 disabled:opacity-60 cursor-pointer"
-                            >
-                              {imageBusy ? (
-                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                              ) : (
-                                <Sparkles className="h-3.5 w-3.5" />
-                              )}
-                              Auto Find
-                            </button>
-
-                            <input
-                              ref={fileInputRef}
-                              type="file"
-                              accept="image/*"
-                              className="hidden"
-                              onChange={(e) => {
-                                const file = e.target.files?.[0] ?? null;
-                                void handleUploadImageFile(file);
-                                e.target.value = "";
-                              }}
-                            />
-                            <button
-                              type="button"
-                              disabled={imageBusy}
-                              onClick={() => fileInputRef.current?.click()}
-                              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-800 hover:bg-slate-100 disabled:opacity-60 cursor-pointer"
-                            >
-                              <Upload className="h-3.5 w-3.5 text-emerald-600" />
-                              Choose File
-                            </button>
-                          </div>
-
-                          <div className="flex gap-1.5">
-                            <div className="relative flex-1">
-                              <Link2 className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-400" />
-                              <input
-                                type="text"
-                                value={manualUrlDraft}
-                                onChange={(e) => setManualUrlDraft(e.target.value)}
-                                onKeyDown={(e) => {
-                                  if (e.key === "Enter") {
-                                    e.preventDefault();
-                                    void applyManualImageUrl();
-                                  }
-                                }}
-                                placeholder="Paste Image URL (https://...)"
-                                className="w-full rounded-xl border border-slate-300 bg-white py-2 pl-8 pr-2 text-xs outline-none focus:border-emerald-600"
-                              />
-                            </div>
-                            <button
-                              type="button"
-                              disabled={imageBusy}
-                              onClick={() => void applyManualImageUrl()}
-                              className="shrink-0 rounded-xl bg-slate-900 px-3 py-2 text-xs font-bold text-white hover:bg-slate-800 disabled:opacity-60 cursor-pointer"
-                            >
-                              Apply
-                            </button>
-                          </div>
-                        </div>
-                      </div>
-
-                      {imageCandidates.length > 1 && (
-                        <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                          <span className="text-[11px] font-semibold text-slate-500">
-                            Matches:
-                          </span>
-                          {imageCandidates.slice(0, 4).map((cand, idx) => (
-                            <button
-                              key={cand}
-                              type="button"
-                              onClick={() => void applyManualImageUrl(cand)}
-                              className={`rounded-xl border p-0.5 cursor-pointer transition ${
-                                form.imageUrl === cand
-                                  ? "border-emerald-600 ring-2 ring-emerald-200"
-                                  : "border-slate-200 hover:border-emerald-400"
-                              }`}
-                              title={`Use image option ${idx + 1}`}
-                            >
-                              <ProductThumb
-                                src={cand}
-                                alt={`Match ${idx + 1}`}
-                                sizeClass="h-10 w-10"
-                                roundedClass="rounded-lg"
-                              />
-                            </button>
-                          ))}
-                        </div>
-                      )}
-
-                      {imageNote && (
-                        <p className="text-xs font-semibold text-emerald-700">
-                          {imageNote}
-                        </p>
-                      )}
-
-                      {/* Live Mini POS Card Preview */}
-                      <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-                        <div className="mb-1.5 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
-                          POS Counter Preview
-                        </div>
-                        <div className="flex items-center justify-between gap-2.5 rounded-lg border border-slate-200 bg-white px-3 py-2">
-                          <div className="min-w-0">
-                            <div className="truncate text-xs font-bold text-slate-900">
-                              {form.name.trim() || "Product Name Preview"}
-                            </div>
-                            <div className="text-[11px] text-slate-500">
-                              {form.category}
-                              {form.packSize ? ` · ${form.packSize}` : ""}
-                              {Number(form.piecesPerPack) > 1
-                                ? ` · 1 ${form.unit} = ${Math.round(Number(form.piecesPerPack))} ${form.looseUnit || "pcs"}`
-                                : ""}
-                            </div>
-                          </div>
-                          <div className="shrink-0 text-right">
-                            <div className="text-xs font-extrabold text-emerald-700 tabular-nums">
-                              {formatINR(Number(form.sellingPrice) || 0)}
-                              <span className="font-semibold text-slate-500">
-                                /{form.unit || "pcs"}
-                              </span>
-                            </div>
-                            {Number(form.mrp) > (Number(form.sellingPrice) || 0) && (
-                              <div className="text-[10px] text-slate-400 line-through tabular-nums">
-                                MRP {formatINR(Number(form.mrp) || 0)}
-                              </div>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* SECTION 5: Stock, Low Alert & Expiry */}
-                    {!isHospitality && (
-                      <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-2xs space-y-3.5">
-                        <div className="flex items-center gap-2 border-b border-slate-100 pb-2.5">
-                          <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-amber-600 text-[11px] font-extrabold text-white">
-                            5
-                          </span>
-                          <h3 className="text-sm font-extrabold text-slate-900">
-                            Stock &amp; Expiry Alerts
-                          </h3>
-                        </div>
-
-                        <div className="grid grid-cols-2 gap-3">
+                      {showAdvancedPricing && (
+                        <div className="grid grid-cols-1 gap-3 border-t border-slate-100 pt-3 sm:grid-cols-2">
                           <div>
-                            <label className="mb-1.5 block text-xs font-bold text-slate-700">
+                            <label className="mb-1 block text-xs font-semibold text-slate-700">
+                              Wholesale / B2B Price (₹)
+                            </label>
+                            <input
+                              type="number"
+                              min={0}
+                              step="0.01"
+                              value={form.wholesalePrice}
+                              onChange={(e) =>
+                                setForm((f) => ({ ...f, wholesalePrice: e.target.value }))
+                              }
+                              placeholder="1-tap bulk rate in billing"
+                              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs outline-none focus:border-emerald-600"
+                            />
+                          </div>
+
+                          <div>
+                            <label className="mb-1 block text-xs font-semibold text-slate-700">
+                              Minimum Selling Price (₹)
+                            </label>
+                            <input
+                              type="number"
+                              min={0}
+                              step="0.01"
+                              value={form.minSellingPrice}
+                              onChange={(e) =>
+                                setForm((f) => ({ ...f, minSellingPrice: e.target.value }))
+                              }
+                              placeholder="Cannot bill lower than this"
+                              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs outline-none focus:border-emerald-600"
+                            />
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Card 3: Stock & Expiry */}
+                    {!isHospitality && (
+                      <div className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5 space-y-3 shadow-2xs">
+                        <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                          Inventory &amp; Alerts
+                        </h3>
+                        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                          <div>
+                            <label className="mb-1 block text-xs font-semibold text-slate-700">
                               Opening / Current Stock
                             </label>
                             <input
@@ -3619,12 +3427,12 @@ export function ProductsManagerClient({
                               onChange={(e) =>
                                 setForm((f) => ({ ...f, stockQty: e.target.value }))
                               }
-                              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-bold outline-none focus:border-emerald-600"
+                              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-900 outline-none focus:border-emerald-600"
                             />
                           </div>
 
                           <div>
-                            <label className="mb-1.5 block text-xs font-bold text-slate-700">
+                            <label className="mb-1 block text-xs font-semibold text-slate-700">
                               Low Stock Alert At
                             </label>
                             <input
@@ -3635,215 +3443,345 @@ export function ProductsManagerClient({
                                 setForm((f) => ({ ...f, lowStockAt: e.target.value }))
                               }
                               placeholder="e.g. 5"
-                              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-bold outline-none focus:border-emerald-600"
+                              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-900 outline-none focus:border-emerald-600"
                             />
                           </div>
-                        </div>
 
-                        {(feat.hasExpiryBatch || isGrocery || form.expiryDate) && (
-                          <div>
-                            <label className="mb-1.5 block text-xs font-bold text-slate-700">
-                              Expiry Date{" "}
-                              <span className="font-normal text-slate-400">(Optional)</span>
-                            </label>
-                            <input
-                              type="date"
-                              value={form.expiryDate}
-                              onChange={(e) =>
-                                setForm((f) => ({ ...f, expiryDate: e.target.value }))
-                              }
-                              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-emerald-600"
-                            />
-                          </div>
-                        )}
-
-                        {feat.hasLooseWeight && (
-                          <label className="flex items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 cursor-pointer text-xs font-semibold text-slate-700 hover:bg-slate-100/70">
-                            <input
-                              type="checkbox"
-                              checked={form.allowDecimalQty}
-                              onChange={(e) =>
-                                setForm((f) => ({
-                                  ...f,
-                                  allowDecimalQty: e.target.checked,
-                                }))
-                              }
-                              className="h-4 w-4 rounded accent-emerald-600"
-                            />
-                            Allow Decimal / Loose Weight Qty (e.g., 0.25 kg, 0.5 kg)
-                          </label>
-                        )}
-                      </div>
-                    )}
-
-                    {/* SECTION 6: Multi-Pack / Box to Single Loose Piece Breakup */}
-                    {!isHospitality && (
-                      <div className="rounded-2xl border border-indigo-200 bg-gradient-to-br from-indigo-50/60 via-white to-sky-50/40 p-4 sm:p-5 shadow-2xs space-y-3.5">
-                        <div className="flex items-start justify-between gap-2 border-b border-indigo-100 pb-2.5">
-                          <div className="flex items-center gap-2">
-                            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-indigo-700 text-[11px] font-extrabold text-white">
-                              6
-                            </span>
-                            <div>
-                              <h3 className="text-sm font-extrabold text-indigo-950">
-                                Pack ↔ Loose Piece Breakup
-                              </h3>
-                              <p className="text-[11px] text-slate-600">
-                                Sell full {form.unit || "pack"} or individual loose units from one stock
-                              </p>
+                          {(feat.hasExpiryBatch || isGrocery || form.expiryDate) && (
+                            <div className="col-span-2 sm:col-span-1">
+                              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                                Expiry Date (Optional)
+                              </label>
+                              <input
+                                type="date"
+                                value={form.expiryDate}
+                                onChange={(e) =>
+                                  setForm((f) => ({ ...f, expiryDate: e.target.value }))
+                                }
+                                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs outline-none focus:border-emerald-600"
+                              />
                             </div>
-                          </div>
-                          {Number(form.piecesPerPack) > 1 && (
-                            <span className="shrink-0 rounded-full bg-indigo-100 px-2.5 py-0.5 text-[11px] font-extrabold text-indigo-800">
-                              1 {form.unit || "pack"} = {Math.round(Number(form.piecesPerPack))} {form.looseUnit || "pcs"}
-                            </span>
                           )}
                         </div>
 
-                        <div className="grid grid-cols-2 gap-3">
-                          <div>
-                            <label className="mb-1 block text-xs font-bold text-slate-700">
-                              Pieces per {form.unit || "Pack"}
-                            </label>
-                            <input
-                              type="number"
-                              min={0}
-                              step={1}
-                              value={form.piecesPerPack}
-                              onChange={(e) => {
-                                const val = e.target.value;
-                                const count = Math.round(Number(val));
-                                const sellNum = Number(form.sellingPrice) || 0;
-                                setForm((f) => ({
-                                  ...f,
-                                  piecesPerPack: val,
-                                  ...(count > 1 && sellNum > 0
-                                    ? {
-                                        loosePrice: String(
-                                          Number((sellNum / count).toFixed(2))
-                                        ),
-                                      }
-                                    : {}),
-                                }));
-                              }}
-                              placeholder="e.g. 4, 6, 12"
-                              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold outline-none focus:border-indigo-500"
-                            />
+                        {(feat.hasLooseWeight || feat.enableRecipes) && (
+                          <div className="flex flex-wrap gap-3 pt-1">
+                            {feat.hasLooseWeight && (
+                              <label className="flex items-center gap-2 cursor-pointer text-xs text-slate-600">
+                                <input
+                                  type="checkbox"
+                                  checked={form.allowDecimalQty}
+                                  onChange={(e) =>
+                                    setForm((f) => ({
+                                      ...f,
+                                      allowDecimalQty: e.target.checked,
+                                    }))
+                                  }
+                                  className="h-4 w-4 rounded accent-emerald-600"
+                                />
+                                Allow decimal weight qty (e.g. 0.25 kg)
+                              </label>
+                            )}
+                            {feat.enableRecipes && (
+                              <label className="flex items-center gap-2 cursor-pointer text-xs text-slate-600">
+                                <input
+                                  type="checkbox"
+                                  checked={form.isRawMaterial}
+                                  onChange={(e) =>
+                                    setForm((f) => ({
+                                      ...f,
+                                      isRawMaterial: e.target.checked,
+                                    }))
+                                  }
+                                  className="h-4 w-4 rounded accent-teal-600"
+                                />
+                                Raw material ingredient (Recipe / BOM)
+                              </label>
+                            )}
                           </div>
-
-                          <div>
-                            <label className="mb-1 block text-xs font-bold text-slate-700">
-                              Single Unit Label
-                            </label>
-                            <input
-                              value={form.looseUnit}
-                              onChange={(e) =>
-                                setForm((f) => ({ ...f, looseUnit: e.target.value }))
-                              }
-                              placeholder="pcs / unit / strip"
-                              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-indigo-500"
-                            />
-                          </div>
-
-                          <div>
-                            <label className="mb-1 block text-xs font-bold text-slate-700">
-                              Single Unit Price (₹)
-                            </label>
-                            <input
-                              type="number"
-                              min={0}
-                              step="0.01"
-                              value={form.loosePrice}
-                              onChange={(e) =>
-                                setForm((f) => ({ ...f, loosePrice: e.target.value }))
-                              }
-                              placeholder="Auto / Manual"
-                              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-bold outline-none focus:border-indigo-500"
-                            />
-                          </div>
-
-                          <div>
-                            <label className="mb-1 block text-xs font-bold text-slate-700">
-                              Single Unit Barcode
-                            </label>
-                            <div className="flex gap-1">
-                              <input
-                                value={form.looseBarcode}
-                                onChange={(e) =>
-                                  setForm((f) => ({ ...f, looseBarcode: e.target.value }))
-                                }
-                                placeholder="Scan or Gen"
-                                className="min-w-0 flex-1 rounded-xl border border-slate-300 bg-white px-2.5 py-2 font-mono text-xs outline-none focus:border-indigo-500"
-                              />
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setForm((f) => ({
-                                    ...f,
-                                    looseBarcode: generateBarcodeValue("891"),
-                                  }))
-                                }
-                                className="shrink-0 rounded-xl border border-indigo-300 bg-indigo-100 px-2.5 py-2 text-[11px] font-bold text-indigo-800 hover:bg-indigo-200 cursor-pointer"
-                                title="Generate single-piece barcode"
-                              >
-                                Gen
-                              </button>
-                            </div>
-                          </div>
-                        </div>
+                        )}
                       </div>
                     )}
+                  </div>
 
-                    {feat.enableRecipes && (
-                      <label className="flex items-center gap-2.5 rounded-2xl border border-teal-200 bg-teal-50/60 px-4 py-3 cursor-pointer text-xs font-semibold text-slate-800">
-                        <input
-                          type="checkbox"
-                          checked={form.isRawMaterial}
-                          onChange={(e) =>
-                            setForm((f) => ({
-                              ...f,
-                              isRawMaterial: e.target.checked,
-                            }))
-                          }
-                          className="h-4 w-4 rounded accent-teal-600"
+                  {/* SIDEBAR COLUMN (4 cols): Photo & Pack Breakup */}
+                  <div className="space-y-4 lg:col-span-4">
+                    {/* Product Image */}
+                    <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3 shadow-2xs">
+                      <div className="flex items-center justify-between">
+                        <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                          Product Photo
+                        </h3>
+                        {form.imageUrl && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setForm((f) => ({ ...f, imageUrl: "" }));
+                              setManualUrlDraft("");
+                              setImageNote(null);
+                            }}
+                            className="text-[11px] font-semibold text-rose-600 hover:underline cursor-pointer"
+                          >
+                            Remove
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="flex items-center justify-center rounded-xl border border-dashed border-slate-200 bg-slate-50 p-4">
+                        <ProductThumb
+                          src={form.imageUrl}
+                          alt={form.name || "Product"}
+                          sizeClass="h-24 w-24"
+                          roundedClass="rounded-xl"
                         />
-                        Raw Material / Consumable Ingredient (for Recipe / BOM auto-deduction)
-                      </label>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <input
+                          ref={fileInputRef}
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={(e) => {
+                            const file = e.target.files?.[0] ?? null;
+                            void handleUploadImageFile(file);
+                            e.target.value = "";
+                          }}
+                        />
+                        <button
+                          type="button"
+                          disabled={imageBusy}
+                          onClick={() => fileInputRef.current?.click()}
+                          className="inline-flex items-center justify-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60 cursor-pointer"
+                        >
+                          <Upload className="h-3.5 w-3.5 text-emerald-600" />
+                          Upload
+                        </button>
+                        <button
+                          type="button"
+                          disabled={imageBusy}
+                          onClick={() => void autoFindProductImage()}
+                          className="inline-flex items-center justify-center gap-1 rounded-lg bg-slate-900 px-2.5 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-60 cursor-pointer"
+                        >
+                          {imageBusy ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Sparkles className="h-3.5 w-3.5 text-emerald-400" />
+                          )}
+                          Auto Find
+                        </button>
+                      </div>
+
+                      <div className="flex gap-1">
+                        <input
+                          type="text"
+                          value={manualUrlDraft}
+                          onChange={(e) => setManualUrlDraft(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.preventDefault();
+                              void applyManualImageUrl();
+                            }
+                          }}
+                          placeholder="Or paste image URL..."
+                          className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] outline-none focus:border-emerald-600"
+                        />
+                        <button
+                          type="button"
+                          disabled={imageBusy}
+                          onClick={() => void applyManualImageUrl()}
+                          className="shrink-0 rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-60 cursor-pointer"
+                        >
+                          Set
+                        </button>
+                      </div>
+
+                      {imageCandidates.length > 1 && (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {imageCandidates.slice(0, 4).map((cand, idx) => (
+                            <button
+                              key={cand}
+                              type="button"
+                              onClick={() => void applyManualImageUrl(cand)}
+                              className={`rounded-lg border p-0.5 cursor-pointer ${
+                                form.imageUrl === cand
+                                  ? "border-emerald-600 ring-1 ring-emerald-300"
+                                  : "border-slate-200 hover:border-slate-400"
+                              }`}
+                              title={`Option ${idx + 1}`}
+                            >
+                              <ProductThumb
+                                src={cand}
+                                alt={`Match ${idx + 1}`}
+                                sizeClass="h-9 w-9"
+                                roundedClass="rounded-md"
+                              />
+                            </button>
+                          ))}
+                        </div>
+                      )}
+
+                      {imageNote && (
+                        <p className="text-[11px] font-medium text-emerald-700">
+                          {imageNote}
+                        </p>
+                      )}
+                    </div>
+
+                    {/* Pack to Single Loose Piece Toggle Card */}
+                    {!isHospitality && (
+                      <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3 shadow-2xs">
+                        <label className="flex items-start justify-between gap-2 cursor-pointer">
+                          <div>
+                            <div className="text-xs font-bold text-slate-800">
+                              Sell Loose Single Pieces
+                            </div>
+                            <p className="text-[11px] text-slate-500">
+                              Split 1 {form.unit || "pack"} into single units automatically
+                            </p>
+                          </div>
+                          <input
+                            type="checkbox"
+                            checked={showPackBreakup}
+                            onChange={(e) => setShowPackBreakup(e.target.checked)}
+                            className="mt-0.5 h-4 w-4 rounded accent-emerald-600 cursor-pointer"
+                          />
+                        </label>
+
+                        {showPackBreakup && (
+                          <div className="space-y-2.5 border-t border-slate-100 pt-3">
+                            {Number(form.piecesPerPack) > 1 && (
+                              <div className="rounded-lg bg-emerald-50 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-800 text-center">
+                                1 {form.unit || "pack"} = {Math.round(Number(form.piecesPerPack))} {form.looseUnit || "pcs"}
+                              </div>
+                            )}
+                            <div className="grid grid-cols-2 gap-2">
+                              <div>
+                                <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+                                  Qty per {form.unit || "Pack"}
+                                </label>
+                                <input
+                                  type="number"
+                                  min={0}
+                                  step={1}
+                                  value={form.piecesPerPack}
+                                  onChange={(e) => {
+                                    const val = e.target.value;
+                                    const count = Math.round(Number(val));
+                                    const sellNum = Number(form.sellingPrice) || 0;
+                                    setForm((f) => ({
+                                      ...f,
+                                      piecesPerPack: val,
+                                      ...(count > 1 && sellNum > 0
+                                        ? {
+                                            loosePrice: String(
+                                              Number((sellNum / count).toFixed(2))
+                                            ),
+                                          }
+                                        : {}),
+                                    }));
+                                  }}
+                                  placeholder="e.g. 10, 500"
+                                  className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold outline-none focus:border-emerald-600"
+                                />
+                              </div>
+
+                              <div>
+                                <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+                                  Loose Unit
+                                </label>
+                                <input
+                                  value={form.looseUnit}
+                                  onChange={(e) =>
+                                    setForm((f) => ({ ...f, looseUnit: e.target.value }))
+                                  }
+                                  placeholder="pcs / sheet"
+                                  className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs outline-none focus:border-emerald-600"
+                                />
+                              </div>
+                            </div>
+
+                            <div>
+                              <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+                                Single Unit Rate (₹)
+                              </label>
+                              <input
+                                type="number"
+                                min={0}
+                                step="0.01"
+                                value={form.loosePrice}
+                                onChange={(e) =>
+                                  setForm((f) => ({ ...f, loosePrice: e.target.value }))
+                                }
+                                placeholder="Auto / Manual"
+                                className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-bold outline-none focus:border-emerald-600"
+                              />
+                            </div>
+
+                            <div>
+                              <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+                                Loose Item Barcode
+                              </label>
+                              <div className="flex gap-1">
+                                <input
+                                  value={form.looseBarcode}
+                                  onChange={(e) =>
+                                    setForm((f) => ({ ...f, looseBarcode: e.target.value }))
+                                  }
+                                  placeholder="Scan or Gen"
+                                  className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-2 py-1.5 font-mono text-[11px] outline-none focus:border-emerald-600"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setForm((f) => ({
+                                      ...f,
+                                      looseBarcode: generateBarcodeValue("891"),
+                                    }))
+                                  }
+                                  className="shrink-0 rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                                  title="Generate loose barcode"
+                                >
+                                  Gen
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        )}
+                      </div>
                     )}
                   </div>
                 </div>
               </div>
 
-              {/* Sticky Action Footer */}
-              <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-white px-5 py-3.5 sm:px-6">
+              {/* Clean Sticky Footer */}
+              <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-white px-5 py-3 sm:px-6">
                 <div className="text-xs text-slate-500">
                   {Number(form.minSellingPrice) > 0 &&
                   Number(form.sellingPrice) > 0 &&
                   Number(form.minSellingPrice) > Number(form.sellingPrice) ? (
-                    <span className="font-bold text-rose-600">
-                      Warning: Minimum Selling Price cannot exceed Selling Price.
+                    <span className="font-semibold text-rose-600">
+                      Minimum Selling Price cannot exceed Selling Price
                     </span>
                   ) : (
                     <span>
-                      Unit: <strong className="text-slate-700">{form.unit || "pcs"}</strong> · GST:{" "}
-                      <strong className="text-slate-700">
-                        {form.gstType === "EXEMPT" ? "0% Exempt" : `${form.gstRate}% ${form.gstType}`}
-                      </strong>
+                      {form.category} · <strong className="text-slate-700">{form.unit || "pcs"}</strong> ·{" "}
+                      {form.gstType === "EXEMPT" ? "0% Exempt" : `${form.gstRate}% ${form.gstType}`}
                     </span>
                   )}
                 </div>
-                <div className="flex items-center gap-2.5">
+                <div className="flex items-center gap-2">
                   <button
                     type="button"
                     onClick={() => setModalOpen(false)}
-                    className="rounded-xl border border-slate-300 bg-white px-5 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                    className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
                     disabled={saving}
-                    className="rounded-xl bg-emerald-600 px-6 py-2.5 text-xs font-extrabold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-60 cursor-pointer"
+                    className="rounded-lg bg-emerald-600 px-5 py-2 text-xs font-bold text-white shadow-2xs hover:bg-emerald-700 disabled:opacity-60 cursor-pointer"
                   >
                     {saving
                       ? "Saving..."
