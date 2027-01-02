@@ -3,6 +3,7 @@ import { hydrateStoreCategoryFeatures } from "@/lib/business-categories-server";
 import { ensureOfflineSyncTable } from "@/lib/offline-sync-server";
 import { prisma } from "@/lib/prisma";
 import { serializeInvoice, serializeProduct } from "@/lib/serializers";
+import { parseProductModifiersAndMeta } from "@/lib/hsn-gst";
 import { isServiceUnit } from "@/lib/categories";
 import {
   dispatchStoreMessage,
@@ -26,7 +27,9 @@ export interface CheckoutItemInput {
   hsnCode?: string;
   unitPrice?: number;
   gstRate?: number;
+  gstType?: "INCLUSIVE" | "EXCLUSIVE" | "EXEMPT";
   qty: number;
+  stockQtyDeduction?: number;
   discountPct?: number;
 }
 
@@ -176,9 +179,25 @@ export async function executeInvoiceCreation(params: {
         ? Math.max(0.001, Number(rawQty.toFixed(3)))
         : Math.max(1, Math.floor(rawQty));
 
+      const productMeta = product
+        ? parseProductModifiersAndMeta(product.modifiersJson).meta
+        : {};
+      const piecesPerPack =
+        productMeta.piecesPerPack && productMeta.piecesPerPack > 1
+          ? productMeta.piecesPerPack
+          : 0;
+      const requestedStockDeduction = Number(item.stockQtyDeduction ?? 0);
+      const stockDeduction =
+        requestedStockDeduction > 0
+          ? Number(requestedStockDeduction.toFixed(3))
+          : qty;
+      const isLooseFraction =
+        piecesPerPack > 0 &&
+        Math.abs(stockDeduction - qty) > 0.0001;
+
       if (product && !isEstimate && !isServiceProduct) {
         const availableStock = Number(product.stockQty);
-        if (!skipAutoMessaging && (availableStock <= 0 || qty > availableStock)) {
+        if (!skipAutoMessaging && (availableStock <= 0 || stockDeduction > availableStock)) {
           throw new Error(
             `INSUFFICIENT_STOCK:${product.name} (${availableStock} ${product.unit} available)`
           );
@@ -190,19 +209,31 @@ export async function executeInvoiceCreation(params: {
         Math.max(0, Number(item.discountPct ?? 0) || 0)
       );
       const unitPrice =
-        typeof item.unitPrice === "number" && item.unitPrice > 0
+        typeof item.unitPrice === "number" && item.unitPrice >= 0
           ? Number(item.unitPrice)
           : product
           ? Number(product.sellingPrice)
           : 0;
-      const mrp = product ? Math.max(unitPrice, Number(product.mrp)) : unitPrice;
-      const costPrice = product ? Number(product.costPrice) : 0;
+      const baseMrp = product
+        ? isLooseFraction
+          ? Number((Number(product.mrp) / piecesPerPack).toFixed(2))
+          : Number(product.mrp)
+        : unitPrice;
+      const mrp = Math.max(unitPrice, baseMrp);
+      const costPrice = product
+        ? isLooseFraction
+          ? Number((Number(product.costPrice) / piecesPerPack).toFixed(2))
+          : Number(product.costPrice)
+        : 0;
+      const effGstType = item.gstType ?? productMeta.gstType;
       const requestedGst =
         item.gstRate !== undefined && item.gstRate !== null
           ? Math.min(28, Math.max(0, Number(item.gstRate) || 0))
           : null;
       const gstRate =
-        requestedGst !== null
+        effGstType === "EXEMPT"
+          ? 0
+          : requestedGst !== null
           ? requestedGst
           : store.gstEnabled && product
           ? Number(product.gstRate)
@@ -215,7 +246,10 @@ export async function executeInvoiceCreation(params: {
       let lineTotal = discountedLine;
 
       if (gstRate > 0) {
-        if (store.taxInclusive) {
+        const useInclusive =
+          effGstType === "INCLUSIVE" ||
+          (effGstType !== "EXCLUSIVE" && store.taxInclusive);
+        if (useInclusive) {
           lineTax = discountedLine - discountedLine / (1 + gstRate / 100);
           lineTotal = discountedLine;
         } else {
@@ -233,10 +267,11 @@ export async function executeInvoiceCreation(params: {
         barcode: product?.barcode ?? null,
         size: product?.size ?? null,
         color: product?.color ?? null,
-        unit: product?.unit ?? (item.unit?.trim() || "pcs"),
+        unit: item.unit?.trim() || product?.unit || "pcs",
         packSize: product?.packSize ?? null,
         hsnCode: product?.hsnCode ?? (item.hsnCode?.trim() || store.defaultHsn || null),
         qty,
+        stockDeduction,
         costPrice,
         mrp,
         unitPrice,
@@ -364,7 +399,7 @@ export async function executeInvoiceCreation(params: {
         if (!item.product) continue;
         soldQuantities.set(
           item.product.id,
-          (soldQuantities.get(item.product.id) ?? 0) + item.qty
+          (soldQuantities.get(item.product.id) ?? 0) + item.stockDeduction
         );
         if (isServiceUnit(item.product.unit)) {
           continue;
@@ -372,7 +407,7 @@ export async function executeInvoiceCreation(params: {
         const currentQty = Number(item.product.stockQty);
         const nextStock = Math.max(
           0,
-          Number((currentQty - item.qty).toFixed(3))
+          Number((currentQty - item.stockDeduction).toFixed(3))
         );
         const updatedProd = await tx.product.update({
           where: { id: item.product.id },
@@ -385,7 +420,7 @@ export async function executeInvoiceCreation(params: {
             storeId,
             productId: item.product.id,
             type: "SALE",
-            qtyDelta: -item.qty,
+            qtyDelta: -item.stockDeduction,
             balanceAfter: nextStock,
             reference: invoiceNo,
             note: `Sold to ${customerName}`,

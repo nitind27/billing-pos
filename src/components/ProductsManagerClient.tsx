@@ -37,6 +37,11 @@ import {
   normalizeCustomUnits,
   resolveStoreCategoryMeta,
 } from "@/lib/categories";
+import {
+  HSN_GST_DIRECTORY,
+  lookupGstFromHsn,
+  type ProductGstType,
+} from "@/lib/hsn-gst";
 import { formatDateTime, formatINR, generateBarcodeValue } from "@/lib/format";
 import { downloadStockCsv } from "@/lib/stock-export";
 import { playScanBeep } from "@/lib/sound";
@@ -379,6 +384,9 @@ export function ProductsManagerClient({
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [serverDuplicateMatches, setServerDuplicateMatches] = useState<ProductDTO[]>([]);
+  const [duplicateNameCanOverride, setDuplicateNameCanOverride] = useState(false);
+  const [hsnAutoHint, setHsnAutoHint] = useState<string | null>(null);
   const [imageBusy, setImageBusy] = useState(false);
   const [imageNote, setImageNote] = useState<string | null>(null);
   const [manualUrlDraft, setManualUrlDraft] = useState("");
@@ -474,9 +482,69 @@ export function ProductsManagerClient({
     mrp: "",
     sellingPrice: "",
     gstRate: store.gstEnabled ? String(catMeta.defaultGstRate) : "0",
+    gstType: (store.gstEnabled ? "INCLUSIVE" : "EXEMPT") as ProductGstType,
+    wholesalePrice: "",
+    minSellingPrice: "",
+    piecesPerPack: "",
+    looseUnit: "pcs",
+    loosePrice: "",
+    looseBarcode: "",
     stockQty: feat.isServiceIndustry ? "999" : "20",
     lowStockAt: feat.isServiceIndustry ? "0" : "5",
   });
+
+  const liveDuplicateMatches = useMemo(() => {
+    if (!modalOpen || editingProduct) return serverDuplicateMatches;
+    const nq = form.name.trim().toLowerCase();
+    const bq = form.barcode.trim().toLowerCase();
+    const pool = [...displayedProducts];
+    const seenIds = new Set(pool.map((p) => p.id));
+    for (const sp of offlineSync?.snapshot?.products ?? []) {
+      if (!seenIds.has(sp.id)) {
+        seenIds.add(sp.id);
+        pool.push(sp);
+      }
+    }
+    const localHits = pool.filter((p) => {
+      if (bq && bq.length >= 3) {
+        if (
+          p.barcode.toLowerCase() === bq ||
+          (p.looseBarcode && p.looseBarcode.toLowerCase() === bq)
+        ) {
+          return true;
+        }
+      }
+      if (nq && nq.length >= 3) {
+        return p.name.toLowerCase().includes(nq) || nq.includes(p.name.toLowerCase());
+      }
+      return false;
+    });
+    const combined = [...serverDuplicateMatches];
+    const seenOut = new Set(combined.map((p) => p.id));
+    for (const h of localHits) {
+      if (!seenOut.has(h.id)) {
+        seenOut.add(h.id);
+        combined.push(h);
+      }
+    }
+    return combined.slice(0, 6);
+  }, [modalOpen, editingProduct, form.name, form.barcode, displayedProducts, offlineSync?.snapshot?.products, serverDuplicateMatches]);
+
+  function applyHsnAutoGst(rawHsn: string) {
+    const hit = lookupGstFromHsn(rawHsn);
+    if (hit) {
+      setForm((f) => ({
+        ...f,
+        hsnCode: rawHsn,
+        gstRate: String(hit.gstRate),
+        gstType: hit.gstRate === 0 ? "EXEMPT" : f.gstType === "EXEMPT" ? "INCLUSIVE" : f.gstType,
+      }));
+      setHsnAutoHint(`Auto-set ${hit.gstRate}% GST (${hit.description})`);
+    } else {
+      setForm((f) => ({ ...f, hsnCode: rawHsn }));
+      setHsnAutoHint(null);
+    }
+  }
 
   const fetchProductsPage = useCallback(
     async (opts: {
@@ -735,6 +803,13 @@ export function ProductsManagerClient({
         mrp: sug?.mrp ? String(sug.mrp) : "",
         sellingPrice: sug?.mrp ? String(sug.mrp) : "",
         gstRate: String(sug?.gstRate ?? catMeta.defaultGstRate),
+        gstType: ((sug?.gstRate ?? catMeta.defaultGstRate) === 0 ? "EXEMPT" : "INCLUSIVE") as ProductGstType,
+        wholesalePrice: "",
+        minSellingPrice: "",
+        piecesPerPack: "",
+        looseUnit: "pcs",
+        loosePrice: "",
+        looseBarcode: "",
         stockQty: String(ev.payload.initialStockQty || 20),
         lowStockAt: "5",
       });
@@ -751,6 +826,9 @@ export function ProductsManagerClient({
     const newBarcode = generateBarcodeValue(feat.barcodePrefix || "890");
     setEditingProduct(null);
     setFormError(null);
+    setServerDuplicateMatches([]);
+    setDuplicateNameCanOverride(false);
+    setHsnAutoHint(null);
     setLookupBanner(null);
     setImageNote(null);
     setManualUrlDraft("");
@@ -781,6 +859,13 @@ export function ProductsManagerClient({
       mrp: "",
       sellingPrice: "",
       gstRate: store.gstEnabled ? String(catMeta.defaultGstRate) : "0",
+      gstType: (store.gstEnabled ? "INCLUSIVE" : "EXEMPT") as ProductGstType,
+      wholesalePrice: "",
+      minSellingPrice: "",
+      piecesPerPack: "",
+      looseUnit: "pcs",
+      loosePrice: "",
+      looseBarcode: "",
       stockQty: feat.isServiceIndustry ? "999" : "20",
       lowStockAt: feat.isServiceIndustry ? "0" : "5",
     });
@@ -794,6 +879,9 @@ export function ProductsManagerClient({
   function openEditModal(p: ProductDTO) {
     setEditingProduct(p);
     setFormError(null);
+    setServerDuplicateMatches([]);
+    setDuplicateNameCanOverride(false);
+    setHsnAutoHint(null);
     setLookupBanner(null);
     setImageNote(null);
     setManualUrlDraft(p.imageUrl || "");
@@ -819,6 +907,23 @@ export function ProductsManagerClient({
       mrp: String(p.mrp),
       sellingPrice: String(p.sellingPrice),
       gstRate: String(p.gstRate),
+      gstType: (p.gstType ?? (p.gstRate === 0 ? "EXEMPT" : "INCLUSIVE")) as ProductGstType,
+      wholesalePrice:
+        p.wholesalePrice !== undefined && p.wholesalePrice !== null
+          ? String(p.wholesalePrice)
+          : "",
+      minSellingPrice:
+        p.minSellingPrice !== undefined && p.minSellingPrice !== null
+          ? String(p.minSellingPrice)
+          : "",
+      piecesPerPack:
+        p.piecesPerPack && p.piecesPerPack > 1 ? String(p.piecesPerPack) : "",
+      looseUnit: p.looseUnit || "pcs",
+      loosePrice:
+        p.loosePrice !== undefined && p.loosePrice !== null
+          ? String(p.loosePrice)
+          : "",
+      looseBarcode: p.looseBarcode || "",
       stockQty: String(p.stockQty),
       lowStockAt: String(p.lowStockAt),
     });
@@ -860,6 +965,23 @@ export function ProductsManagerClient({
       mrp: String(p.mrp),
       sellingPrice: String(p.sellingPrice),
       gstRate: String(p.gstRate),
+      gstType: (p.gstType ?? (p.gstRate === 0 ? "EXEMPT" : "INCLUSIVE")) as ProductGstType,
+      wholesalePrice:
+        p.wholesalePrice !== undefined && p.wholesalePrice !== null
+          ? String(p.wholesalePrice)
+          : "",
+      minSellingPrice:
+        p.minSellingPrice !== undefined && p.minSellingPrice !== null
+          ? String(p.minSellingPrice)
+          : "",
+      piecesPerPack:
+        p.piecesPerPack && p.piecesPerPack > 1 ? String(p.piecesPerPack) : "",
+      looseUnit: p.looseUnit || "pcs",
+      loosePrice:
+        p.loosePrice !== undefined && p.loosePrice !== null
+          ? String(p.loosePrice)
+          : "",
+      looseBarcode: "",
       stockQty: String(p.stockQty),
       lowStockAt: String(p.lowStockAt),
     });
@@ -1206,6 +1328,13 @@ export function ProductsManagerClient({
         gstRate: String(
           sug?.gstRate ?? (store.gstEnabled ? catMeta.defaultGstRate : 0)
         ),
+        gstType: ((sug?.gstRate ?? (store.gstEnabled ? catMeta.defaultGstRate : 0)) === 0 ? "EXEMPT" : "INCLUSIVE") as ProductGstType,
+        wholesalePrice: "",
+        minSellingPrice: "",
+        piecesPerPack: "",
+        looseUnit: "pcs",
+        loosePrice: "",
+        looseBarcode: "",
         stockQty: feat.isServiceIndustry ? "999" : "20",
         lowStockAt: feat.isServiceIndustry ? "0" : "5",
       });
@@ -1288,17 +1417,54 @@ export function ProductsManagerClient({
     return () => clearTimeout(t);
   }, [modalOpen, editingProduct]);
 
-  async function handleSave(e: React.FormEvent) {
+  async function handleSave(e: React.FormEvent, forceAllowDuplicateName = false) {
     e.preventDefault();
     setFormError(null);
+    setDuplicateNameCanOverride(false);
+    const sellNum = Number(form.sellingPrice);
+    const mrpNum = form.mrp.trim() ? Number(form.mrp) : sellNum;
+    const minSellNum = form.minSellingPrice.trim() ? Number(form.minSellingPrice) : null;
+    const wholesaleNum = form.wholesalePrice.trim() ? Number(form.wholesalePrice) : null;
+    const piecesNum = form.piecesPerPack.trim() ? Math.round(Number(form.piecesPerPack)) : null;
+    const loosePriceNum = form.loosePrice.trim()
+      ? Number(form.loosePrice)
+      : piecesNum && piecesNum > 1 && sellNum > 0
+      ? Number((sellNum / piecesNum).toFixed(2))
+      : null;
+
+    if (!Number.isFinite(sellNum) || sellNum < 0) {
+      setFormError("Selling price must be 0 or greater.");
+      return;
+    }
+    if (form.mrp.trim() && Number.isFinite(mrpNum) && mrpNum > 0 && sellNum > mrpNum) {
+      setFormError(`Selling Price (₹${sellNum}) cannot be higher than MRP (₹${mrpNum}).`);
+      return;
+    }
+    if (minSellNum !== null && (!Number.isFinite(minSellNum) || minSellNum < 0 || minSellNum > sellNum)) {
+      setFormError(`Minimum Selling Price must be between ₹0 and Selling Price (₹${sellNum}).`);
+      return;
+    }
+    if (wholesaleNum !== null && (!Number.isFinite(wholesaleNum) || wholesaleNum < 0)) {
+      setFormError("Wholesale price must be 0 or greater.");
+      return;
+    }
+
     setSaving(true);
     const payload = {
       ...form,
       expiryDate: form.expiryDate || null,
       costPrice: Number(form.costPrice) || 0,
-      mrp: Number(form.mrp) || Number(form.sellingPrice) || 0,
-      sellingPrice: Number(form.sellingPrice) || 0,
-      gstRate: Number(form.gstRate) || 0,
+      mrp: Number(form.mrp) || sellNum || 0,
+      sellingPrice: sellNum || 0,
+      gstRate: form.gstType === "EXEMPT" ? 0 : Number(form.gstRate) || 0,
+      gstType: form.gstType,
+      wholesalePrice: wholesaleNum,
+      minSellingPrice: minSellNum,
+      piecesPerPack: piecesNum && piecesNum > 1 ? piecesNum : null,
+      looseUnit: piecesNum && piecesNum > 1 ? form.looseUnit.trim() || "pcs" : null,
+      loosePrice: piecesNum && piecesNum > 1 ? loosePriceNum : null,
+      looseBarcode: piecesNum && piecesNum > 1 ? form.looseBarcode.trim() || null : null,
+      allowDuplicateName: forceAllowDuplicateName,
       stockQty: Number(form.stockQty) || 0,
       lowStockAt: Number(form.lowStockAt) || 5,
     };
@@ -1337,6 +1503,13 @@ export function ProductsManagerClient({
         mrp: payload.mrp,
         sellingPrice: payload.sellingPrice,
         gstRate: payload.gstRate,
+        gstType: payload.gstType,
+        wholesalePrice: payload.wholesalePrice,
+        minSellingPrice: payload.minSellingPrice,
+        piecesPerPack: payload.piecesPerPack,
+        looseUnit: payload.looseUnit,
+        loosePrice: payload.loosePrice,
+        looseBarcode: payload.looseBarcode,
         stockQty: payload.stockQty,
         lowStockAt: payload.lowStockAt,
         isActive: true,
@@ -1376,6 +1549,10 @@ export function ProductsManagerClient({
       });
       const data = await res.json();
       if (!res.ok) {
+        if (Array.isArray(data.existingProducts)) {
+          setServerDuplicateMatches(data.existingProducts);
+        }
+        setDuplicateNameCanOverride(Boolean(data.duplicateName));
         setFormError(data.error || "Failed to save item.");
         return;
       }
@@ -2221,8 +2398,65 @@ export function ProductsManagerClient({
               )}
 
               {formError && (
-                <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-rose-700">
-                  {formError}
+                <div className="space-y-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-rose-700">
+                  <div>{formError}</div>
+                  {duplicateNameCanOverride && (
+                    <button
+                      type="button"
+                      onClick={(ev) => void handleSave(ev, true)}
+                      className="rounded-md bg-rose-700 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-rose-800 cursor-pointer"
+                    >
+                      Save Anyway as Separate Item
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {!editingProduct && liveDuplicateMatches.length > 0 && (
+                <div className="rounded-xl border border-amber-300 bg-amber-50/80 p-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2 text-[11px] font-extrabold text-amber-950">
+                    <span>
+                      Already Exists in Store ({liveDuplicateMatches.length} matching item{liveDuplicateMatches.length > 1 ? "s" : ""}) — Select to Edit or Add Stock
+                    </span>
+                  </div>
+                  <div className="max-h-40 space-y-1.5 overflow-y-auto pr-0.5">
+                    {liveDuplicateMatches.map((m) => (
+                      <div
+                        key={m.id}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-white px-2.5 py-1.5"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate font-bold text-slate-900">
+                            {m.name}
+                            {m.packSize ? ` (${m.packSize})` : ""}
+                          </div>
+                          <div className="text-[10.5px] text-slate-500 tabular-nums">
+                            Rate: {formatINR(m.sellingPrice)} · Stock: {m.stockQty} {m.unit}
+                            {m.hsnCode ? ` · HSN ${m.hsnCode}` : ""}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => openEditModal(m)}
+                            className="rounded-md border border-slate-300 bg-white px-2 py-1 text-[10.5px] font-bold text-slate-800 hover:bg-slate-100 cursor-pointer"
+                          >
+                            Select &amp; Edit
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setModalOpen(false);
+                              void openStockModal(m);
+                            }}
+                            className="rounded-md bg-emerald-600 px-2.5 py-1 text-[10.5px] font-bold text-white hover:bg-emerald-700 cursor-pointer"
+                          >
+                            + Add Stock
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               )}
 
@@ -2842,13 +3076,31 @@ export function ProductsManagerClient({
                   <input
                     type="number"
                     required
-                    min={0.5}
+                    min={0}
                     step="0.01"
                     value={form.sellingPrice}
-                    onChange={(e) =>
-                      setForm((f) => ({ ...f, sellingPrice: e.target.value }))
-                    }
-                    placeholder="1199"
+                    onChange={(e) => {
+                      const nextSell = e.target.value;
+                      setForm((f) => {
+                        const pieces = Math.round(Number(f.piecesPerPack));
+                        const sNum = Number(nextSell);
+                        const shouldSyncLoose =
+                          pieces > 1 &&
+                          Number.isFinite(sNum) &&
+                          sNum >= 0 &&
+                          (!f.loosePrice ||
+                            Number(f.loosePrice) ===
+                              Number(((Number(f.sellingPrice) || 0) / pieces).toFixed(2)));
+                        return {
+                          ...f,
+                          sellingPrice: nextSell,
+                          ...(shouldSyncLoose
+                            ? { loosePrice: String(Number((sNum / pieces).toFixed(2))) }
+                            : {}),
+                        };
+                      });
+                    }}
+                    placeholder="e.g. 120"
                     className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-bold outline-none focus:border-emerald-600"
                   />
                 </div>
@@ -2865,7 +3117,7 @@ export function ProductsManagerClient({
                     onChange={(e) =>
                       setForm((f) => ({ ...f, mrp: e.target.value }))
                     }
-                    placeholder="1499"
+                    placeholder="e.g. 140"
                     className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-emerald-600"
                   />
                 </div>
@@ -2882,28 +3134,239 @@ export function ProductsManagerClient({
                     onChange={(e) =>
                       setForm((f) => ({ ...f, costPrice: e.target.value }))
                     }
-                    placeholder="650"
+                    placeholder="e.g. 95"
                     className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-emerald-600"
                   />
                 </div>
 
                 <div>
                   <label className="mb-1 block font-semibold text-slate-700">
-                    GST Rate (%)
+                    Wholesale Price (₹){" "}
+                    <span className="font-normal text-slate-400">(Optional)</span>
                   </label>
-                  <select
-                    value={form.gstRate}
+                  <input
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    value={form.wholesalePrice}
                     onChange={(e) =>
-                      setForm((f) => ({ ...f, gstRate: e.target.value }))
+                      setForm((f) => ({ ...f, wholesalePrice: e.target.value }))
                     }
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none"
-                  >
-                    <option value="0">0% (Exempt)</option>
-                    <option value="5">5% (Essential / Apparel)</option>
-                    <option value="12">12% (Packaged / Apparel)</option>
-                    <option value="18">18% (Personal Care / Accessories)</option>
-                    <option value="28">28% (Beverages)</option>
-                  </select>
+                    placeholder="Bulk / B2B rate"
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-emerald-600"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1 block font-semibold text-slate-700">
+                    Minimum Selling Price (₹){" "}
+                    <span className="font-normal text-slate-400">(Optional)</span>
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    value={form.minSellingPrice}
+                    onChange={(e) =>
+                      setForm((f) => ({ ...f, minSellingPrice: e.target.value }))
+                    }
+                    placeholder="Floor rate (cannot bill lower)"
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-emerald-600"
+                  />
+                </div>
+
+                {!isHospitality && (
+                  <div className="sm:col-span-2 rounded-xl border border-indigo-200 bg-indigo-50/40 p-3 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <p className="text-xs font-extrabold text-indigo-950">
+                          Pack / Box to Single Loose Piece Breakup (Optional)
+                        </p>
+                        <p className="text-[10.5px] text-slate-600">
+                          For multi-piece packs or cartons: sell either a full {form.unit || "pack"} OR individual loose units seamlessly from the same stock.
+                        </p>
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-4">
+                      <div>
+                        <label className="mb-1 block font-semibold text-slate-700">
+                          Pieces per {form.unit || "Pack"}
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          step={1}
+                          value={form.piecesPerPack}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            const count = Math.round(Number(val));
+                            const sellNum = Number(form.sellingPrice) || 0;
+                            setForm((f) => ({
+                              ...f,
+                              piecesPerPack: val,
+                              ...(count > 1 && sellNum > 0
+                                ? {
+                                    loosePrice: String(
+                                      Number((sellNum / count).toFixed(2))
+                                    ),
+                                  }
+                                : {}),
+                            }));
+                          }}
+                          placeholder="e.g. 4, 6, 12"
+                          className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm outline-none focus:border-indigo-500"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1 block font-semibold text-slate-700">
+                          Single Unit Label
+                        </label>
+                        <input
+                          value={form.looseUnit}
+                          onChange={(e) =>
+                            setForm((f) => ({ ...f, looseUnit: e.target.value }))
+                          }
+                          placeholder="pcs / unit / strip"
+                          className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm outline-none focus:border-indigo-500"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1 block font-semibold text-slate-700">
+                          Single Unit Price (₹)
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          step="0.01"
+                          value={form.loosePrice}
+                          onChange={(e) =>
+                            setForm((f) => ({ ...f, loosePrice: e.target.value }))
+                          }
+                          placeholder="Auto / Manual"
+                          className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm font-bold outline-none focus:border-indigo-500"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1 block font-semibold text-slate-700">
+                          Single Unit Barcode
+                        </label>
+                        <div className="flex gap-1">
+                          <input
+                            value={form.looseBarcode}
+                            onChange={(e) =>
+                              setForm((f) => ({ ...f, looseBarcode: e.target.value }))
+                            }
+                            placeholder="Scan or Generate"
+                            className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-2 py-1.5 font-mono text-xs outline-none focus:border-indigo-500"
+                          />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setForm((f) => ({
+                                ...f,
+                                looseBarcode: generateBarcodeValue("891"),
+                              }))
+                            }
+                            className="shrink-0 rounded-lg border border-indigo-300 bg-indigo-100 px-2 py-1 text-[10px] font-bold text-indigo-800 hover:bg-indigo-200 cursor-pointer"
+                            title="Generate single-piece barcode"
+                          >
+                            Gen
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                <div className="sm:col-span-2 grid grid-cols-1 gap-3 sm:grid-cols-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+                  <div>
+                    <div className="mb-1 flex items-center justify-between gap-1">
+                      <label className="font-semibold text-slate-700">
+                        HSN Code
+                      </label>
+                      {hsnAutoHint && (
+                        <span className="truncate text-[10px] font-bold text-emerald-700">
+                          Auto-GST ✓
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex gap-1.5">
+                      <input
+                        value={form.hsnCode}
+                        onChange={(e) => applyHsnAutoGst(e.target.value)}
+                        placeholder="e.g. 2106, 3401"
+                        className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-2 font-mono text-sm outline-none focus:border-emerald-600"
+                      />
+                      <select
+                        value=""
+                        onChange={(e) => {
+                          if (e.target.value) applyHsnAutoGst(e.target.value);
+                        }}
+                        className="max-w-[115px] rounded-lg border border-slate-300 bg-white px-1.5 py-2 text-[11px] outline-none"
+                        title="Pick standard Indian HSN code to auto-fill GST"
+                      >
+                        <option value="">HSN List</option>
+                        {HSN_GST_DIRECTORY.map((h) => (
+                          <option key={h.code} value={h.code}>
+                            {h.code} ({h.gstRate}%) — {h.description}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    {hsnAutoHint && (
+                      <p className="mt-1 text-[10px] font-semibold text-emerald-700">
+                        {hsnAutoHint}
+                      </p>
+                    )}
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block font-semibold text-slate-700">
+                      GST Rate (%)
+                    </label>
+                    <select
+                      value={form.gstRate}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setHsnAutoHint(null);
+                        setForm((f) => ({
+                          ...f,
+                          gstRate: val,
+                          gstType: val === "0" ? "EXEMPT" : f.gstType === "EXEMPT" ? "INCLUSIVE" : f.gstType,
+                        }));
+                      }}
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none"
+                    >
+                      <option value="0">0% (Exempt)</option>
+                      <option value="3">3% (Precious / Jewellery)</option>
+                      <option value="5">5% (Essential / Apparel)</option>
+                      <option value="12">12% (Packaged / Dairy)</option>
+                      <option value="18">18% (Personal Care / Snacks)</option>
+                      <option value="28">28% (Aerated / Luxury)</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block font-semibold text-slate-700">
+                      GST Type
+                    </label>
+                    <select
+                      value={form.gstType}
+                      onChange={(e) => {
+                        const nextType = e.target.value as ProductGstType;
+                        setForm((f) => ({
+                          ...f,
+                          gstType: nextType,
+                          gstRate: nextType === "EXEMPT" ? "0" : f.gstRate === "0" ? "5" : f.gstRate,
+                        }));
+                      }}
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none"
+                    >
+                      <option value="INCLUSIVE">Inclusive of GST (MRP)</option>
+                      <option value="EXCLUSIVE">Exclusive (+GST extra)</option>
+                      <option value="EXEMPT">Exempt / Zero GST (0%)</option>
+                    </select>
+                  </div>
                 </div>
 
                 {!isHospitality && (

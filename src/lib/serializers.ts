@@ -19,7 +19,6 @@ import type {
   KitchenOrderDTO,
   KitchenOrderItemDTO,
   ProductDTO,
-  ProductModifierDTO,
   ReturnExchangeDTO,
   ReturnLineItemDTO,
   ShiftRegisterDTO,
@@ -27,6 +26,7 @@ import type {
   StoreReminderDTO,
   SubscriptionPlanDTO,
 } from "@/types/pos";
+import { parseProductModifiersAndMeta } from "@/lib/hsn-gst";
 
 export function serializePlan(
   plan: SubscriptionPlan & { _count?: { stores: number } }
@@ -104,6 +104,7 @@ export function serializeStore(
 }
 
 export function serializeProduct(p: Product): ProductDTO {
+  const { modifiers, meta } = parseProductModifiersAndMeta(p.modifiersJson);
   return {
     id: p.id,
     storeId: p.storeId,
@@ -124,15 +125,14 @@ export function serializeProduct(p: Product): ProductDTO {
     imageUrl: p.imageUrl ?? null,
     shortcode: p.shortcode ?? null,
     isRawMaterial: Boolean(p.isRawMaterial),
-    modifiers: (() => {
-      try {
-        if (!p.modifiersJson) return [];
-        const arr = JSON.parse(p.modifiersJson);
-        return Array.isArray(arr) ? (arr as ProductModifierDTO[]) : [];
-      } catch {
-        return [];
-      }
-    })(),
+    modifiers,
+    gstType: meta.gstType ?? "INCLUSIVE",
+    wholesalePrice: meta.wholesalePrice ?? null,
+    minSellingPrice: meta.minSellingPrice ?? null,
+    piecesPerPack: meta.piecesPerPack ?? null,
+    loosePrice: meta.loosePrice ?? null,
+    looseUnit: meta.looseUnit ?? null,
+    looseBarcode: meta.looseBarcode ?? null,
     costPrice: Number(p.costPrice),
     mrp: Number(p.mrp),
     sellingPrice: Number(p.sellingPrice),

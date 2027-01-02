@@ -5,6 +5,11 @@ import { generateBarcodeValue } from "@/lib/format";
 import { ensureOfflineSyncTable } from "@/lib/offline-sync-server";
 import { prisma } from "@/lib/prisma";
 import { normalizeAndCacheImageUrl } from "@/lib/product-image-service";
+import {
+  lookupGstFromHsn,
+  parseProductModifiersAndMeta,
+  serializeProductModifiersAndMeta,
+} from "@/lib/hsn-gst";
 import { serializeProduct } from "@/lib/serializers";
 
 export async function GET(request: Request) {
@@ -80,9 +85,11 @@ export async function GET(request: Request) {
             { barcode: { contains: q } },
             { sku: { contains: q } },
             { shortcode: { contains: q } },
+            { hsnCode: { contains: q } },
             { brand: { contains: q } },
             { size: { contains: q } },
             { color: { contains: q } },
+            { modifiersJson: { contains: q } },
           ],
         }
       : {}),
@@ -215,24 +222,87 @@ export async function POST(request: Request) {
     const hsnCode = String(body?.hsnCode ?? "").trim() || null;
     const shortcode = String(body?.shortcode ?? "").trim().toUpperCase() || null;
     const isRawMaterial = Boolean(body?.isRawMaterial);
-    const modifiersJson = Array.isArray(body?.modifiers)
-      ? JSON.stringify(body.modifiers)
-      : typeof body?.modifiersJson === "string"
-      ? body.modifiersJson
-      : null;
+    const parsedMeta = parseProductModifiersAndMeta(
+      typeof body?.modifiersJson === "string" ? body.modifiersJson : null
+    );
+    const modifiersArr = Array.isArray(body?.modifiers)
+      ? body.modifiers
+      : parsedMeta.modifiers;
+    const hsnAuto = hsnCode ? lookupGstFromHsn(hsnCode) : null;
+    const rawGstRate =
+      body?.gstRate !== undefined && body?.gstRate !== "" && body?.gstRate !== null
+        ? Number(body.gstRate)
+        : hsnAuto
+        ? hsnAuto.gstRate
+        : 5;
+    const gstRate = Math.max(0, Number.isFinite(rawGstRate) ? rawGstRate : 5);
     const costPrice = Math.max(0, Number(body?.costPrice ?? 0) || 0);
     const sellingPrice = Math.max(0, Number(body?.sellingPrice ?? 0) || 0);
     const mrp = Math.max(sellingPrice, Number(body?.mrp ?? sellingPrice) || 0);
-    const gstRate = Math.max(0, Number(body?.gstRate ?? 5) || 0);
     const stockQty = Math.max(0, Number(Number(body?.stockQty ?? 0).toFixed(3)) || 0);
     const lowStockAt = Math.max(0, Number(Number(body?.lowStockAt ?? 5).toFixed(3)) || 5);
 
-    if (sellingPrice <= 0) {
+    const rawGstType =
+      body?.gstType ?? parsedMeta.meta.gstType ?? (gstRate === 0 ? "EXEMPT" : "INCLUSIVE");
+    const gstType =
+      rawGstType === "EXCLUSIVE" || rawGstType === "EXEMPT" || rawGstType === "INCLUSIVE"
+        ? rawGstType
+        : "INCLUSIVE";
+    const wholesalePrice =
+      body?.wholesalePrice !== undefined && body?.wholesalePrice !== null && body?.wholesalePrice !== ""
+        ? Math.max(0, Number(body.wholesalePrice) || 0)
+        : parsedMeta.meta.wholesalePrice ?? null;
+    const minSellingPrice =
+      body?.minSellingPrice !== undefined && body?.minSellingPrice !== null && body?.minSellingPrice !== ""
+        ? Math.max(0, Number(body.minSellingPrice) || 0)
+        : parsedMeta.meta.minSellingPrice ?? null;
+    const rawPiecesPerPack =
+      body?.piecesPerPack !== undefined && body?.piecesPerPack !== null && body?.piecesPerPack !== ""
+        ? Number(body.piecesPerPack)
+        : parsedMeta.meta.piecesPerPack ?? null;
+    const piecesPerPack =
+      rawPiecesPerPack && Number.isFinite(rawPiecesPerPack) && rawPiecesPerPack > 1
+        ? Math.round(rawPiecesPerPack)
+        : null;
+    const loosePrice =
+      body?.loosePrice !== undefined && body?.loosePrice !== null && body?.loosePrice !== ""
+        ? Math.max(0, Number(body.loosePrice) || 0)
+        : piecesPerPack && sellingPrice > 0
+        ? Number((sellingPrice / piecesPerPack).toFixed(2))
+        : parsedMeta.meta.loosePrice ?? null;
+    const looseUnit =
+      typeof body?.looseUnit === "string" && body.looseUnit.trim()
+        ? body.looseUnit.trim()
+        : parsedMeta.meta.looseUnit ?? (piecesPerPack ? "pcs" : null);
+    const looseBarcode =
+      typeof body?.looseBarcode === "string" && body.looseBarcode.trim()
+        ? body.looseBarcode.trim()
+        : parsedMeta.meta.looseBarcode ?? null;
+
+    if (sellingPrice < 0) {
       return NextResponse.json(
-        { error: "Selling price must be greater than 0." },
+        { error: "Selling price cannot be negative." },
         { status: 400 }
       );
     }
+    if (minSellingPrice !== null && minSellingPrice > sellingPrice) {
+      return NextResponse.json(
+        {
+          error: `Minimum selling price (Rs.${minSellingPrice}) cannot be higher than Selling Price (Rs.${sellingPrice}).`,
+        },
+        { status: 400 }
+      );
+    }
+
+    const modifiersJson = serializeProductModifiersAndMeta(modifiersArr, {
+      gstType,
+      wholesalePrice,
+      minSellingPrice,
+      piecesPerPack,
+      loosePrice,
+      looseUnit,
+      looseBarcode,
+    });
 
     await ensureOfflineSyncTable();
     const [storeWithPlan, currentCount] = await Promise.all([
@@ -267,15 +337,47 @@ export async function POST(request: Request) {
           )
         : null;
 
-    const existing = await prisma.product.findFirst({
-      where: {
-        storeId,
-        OR: [{ barcode }, { sku }],
-      },
-    });
-    if (existing) {
+    const allowDuplicateName = Boolean(body?.allowDuplicateName);
+    const [existingCodeMatches, existingNameMatches] = await Promise.all([
+      prisma.product.findMany({
+        where: {
+          storeId,
+          isActive: true,
+          OR: [
+            { barcode },
+            { sku },
+            ...(looseBarcode ? [{ barcode: looseBarcode }] : []),
+          ],
+        },
+        take: 6,
+      }),
+      !allowDuplicateName
+        ? prisma.product.findMany({
+            where: {
+              storeId,
+              isActive: true,
+              name: { equals: name },
+            },
+            take: 6,
+          })
+        : Promise.resolve([]),
+    ]);
+    if (existingCodeMatches.length > 0) {
       return NextResponse.json(
-        { error: "A product with this Barcode or SKU already exists." },
+        {
+          error: "A product with this Barcode or SKU already exists.",
+          existingProducts: existingCodeMatches.map(serializeProduct),
+        },
+        { status: 409 }
+      );
+    }
+    if (existingNameMatches.length > 0 && !allowDuplicateName) {
+      return NextResponse.json(
+        {
+          error: `"${name}" already exists in your store. Select an existing item below to edit/add stock, or confirm to add as a separate item.`,
+          duplicateName: true,
+          existingProducts: existingNameMatches.map(serializeProduct),
+        },
         { status: 409 }
       );
     }

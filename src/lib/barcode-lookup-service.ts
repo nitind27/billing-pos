@@ -43,6 +43,7 @@ export interface BarcodeSuggestion {
 export interface BarcodeLookupResult {
   source: string;
   inStore: boolean;
+  matchedBy?: "BARCODE" | "LOOSE_BARCODE";
   product: ProductDTO | null;
   suggestion: BarcodeSuggestion | null;
 }
@@ -154,7 +155,33 @@ export async function lookupBarcodeForStore(
     return {
       source: "STORE",
       inStore: true,
+      matchedBy: "BARCODE",
       product: serializeProduct(storeProduct),
+      suggestion: null,
+    };
+  }
+
+  const looseCandidates = await prisma.product.findMany({
+    where: {
+      storeId,
+      isActive: true,
+      modifiersJson: { contains: lookupKey },
+    },
+    take: 10,
+  });
+  const looseHit = looseCandidates
+    .map(serializeProduct)
+    .find(
+      (p) =>
+        p.looseBarcode &&
+        p.looseBarcode.trim().toLowerCase() === lookupKey.toLowerCase()
+    );
+  if (looseHit) {
+    return {
+      source: "STORE",
+      inStore: true,
+      matchedBy: "LOOSE_BARCODE",
+      product: looseHit,
       suggestion: null,
     };
   }

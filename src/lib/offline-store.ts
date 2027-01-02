@@ -162,7 +162,15 @@ export function buildLocalOfflineInvoice(params: {
   cashPaid?: number;
   upiPaid?: number;
   cardPaid?: number;
-  items: Array<{ product: ProductDTO; qty: number; discountPct: number }>;
+  items: Array<{
+    product: ProductDTO;
+    qty: number;
+    discountPct: number;
+    unit?: string;
+    unitPrice?: number;
+    gstRate?: number;
+    stockQtyDeduction?: number;
+  }>;
 }): { invoice: InvoiceDTO; updatedProducts: ProductDTO[] } {
   const {
     store,
@@ -187,15 +195,27 @@ export function buildLocalOfflineInvoice(params: {
   const computedItems = items.map((line, idx) => {
     const { product, qty } = line;
     const discountPct = Math.min(100, Math.max(0, line.discountPct || 0));
-    const unitPrice = Number(product.sellingPrice);
-    const gstRate = store.gstEnabled ? Number(product.gstRate) : 0;
+    const unitPrice =
+      typeof line.unitPrice === "number" && line.unitPrice >= 0
+        ? Number(line.unitPrice)
+        : Number(product.sellingPrice);
+    const gstType = product.gstType ?? (store.taxInclusive ? "INCLUSIVE" : "EXCLUSIVE");
+    const gstRate =
+      gstType === "EXEMPT"
+        ? 0
+        : typeof line.gstRate === "number"
+        ? line.gstRate
+        : store.gstEnabled
+        ? Number(product.gstRate)
+        : 0;
     const gross = unitPrice * qty;
     const discounted = gross * (1 - discountPct / 100);
 
     let lineTax = 0;
     let lineTotal = discounted;
     if (gstRate > 0) {
-      if (store.taxInclusive) {
+      const useInclusive = gstType === "INCLUSIVE" || (gstType !== "EXCLUSIVE" && store.taxInclusive);
+      if (useInclusive) {
         lineTax = discounted - discounted / (1 + gstRate / 100);
         lineTotal = discounted;
       } else {
@@ -207,6 +227,19 @@ export function buildLocalOfflineInvoice(params: {
     rawSubtotal += discounted;
     totalLineTax += lineTax;
 
+    const piecesPerPack = product.piecesPerPack && product.piecesPerPack > 1 ? product.piecesPerPack : 0;
+    const isLooseFraction =
+      typeof line.stockQtyDeduction === "number" &&
+      line.stockQtyDeduction > 0 &&
+      piecesPerPack > 0 &&
+      Math.abs(line.stockQtyDeduction - qty) > 0.0001;
+    const unitCost = isLooseFraction
+      ? Number((Number(product.costPrice || 0) / piecesPerPack).toFixed(2))
+      : Number(product.costPrice || 0);
+    const lineMrp = isLooseFraction
+      ? Number((Number(product.mrp) / piecesPerPack).toFixed(2))
+      : Number(product.mrp);
+
     return {
       id: `off_item_${Date.now()}_${idx}`,
       productId: product.id,
@@ -214,13 +247,13 @@ export function buildLocalOfflineInvoice(params: {
       barcode: product.barcode,
       size: product.size,
       color: product.color,
-      unit: product.unit,
+      unit: line.unit?.trim() || product.unit,
       packSize: product.packSize,
       hsnCode: product.hsnCode ?? store.defaultHsn ?? null,
       qty,
-      mrp: Number(product.mrp),
+      mrp: Math.max(unitPrice, lineMrp),
       unitPrice,
-      costPrice: Number(product.costPrice || 0),
+      costPrice: unitCost,
       discountPct,
       gstRate,
       taxAmount: Number(lineTax.toFixed(2)),
@@ -274,10 +307,16 @@ export function buildLocalOfflineInvoice(params: {
 
   const shortSeq = String(Date.now()).slice(-5);
   const invoiceNo = `OFF-${shortSeq}`;
-  const updatedProducts = items.map((l) => ({
-    ...l.product,
-    stockQty: Math.max(0, Number((l.product.stockQty - l.qty).toFixed(3))),
-  }));
+  const updatedProducts = items.map((l) => {
+    const deduct =
+      typeof l.stockQtyDeduction === "number" && l.stockQtyDeduction > 0
+        ? l.stockQtyDeduction
+        : l.qty;
+    return {
+      ...l.product,
+      stockQty: Math.max(0, Number((l.product.stockQty - deduct).toFixed(3))),
+    };
+  });
 
   const invoice: InvoiceDTO = {
     id: `offline_inv_${Date.now()}`,

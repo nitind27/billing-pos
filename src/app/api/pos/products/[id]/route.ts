@@ -4,6 +4,10 @@ import { ensureOfflineSyncTable } from "@/lib/offline-sync-server";
 import { prisma } from "@/lib/prisma";
 import { normalizeAndCacheImageUrl } from "@/lib/product-image-service";
 import { serializeProduct } from "@/lib/serializers";
+import {
+  parseProductModifiersAndMeta,
+  serializeProductModifiersAndMeta,
+} from "@/lib/hsn-gst";
 
 export async function PATCH(
   request: Request,
@@ -26,6 +30,85 @@ export async function PATCH(
     }
 
     const body = await request.json();
+    const existingParsed = parseProductModifiersAndMeta(existing.modifiersJson);
+    const nextModifiers = Array.isArray(body.modifiers)
+      ? body.modifiers
+      : existingParsed.modifiers;
+    const hasMetaChange =
+      body.gstType !== undefined ||
+      body.wholesalePrice !== undefined ||
+      body.minSellingPrice !== undefined ||
+      body.piecesPerPack !== undefined ||
+      body.loosePrice !== undefined ||
+      body.looseUnit !== undefined ||
+      body.looseBarcode !== undefined;
+    const nextSelling =
+      body.sellingPrice !== undefined
+        ? Math.max(0, Number(body.sellingPrice) || 0)
+        : Number(existing.sellingPrice);
+    const nextMinSelling =
+      body.minSellingPrice !== undefined
+        ? body.minSellingPrice === null || body.minSellingPrice === ""
+          ? null
+          : Math.max(0, Number(body.minSellingPrice) || 0)
+        : existingParsed.meta.minSellingPrice ?? null;
+    if (nextMinSelling !== null && nextMinSelling > nextSelling) {
+      return NextResponse.json(
+        {
+          error: `Minimum selling price (Rs.${nextMinSelling}) cannot exceed Selling Price (Rs.${nextSelling}).`,
+        },
+        { status: 400 }
+      );
+    }
+    const nextMeta = {
+      ...existingParsed.meta,
+      ...(body.gstType !== undefined ? { gstType: body.gstType } : {}),
+      ...(body.wholesalePrice !== undefined
+        ? {
+            wholesalePrice:
+              body.wholesalePrice === null || body.wholesalePrice === ""
+                ? null
+                : Math.max(0, Number(body.wholesalePrice) || 0),
+          }
+        : {}),
+      ...(body.minSellingPrice !== undefined ? { minSellingPrice: nextMinSelling } : {}),
+      ...(body.piecesPerPack !== undefined
+        ? {
+            piecesPerPack:
+              Number(body.piecesPerPack) > 1
+                ? Math.round(Number(body.piecesPerPack))
+                : null,
+          }
+        : {}),
+      ...(body.loosePrice !== undefined
+        ? {
+            loosePrice:
+              body.loosePrice === null || body.loosePrice === ""
+                ? null
+                : Math.max(0, Number(body.loosePrice) || 0),
+          }
+        : {}),
+      ...(body.looseUnit !== undefined
+        ? {
+            looseUnit:
+              typeof body.looseUnit === "string" && body.looseUnit.trim()
+                ? body.looseUnit.trim()
+                : null,
+          }
+        : {}),
+      ...(body.looseBarcode !== undefined
+        ? {
+            looseBarcode:
+              typeof body.looseBarcode === "string" && body.looseBarcode.trim()
+                ? body.looseBarcode.trim()
+                : null,
+          }
+        : {}),
+    };
+    const nextModifiersJson =
+      Array.isArray(body.modifiers) || hasMetaChange
+        ? serializeProductModifiersAndMeta(nextModifiers, nextMeta)
+        : undefined;
     const normalizedImageUrl =
       body.imageUrl !== undefined
         ? await normalizeAndCacheImageUrl(body.imageUrl, existing.barcode).catch(
@@ -69,8 +152,8 @@ export async function PATCH(
         ...(typeof body.isRawMaterial === "boolean"
           ? { isRawMaterial: body.isRawMaterial }
           : {}),
-        ...(Array.isArray(body.modifiers)
-          ? { modifiersJson: JSON.stringify(body.modifiers) }
+        ...(nextModifiersJson !== undefined
+          ? { modifiersJson: nextModifiersJson }
           : {}),
         ...(typeof body.batchNo === "string"
           ? { batchNo: body.batchNo.trim() || null }

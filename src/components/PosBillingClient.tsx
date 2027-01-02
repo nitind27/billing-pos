@@ -77,6 +77,8 @@ import {
   useScannerSync,
 } from "@/components/ScannerSyncProvider";
 
+type CartSaleMode = "PACK" | "LOOSE";
+
 interface CartLine {
   product: ProductDTO;
   qty: number;
@@ -84,6 +86,84 @@ interface CartLine {
   discMode?: "CASH" | "PCT";
   gstOverride?: number | null;
   customPrice?: number | null;
+  saleMode?: CartSaleMode;
+  customUnit?: string | null;
+  unitEditing?: boolean;
+  rateDraft?: string;
+  discDraft?: string;
+}
+
+function getLineMode(line: { saleMode?: CartSaleMode }): CartSaleMode {
+  return line.saleMode === "LOOSE" ? "LOOSE" : "PACK";
+}
+
+function isSameCartLine(
+  a: { product: ProductDTO; saleMode?: CartSaleMode },
+  b: { product: ProductDTO; saleMode?: CartSaleMode }
+): boolean {
+  return a.product.id === b.product.id && getLineMode(a) === getLineMode(b);
+}
+
+function getPiecesPerPack(product: ProductDTO): number {
+  const n = Number(product.piecesPerPack);
+  return Number.isFinite(n) && n > 1 ? Math.floor(n) : 1;
+}
+
+function getStockDeduction(line: {
+  product: ProductDTO;
+  qty: number;
+  saleMode?: CartSaleMode;
+}): number {
+  const mode = getLineMode(line);
+  const perPack = getPiecesPerPack(line.product);
+  if (mode === "LOOSE" && perPack > 1) {
+    return Number((line.qty / perPack).toFixed(4));
+  }
+  return Number(line.qty.toFixed(3));
+}
+
+function getDefaultLineRate(product: ProductDTO, mode: CartSaleMode): number {
+  if (mode === "LOOSE") {
+    if (typeof product.loosePrice === "number" && product.loosePrice >= 0) {
+      return Number(product.loosePrice.toFixed(2));
+    }
+    const perPack = getPiecesPerPack(product);
+    if (perPack > 1) {
+      return Number((product.sellingPrice / perPack).toFixed(2));
+    }
+  }
+  return product.sellingPrice;
+}
+
+function getDefaultLineUnit(product: ProductDTO, mode: CartSaleMode): string {
+  if (mode === "LOOSE") {
+    return (product.looseUnit || "pcs").trim() || "pcs";
+  }
+  return (product.unit || "pcs").trim() || "pcs";
+}
+
+function getMinAllowedRate(product: ProductDTO, mode: CartSaleMode): number {
+  const minPack =
+    typeof product.minSellingPrice === "number" && product.minSellingPrice > 0
+      ? product.minSellingPrice
+      : 0;
+  if (minPack <= 0) return 0;
+  if (mode === "LOOSE") {
+    const perPack = getPiecesPerPack(product);
+    if (perPack > 1) {
+      return Number((minPack / perPack).toFixed(2));
+    }
+  }
+  return minPack;
+}
+
+function sanitizeDecimalDraft(raw: string): string {
+  const cleaned = raw.replace(/[^0-9.]/g, "");
+  const dotIdx = cleaned.indexOf(".");
+  if (dotIdx === -1) return cleaned;
+  return (
+    cleaned.slice(0, dotIdx + 1) + cleaned.slice(dotIdx + 1).replace(/\./g, "")
+  );
 }
 
 function defaultDateOffsetIso(days: number): string {
@@ -520,20 +600,39 @@ export function PosBillingClient({
       product: ProductDTO,
       quantityToAdd?: number,
       customPriceOverride?: number | null,
-      replaceQty = false
+      replaceQty = false,
+      saleModeOverride?: CartSaleMode
     ): boolean => {
+      const perPack = getPiecesPerPack(product);
+      const mode: CartSaleMode =
+        saleModeOverride === "LOOSE" && perPack > 1 ? "LOOSE" : "PACK";
+      const unitLabel = getDefaultLineUnit(product, mode);
       const isSvc = isServiceUnit(product.unit);
-      const available = isSvc ? 999999 : Number(product.stockQty) || 0;
+      const totalStockPacks = isSvc ? 999999 : Number(product.stockQty) || 0;
+      const otherModeUsedPacks = cart
+        .filter((c) => c.product.id === product.id && getLineMode(c) !== mode)
+        .reduce((sum, c) => sum + getStockDeduction(c), 0);
+      const modeScale = mode === "LOOSE" ? perPack : 1;
+      const available = isSvc
+        ? 999999
+        : Number(
+            Math.max(0, (totalStockPacks - otherModeUsedPacks) * modeScale).toFixed(
+              3
+            )
+          );
+
       if (!isSvc && available <= 0) {
         playScanBeep("warn");
-        const msg = `${product.name} is out of stock (0 ${product.unit} available).`;
+        const msg = `${product.name} is out of stock (0 ${unitLabel} available).`;
         setError(msg);
         setLastScanStatus(msg);
         showToast(msg);
         return false;
       }
 
-      const existing = cart.find((c) => c.product.id === product.id);
+      const existing = cart.find(
+        (c) => c.product.id === product.id && getLineMode(c) === mode
+      );
       const step =
         typeof quantityToAdd === "number" && quantityToAdd > 0
           ? Number(quantityToAdd.toFixed(3))
@@ -546,7 +645,7 @@ export function PosBillingClient({
 
       if (requestedTotal > available) {
         playScanBeep("warn");
-        const msg = `Max stock limit reached for ${product.name} (Only ${available} ${product.unit} in stock).`;
+        const msg = `Max stock limit reached for ${product.name} (Only ${available} ${unitLabel} in stock).`;
         setError(msg);
         setLastScanStatus(msg);
         showToast(msg);
@@ -554,14 +653,17 @@ export function PosBillingClient({
       }
 
       const effectivePrice =
-        typeof customPriceOverride === "number" && customPriceOverride > 0
+        typeof customPriceOverride === "number" && customPriceOverride >= 0
           ? Number(customPriceOverride.toFixed(2))
           : undefined;
+      const defaultRate = getDefaultLineRate(product, mode);
 
       pendingScrollProductIdRef.current = product.id;
       setError(null);
       setCart((prev) => {
-        const idx = prev.findIndex((c) => c.product.id === product.id);
+        const idx = prev.findIndex(
+          (c) => c.product.id === product.id && getLineMode(c) === mode
+        );
         if (idx >= 0) {
           const updated = [...prev];
           const nextQty = replaceQty
@@ -573,7 +675,7 @@ export function PosBillingClient({
             product,
             qty: nextQty,
             ...(effectivePrice !== undefined
-              ? { customPrice: effectivePrice }
+              ? { customPrice: effectivePrice, rateDraft: undefined }
               : {}),
           };
           return updated;
@@ -582,6 +684,7 @@ export function PosBillingClient({
           ...prev,
           {
             product,
+            saleMode: mode,
             qty: requestedTotal,
             discountPct: 0,
             ...(effectivePrice !== undefined
@@ -591,20 +694,23 @@ export function PosBillingClient({
         ];
       });
       playScanBeep("success");
-      const variantLabel = product.packSize
-        ? `(${product.packSize})`
-        : product.size
-        ? `(${product.size})`
-        : "";
+      const variantLabel =
+        mode === "LOOSE"
+          ? `Loose ${unitLabel}`
+          : product.packSize
+          ? product.packSize
+          : product.size
+          ? product.size
+          : "";
       const fullLabel = variantLabel
-        ? `${product.name} ${variantLabel}`
+        ? `${product.name} (${variantLabel})`
         : product.name;
       const qtySuffix =
         typeof quantityToAdd === "number" && quantityToAdd !== 1
-          ? ` ×${quantityToAdd} ${product.unit}`
+          ? ` ×${quantityToAdd} ${unitLabel}`
           : "";
       setLastScanStatus(
-        `Added: ${fullLabel}${qtySuffix} · ${formatINR(effectivePrice ?? product.sellingPrice)}`
+        `Added: ${fullLabel}${qtySuffix} · ${formatINR(effectivePrice ?? defaultRate)}`
       );
       showToast(`Added ${fullLabel}${qtySuffix}`);
       return true;
@@ -671,7 +777,22 @@ export function PosBillingClient({
           (p.shortcode && p.shortcode.toLowerCase() === cleanShort)
       );
       if (localMatch) {
-        addToCart(localMatch);
+        addToCart(localMatch, 1, null, false, "PACK");
+        setSearch("");
+        return;
+      }
+
+      const localLooseMatch = products.find(
+        (p) => p.looseBarcode && p.looseBarcode.trim().toLowerCase() === clean
+      );
+      if (localLooseMatch) {
+        addToCart(
+          localLooseMatch,
+          1,
+          null,
+          false,
+          getPiecesPerPack(localLooseMatch) > 1 ? "LOOSE" : "PACK"
+        );
         setSearch("");
         return;
       }
@@ -686,7 +807,27 @@ export function PosBillingClient({
         setProducts((prev) =>
           prev.some((p) => p.id === cachedMatch.id) ? prev : [cachedMatch, ...prev]
         );
-        addToCart(cachedMatch);
+        addToCart(cachedMatch, 1, null, false, "PACK");
+        setSearch("");
+        return;
+      }
+
+      const cachedLooseMatch = offlineSync?.snapshot?.products?.find(
+        (p) => p.looseBarcode && p.looseBarcode.trim().toLowerCase() === clean
+      );
+      if (cachedLooseMatch) {
+        setProducts((prev) =>
+          prev.some((p) => p.id === cachedLooseMatch.id)
+            ? prev
+            : [cachedLooseMatch, ...prev]
+        );
+        addToCart(
+          cachedLooseMatch,
+          1,
+          null,
+          false,
+          getPiecesPerPack(cachedLooseMatch) > 1 ? "LOOSE" : "PACK"
+        );
         setSearch("");
         return;
       }
@@ -715,7 +856,11 @@ export function PosBillingClient({
           setProducts((prev) =>
             prev.some((p) => p.id === found.id) ? prev : [found, ...prev]
           );
-          addToCart(found);
+          const scanMode: CartSaleMode =
+            data.matchedBy === "LOOSE_BARCODE" && getPiecesPerPack(found) > 1
+              ? "LOOSE"
+              : "PACK";
+          addToCart(found, 1, null, false, scanMode);
           setSearch("");
           return;
         }
@@ -784,24 +929,35 @@ export function PosBillingClient({
     let mrpSavings = 0;
 
     for (const line of cart) {
-      const unitRate = line.customPrice ?? line.product.sellingPrice;
+      const mode = getLineMode(line);
+      const perPack = mode === "LOOSE" ? getPiecesPerPack(line.product) : 1;
+      const unitRate = line.customPrice ?? getDefaultLineRate(line.product, mode);
       const gross = unitRate * line.qty;
       const netLine = gross * (1 - line.discountPct / 100);
+      const effGstType =
+        line.product.gstType ??
+        (store.taxInclusive ? "INCLUSIVE" : "EXCLUSIVE");
       const gstRate =
-        line.gstOverride !== undefined && line.gstOverride !== null
+        effGstType === "EXEMPT"
+          ? 0
+          : line.gstOverride !== undefined && line.gstOverride !== null
           ? line.gstOverride
           : store.gstEnabled
           ? line.product.gstRate
           : 0;
 
+      const effMrp =
+        mode === "LOOSE" && perPack > 1
+          ? Number((line.product.mrp / perPack).toFixed(2))
+          : line.product.mrp;
       mrpSavings +=
-        Math.max(0, line.product.mrp - unitRate) * line.qty +
+        Math.max(0, effMrp - unitRate) * line.qty +
         (gross - netLine);
 
       let lineTax = 0;
       let lineTotal = netLine;
       if (gstRate > 0) {
-        if (store.taxInclusive) {
+        if (effGstType === "INCLUSIVE") {
           lineTax = netLine - netLine / (1 + gstRate / 100);
           lineTotal = netLine;
         } else {
@@ -1194,13 +1350,46 @@ export function PosBillingClient({
       options?: { autoPrint?: boolean; clearPaidQrOnly?: boolean }
     ) => {
       if (cart.length === 0 || submitting) return;
-      if (docType !== "ESTIMATE") {
-        const overStockLine = cart.find(
-          (l) =>
-            !l.product.id.startsWith("voice_") &&
-            !isServiceUnit(l.product.unit) &&
-            (l.qty > (Number(l.product.stockQty) || 0) || l.product.stockQty <= 0)
+      const belowMinLine = cart.find((l) => {
+        const mode = getLineMode(l);
+        const minAllowed = getMinAllowedRate(l.product, mode);
+        if (minAllowed <= 0) return false;
+        const unitRate = l.customPrice ?? getDefaultLineRate(l.product, mode);
+        return unitRate + 0.001 < minAllowed;
+      });
+      if (belowMinLine) {
+        const mode = getLineMode(belowMinLine);
+        const minAllowed = getMinAllowedRate(belowMinLine.product, mode);
+        setError(
+          `Rate for "${belowMinLine.product.name}" cannot be lower than Minimum Selling Price (${formatINR(minAllowed)}).`
         );
+        return;
+      }
+
+      if (docType !== "ESTIMATE") {
+        const deductedByProduct = new Map<string, number>();
+        for (const l of cart) {
+          if (l.product.id.startsWith("voice_") || isServiceUnit(l.product.unit)) {
+            continue;
+          }
+          deductedByProduct.set(
+            l.product.id,
+            Number(
+              (
+                (deductedByProduct.get(l.product.id) || 0) +
+                getStockDeduction(l)
+              ).toFixed(4)
+            )
+          );
+        }
+        const overStockLine = cart.find((l) => {
+          if (l.product.id.startsWith("voice_") || isServiceUnit(l.product.unit)) {
+            return false;
+          }
+          const needed = deductedByProduct.get(l.product.id) || 0;
+          const avail = Number(l.product.stockQty) || 0;
+          return needed > avail + 0.0005 || avail <= 0;
+        });
         if (overStockLine) {
           setError(
             `Cannot bill "${overStockLine.product.name}": only ${overStockLine.product.stockQty} ${overStockLine.product.unit} available in stock.`
@@ -1279,11 +1468,19 @@ export function PosBillingClient({
           cashPaid: Number(splitCash) || 0,
           upiPaid: Number(splitUpi) || 0,
           cardPaid: Number(splitCard) || 0,
-          items: cart.map((l) => ({
-            product: l.product,
-            qty: l.qty,
-            discountPct: l.discountPct,
-          })),
+          items: cart.map((l) => {
+            const mode = getLineMode(l);
+            return {
+              product: l.product,
+              unit: l.customUnit?.trim() || getDefaultLineUnit(l.product, mode),
+              unitPrice: l.customPrice ?? getDefaultLineRate(l.product, mode),
+              gstRate: l.gstOverride ?? l.product.gstRate,
+              gstType: l.product.gstType ?? null,
+              qty: l.qty,
+              stockQtyDeduction: getStockDeduction(l),
+              discountPct: l.discountPct,
+            };
+          }),
         });
 
         const updatedMap = new Map(built.updatedProducts.map((p) => [p.id, p]));
@@ -1309,12 +1506,19 @@ export function PosBillingClient({
             cashPaid: Number(splitCash) || 0,
             upiPaid: Number(splitUpi) || 0,
             cardPaid: Number(splitCard) || 0,
-            items: cart.map((l) => ({
-              productId: l.product.id,
-              unitPrice: l.customPrice ?? l.product.sellingPrice,
-              qty: l.qty,
-              discountPct: l.discountPct,
-            })),
+            items: cart.map((l) => {
+              const mode = getLineMode(l);
+              return {
+                productId: l.product.id,
+                unit: l.customUnit?.trim() || getDefaultLineUnit(l.product, mode),
+                unitPrice: l.customPrice ?? getDefaultLineRate(l.product, mode),
+                gstRate: l.gstOverride ?? l.product.gstRate,
+                gstType: l.product.gstType ?? null,
+                qty: l.qty,
+                stockQtyDeduction: getStockDeduction(l),
+                discountPct: l.discountPct,
+              };
+            }),
             dueDate:
               effectiveMode === "CREDIT" && creditDueDate
                 ? creditDueDate
@@ -1361,15 +1565,20 @@ export function PosBillingClient({
             cashPaid: Number(splitCash) || 0,
             upiPaid: Number(splitUpi) || 0,
             cardPaid: Number(splitCard) || 0,
-            items: cart.map((l) => ({
-              productId: l.product.id,
-              productName: l.product.name,
-              unit: l.product.unit,
-              unitPrice: l.customPrice ?? l.product.sellingPrice,
-              gstRate: l.gstOverride ?? l.product.gstRate,
-              qty: l.qty,
-              discountPct: l.discountPct,
-            })),
+            items: cart.map((l) => {
+              const mode = getLineMode(l);
+              return {
+                productId: l.product.id,
+                productName: l.product.name,
+                unit: l.customUnit?.trim() || getDefaultLineUnit(l.product, mode),
+                unitPrice: l.customPrice ?? getDefaultLineRate(l.product, mode),
+                gstRate: l.gstOverride ?? l.product.gstRate,
+                gstType: l.product.gstType ?? null,
+                qty: l.qty,
+                stockQtyDeduction: getStockDeduction(l),
+                discountPct: l.discountPct,
+              };
+            }),
           }),
         });
         const data = await res.json();
@@ -2918,8 +3127,17 @@ export function PosBillingClient({
               </div>
             ) : (
               cart.map((line) => {
+                const mode = getLineMode(line);
+                const perPack = getPiecesPerPack(line.product);
+                const hasPackBreakup = perPack > 1;
+                const displayUnit =
+                  line.customUnit?.trim() ||
+                  getDefaultLineUnit(line.product, mode);
                 const effectiveUnitPrice =
-                  line.customPrice ?? line.product.sellingPrice;
+                  line.customPrice ?? getDefaultLineRate(line.product, mode);
+                const minAllowedRate = getMinAllowedRate(line.product, mode);
+                const belowMinRate =
+                  minAllowedRate > 0 && effectiveUnitPrice + 0.001 < minAllowedRate;
                 const grossLine = effectiveUnitPrice * line.qty;
                 const netLine = grossLine * (1 - line.discountPct / 100);
                 const cashDiscAmt = Math.max(
@@ -2927,20 +3145,38 @@ export function PosBillingClient({
                   Number((grossLine - netLine).toFixed(2))
                 );
                 const discMode = line.discMode ?? "CASH";
-                const isWeightUnitLine = isProductWeightSold(
-                  line.product.unit,
-                  line.product.allowDecimalQty
-                );
+                const isWeightUnitLine =
+                  mode === "PACK" &&
+                  isProductWeightSold(
+                    displayUnit,
+                    line.product.allowDecimalQty
+                  );
                 const step = isWeightUnitLine ? 0.25 : 1;
                 const isSvcLine =
                   isServiceUnit(line.product.unit) ||
                   (feat.isServiceIndustry && !line.product.isRawMaterial);
+                const totalPacks = Math.max(
+                  0,
+                  Number(line.product.stockQty) || 0
+                );
+                const otherModeUsedPacks = cart
+                  .filter(
+                    (c) =>
+                      c.product.id === line.product.id && !isSameCartLine(c, line)
+                  )
+                  .reduce((sum, c) => sum + getStockDeduction(c), 0);
+                const modeScale = mode === "LOOSE" ? perPack : 1;
                 const availableStock = isSvcLine
                   ? 999999
-                  : Math.max(0, Number(line.product.stockQty) || 0);
+                  : Number(
+                      Math.max(
+                        0,
+                        (totalPacks - otherModeUsedPacks) * modeScale
+                      ).toFixed(3)
+                    );
                 const exceedsStock = !isSvcLine && line.qty > availableStock;
                 const atMaxStock = !isSvcLine && line.qty >= availableStock;
-                const isKg = line.product.unit.trim().toLowerCase() === "kg";
+                const isKg = displayUnit.trim().toLowerCase() === "kg";
                 const gramLabel =
                   isKg && line.qty < 10
                     ? ` (${Math.round(line.qty * 1000)}g)`
@@ -2948,7 +3184,7 @@ export function PosBillingClient({
 
                 return (
                   <div
-                    key={line.product.id}
+                    key={`${line.product.id}:${mode}`}
                     data-cart-item-id={line.product.id}
                     className="py-3 space-y-2 transition hover:bg-slate-50/50"
                   >
@@ -2975,6 +3211,85 @@ export function PosBillingClient({
                               {[line.product.size, line.product.color]
                                 .filter(Boolean)
                                 .join(" · ")}
+                            </span>
+                          )}
+                          {hasPackBreakup && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const targetMode: CartSaleMode =
+                                  mode === "PACK" ? "LOOSE" : "PACK";
+                                setCart((prev) => {
+                                  const targetExists = prev.some(
+                                    (c) =>
+                                      c.product.id === line.product.id &&
+                                      getLineMode(c) === targetMode
+                                  );
+                                  if (targetExists) {
+                                    return prev.filter((c) => !isSameCartLine(c, line));
+                                  }
+                                  return prev.map((c) => {
+                                    if (!isSameCartLine(c, line)) return c;
+                                    const nextMax = isSvcLine
+                                      ? 999999
+                                      : Math.floor(
+                                          totalPacks *
+                                            (targetMode === "LOOSE" ? perPack : 1)
+                                        );
+                                    const nextQty = Math.min(
+                                      Math.max(1, c.qty),
+                                      Math.max(1, nextMax)
+                                    );
+                                    return {
+                                      ...c,
+                                      saleMode: targetMode,
+                                      qty: nextQty,
+                                      customPrice: null,
+                                      customUnit: null,
+                                      rateDraft: undefined,
+                                    };
+                                  });
+                                });
+                              }}
+                              title={`Switch between Full ${line.product.unit} and Single Loose ${line.product.looseUnit || "pcs"} (1 ${line.product.unit} = ${perPack} ${line.product.looseUnit || "pcs"})`}
+                              className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-bold transition cursor-pointer ${
+                                mode === "LOOSE"
+                                  ? "bg-teal-100 text-teal-900 border border-teal-300"
+                                  : "bg-sky-50 text-sky-800 border border-sky-200 hover:bg-sky-100"
+                              }`}
+                            >
+                              {mode === "LOOSE"
+                                ? `Loose ${line.product.looseUnit || "pcs"} (1=${perPack})`
+                                : `${line.product.unit} (${perPack} ${line.product.looseUnit || "pcs"}) ⇄`}
+                            </button>
+                          )}
+                          {typeof line.product.wholesalePrice === "number" &&
+                            line.product.wholesalePrice > 0 &&
+                            mode === "PACK" && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setCart((prev) =>
+                                    prev.map((c) =>
+                                      isSameCartLine(c, line)
+                                        ? {
+                                            ...c,
+                                            customPrice: line.product.wholesalePrice!,
+                                            rateDraft: undefined,
+                                          }
+                                        : c
+                                    )
+                                  )
+                                }
+                                title="Apply Wholesale Price"
+                                className="rounded border border-violet-200 bg-violet-50 px-1.5 py-0.2 font-bold text-violet-800 hover:bg-violet-100 cursor-pointer"
+                              >
+                                WS {formatINR(line.product.wholesalePrice)}
+                              </button>
+                            )}
+                          {belowMinRate && (
+                            <span className="rounded bg-rose-100 px-1.5 py-0.2 font-bold text-rose-800">
+                              Min {formatINR(minAllowedRate)}
                             </span>
                           )}
                           {(atMaxStock || exceedsStock) && (
@@ -3009,7 +3324,7 @@ export function PosBillingClient({
                           type="button"
                           onClick={() =>
                             setCart((prev) =>
-                              prev.filter((c) => c.product.id !== line.product.id)
+                              prev.filter((c) => !isSameCartLine(c, line))
                             )
                           }
                           className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 cursor-pointer"
@@ -3020,43 +3335,136 @@ export function PosBillingClient({
                       </div>
                     </div>
 
-                    {/* Row 2: Clean Labeled Controls (Rate, Qty, Discount %, GST) */}
+                    {/* Row 2: Clean Labeled Controls (Rate, Unit, Qty, Discount, GST) */}
                     <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-slate-50 px-2.5 py-1.5">
-                      {/* Rate / Unit */}
+                      {/* Rate / Editable Unit */}
                       <div className="flex items-center gap-1 text-[11px]">
                         <span className="text-[10px] font-semibold text-slate-400">
                           Rate
                         </span>
-                        <div className="inline-flex items-center rounded-md border border-slate-200 bg-white px-1.5 py-0.5 focus-within:border-emerald-600">
+                        <div
+                          className={`inline-flex items-center rounded-md border bg-white px-1.5 py-0.5 focus-within:border-emerald-600 ${
+                            belowMinRate ? "border-rose-400" : "border-slate-200"
+                          }`}
+                        >
                           <span className="text-[10.5px] font-semibold text-slate-500">
                             ₹
                           </span>
                           <input
-                            type="number"
-                            min={0.5}
-                            step="0.5"
-                            value={effectiveUnitPrice}
+                            type="text"
+                            inputMode="decimal"
+                            value={
+                              line.rateDraft !== undefined
+                                ? line.rateDraft
+                                : String(effectiveUnitPrice)
+                            }
                             onChange={(e) => {
-                              const val = Math.max(
-                                0.01,
-                                Number(e.target.value) || 0.01
-                              );
+                              const draft = sanitizeDecimalDraft(e.target.value);
+                              const parsed =
+                                draft === "" || draft === "."
+                                  ? null
+                                  : Math.max(0, Number(draft) || 0);
                               setCart((prev) =>
                                 prev.map((c) =>
-                                  c.product.id === line.product.id
-                                    ? { ...c, customPrice: val }
+                                  isSameCartLine(c, line)
+                                    ? {
+                                        ...c,
+                                        rateDraft: draft,
+                                        ...(parsed !== null
+                                          ? { customPrice: parsed }
+                                          : {}),
+                                      }
                                     : c
                                 )
                               );
                             }}
-                            title="Edit unit rate manually"
-                            className="w-13 bg-transparent pl-0.5 text-[11px] font-bold tabular-nums text-slate-900 outline-none"
+                            onBlur={() => {
+                              setCart((prev) =>
+                                prev.map((c) => {
+                                  if (!isSameCartLine(c, line)) return c;
+                                  if (c.rateDraft === undefined) return c;
+                                  const raw = c.rateDraft.trim();
+                                  const parsed =
+                                    raw === "" || raw === "."
+                                      ? getDefaultLineRate(c.product, mode)
+                                      : Math.max(0, Number(raw) || 0);
+                                  return {
+                                    ...c,
+                                    customPrice: Number(parsed.toFixed(2)),
+                                    rateDraft: undefined,
+                                  };
+                                })
+                              );
+                            }}
+                            title="Edit unit rate manually (0 or above)"
+                            className="w-16 bg-transparent pl-0.5 text-[11px] font-bold tabular-nums text-slate-900 outline-none"
                           />
                         </div>
-                        <span className="whitespace-nowrap text-[10.5px] font-semibold text-slate-600">
-                          /{line.product.unit}
-                          {gramLabel}
-                        </span>
+                        {line.unitEditing ? (
+                          <div className="inline-flex items-center rounded-md border border-emerald-500 bg-white px-1 py-0.5">
+                            <span className="text-[10px] font-bold text-slate-400">
+                              /
+                            </span>
+                            <input
+                              type="text"
+                              autoFocus
+                              value={line.customUnit ?? displayUnit}
+                              onChange={(e) => {
+                                const val = e.target.value.slice(0, 16);
+                                setCart((prev) =>
+                                  prev.map((c) =>
+                                    isSameCartLine(c, line)
+                                      ? { ...c, customUnit: val }
+                                      : c
+                                  )
+                                );
+                              }}
+                              onBlur={() =>
+                                setCart((prev) =>
+                                  prev.map((c) =>
+                                    isSameCartLine(c, line)
+                                      ? {
+                                          ...c,
+                                          customUnit:
+                                            (c.customUnit || "").trim() || null,
+                                          unitEditing: false,
+                                        }
+                                      : c
+                                  )
+                                )
+                              }
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter" || e.key === "Escape") {
+                                  e.currentTarget.blur();
+                                }
+                              }}
+                              placeholder={getDefaultLineUnit(line.product, mode)}
+                              className="w-14 bg-transparent pl-0.5 text-[10.5px] font-bold text-slate-800 outline-none"
+                            />
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setCart((prev) =>
+                                prev.map((c) =>
+                                  isSameCartLine(c, line)
+                                    ? {
+                                        ...c,
+                                        customUnit: c.customUnit ?? displayUnit,
+                                        unitEditing: true,
+                                      }
+                                    : c
+                                )
+                              )
+                            }
+                            title="Click to edit unit label manually"
+                            className="whitespace-nowrap rounded border border-transparent px-1 py-0.5 text-[10.5px] font-semibold text-slate-600 underline decoration-dotted decoration-slate-300 underline-offset-2 hover:border-slate-200 hover:bg-white hover:text-slate-900 cursor-pointer"
+                          >
+                            /{displayUnit}
+                            {gramLabel}
+                          </button>
+                        )}
                         {isWeightUnitLine && (
                           <button
                             type="button"
@@ -3070,7 +3478,7 @@ export function PosBillingClient({
                       </div>
 
                       {/* Qty Stepper + Disc + GST */}
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         <div className="flex items-center gap-0.5 rounded-lg border border-slate-200 bg-white p-0.5 shadow-2xs">
                           <button
                             type="button"
@@ -3078,7 +3486,7 @@ export function PosBillingClient({
                               setCart((prev) =>
                                 prev
                                   .map((c) =>
-                                    c.product.id === line.product.id
+                                    isSameCartLine(c, line)
                                       ? {
                                           ...c,
                                           qty: Number((c.qty - step).toFixed(3)),
@@ -3111,7 +3519,7 @@ export function PosBillingClient({
                                 );
                                 setCart((prev) =>
                                   prev.map((c) =>
-                                    c.product.id === line.product.id
+                                    isSameCartLine(c, line)
                                       ? { ...c, qty: val }
                                       : c
                                   )
@@ -3135,7 +3543,7 @@ export function PosBillingClient({
                             onClick={() =>
                               setCart((prev) =>
                                 prev.map((c) => {
-                                  if (c.product.id !== line.product.id) return c;
+                                  if (!isSameCartLine(c, line)) return c;
                                   const nextQty = Number((c.qty + step).toFixed(3));
                                   if (nextQty > availableStock) return c;
                                   return { ...c, qty: nextQty };
@@ -3149,59 +3557,68 @@ export function PosBillingClient({
                         </div>
 
                         <div
-                          className="flex items-center gap-0.5 rounded-md border border-emerald-200 bg-emerald-50/40 px-1.5 py-1 text-[10.5px]"
+                          className="flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50/50 px-2 py-1 text-[11px]"
                           title={
                             discMode === "CASH"
                               ? "Item Cash Discount (₹) — click ₹/% to switch"
                               : "Item Discount (%) — click ₹/% to switch"
                           }
                         >
-                          <span className="text-[9.5px] font-semibold text-slate-500">
+                          <span className="text-[10px] font-semibold text-slate-500">
                             Disc
                           </span>
                           <input
-                            type="number"
-                            min={0}
-                            step={discMode === "CASH" ? "1" : "0.5"}
-                            max={
-                              discMode === "CASH"
-                                ? Math.max(0, Number(grossLine.toFixed(2)))
-                                : 100
-                            }
+                            type="text"
+                            inputMode="decimal"
                             value={
-                              line.discountPct > 0
-                                ? discMode === "CASH"
-                                  ? Number(cashDiscAmt.toFixed(2))
-                                  : Number(line.discountPct.toFixed(2))
+                              line.discDraft !== undefined
+                                ? line.discDraft
+                                : line.discountPct > 0
+                                ? String(
+                                    discMode === "CASH"
+                                      ? Number(cashDiscAmt.toFixed(2))
+                                      : Number(line.discountPct.toFixed(2))
+                                  )
                                 : ""
                             }
                             onChange={(e) => {
-                              const raw = Math.max(0, Number(e.target.value) || 0);
+                              const draft = sanitizeDecimalDraft(e.target.value);
+                              const rawNum = Math.max(0, Number(draft) || 0);
                               const pct =
                                 discMode === "CASH"
                                   ? grossLine > 0
-                                    ? Math.min(100, (raw / grossLine) * 100)
+                                    ? Math.min(100, (rawNum / grossLine) * 100)
                                     : 0
-                                  : Math.min(100, raw);
+                                  : Math.min(100, rawNum);
                               setCart((prev) =>
                                 prev.map((c) =>
-                                  c.product.id === line.product.id
-                                    ? { ...c, discountPct: pct }
+                                  isSameCartLine(c, line)
+                                    ? { ...c, discDraft: draft, discountPct: pct }
                                     : c
                                 )
                               );
                             }}
+                            onBlur={() =>
+                              setCart((prev) =>
+                                prev.map((c) =>
+                                  isSameCartLine(c, line)
+                                    ? { ...c, discDraft: undefined }
+                                    : c
+                                )
+                              )
+                            }
                             placeholder="0"
-                            className="w-11 bg-transparent text-right font-bold tabular-nums text-slate-900 outline-none"
+                            className="w-16 sm:w-20 bg-transparent text-right font-bold tabular-nums text-slate-900 outline-none"
                           />
                           <button
                             type="button"
                             onClick={() =>
                               setCart((prev) =>
                                 prev.map((c) =>
-                                  c.product.id === line.product.id
+                                  isSameCartLine(c, line)
                                     ? {
                                         ...c,
+                                        discDraft: undefined,
                                         discMode:
                                           (c.discMode ?? "CASH") === "CASH"
                                             ? "PCT"
@@ -3212,7 +3629,7 @@ export function PosBillingClient({
                               )
                             }
                             title="Switch Cash (₹) or Percent (%) discount"
-                            className="ml-0.5 rounded bg-emerald-600 px-1 py-0.2 text-[9px] font-extrabold text-white hover:bg-emerald-700 cursor-pointer"
+                            className="ml-0.5 rounded bg-emerald-600 px-1.5 py-0.5 text-[9.5px] font-extrabold text-white hover:bg-emerald-700 cursor-pointer"
                           >
                             {discMode === "CASH" ? "₹" : "%"}
                           </button>
@@ -3224,7 +3641,7 @@ export function PosBillingClient({
                             const rate = Number(e.target.value);
                             setCart((prev) =>
                               prev.map((c) =>
-                                c.product.id === line.product.id
+                                isSameCartLine(c, line)
                                   ? { ...c, gstOverride: rate }
                                   : c
                               )
@@ -3372,15 +3789,18 @@ export function PosBillingClient({
                           tableName: tableName.trim() || undefined,
                           customerName: customerName.trim() || "Walk-in",
                           customerPhone: customerPhone.trim() || undefined,
-                          items: cart.map((l) => ({
-                            productId: l.product.id.startsWith("voice_") ? null : l.product.id,
-                            productName: l.product.name,
-                            unit: l.product.unit,
-                            qty: l.qty,
-                            unitPrice: l.product.sellingPrice,
-                            gstRate: l.gstOverride ?? l.product.gstRate,
-                            station: "MAIN_KITCHEN",
-                          })),
+                          items: cart.map((l) => {
+                            const mode = getLineMode(l);
+                            return {
+                              productId: l.product.id.startsWith("voice_") ? null : l.product.id,
+                              productName: l.product.name,
+                              unit: l.customUnit?.trim() || getDefaultLineUnit(l.product, mode),
+                              qty: l.qty,
+                              unitPrice: l.customPrice ?? getDefaultLineRate(l.product, mode),
+                              gstRate: l.gstOverride ?? l.product.gstRate,
+                              station: "MAIN_KITCHEN",
+                            };
+                          }),
                         }),
                       });
                       const d = await res.json();

@@ -131,6 +131,13 @@ export interface ProductDTO {
   mrp: number;
   sellingPrice: number;
   gstRate: number;
+  gstType?: "INCLUSIVE" | "EXCLUSIVE" | "EXEMPT";
+  wholesalePrice?: number | null;
+  minSellingPrice?: number | null;
+  piecesPerPack?: number | null;
+  loosePrice?: number | null;
+  looseUnit?: string | null;
+  looseBarcode?: string | null;
   stockQty: number;
   lowStockAt: number;
   isActive: boolean;
