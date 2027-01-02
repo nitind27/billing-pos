@@ -36,13 +36,19 @@ function parseFeatures(
   );
   const isHospitality =
     categoryCode === "RESTAURANT_CAFE" || categoryCode === "HOTEL_RESORT";
+  const forceNoClothingMatrix =
+    isHospitality || categoryCode === "STATIONERY";
   try {
     const parsed = JSON.parse(raw) as Partial<BusinessCategoryFeatures>;
     const normalized = normalizeCategoryFeatures(parsed, preset?.features);
-    return isHospitality ? { ...normalized, hasSizeColor: false } : normalized;
+    return forceNoClothingMatrix
+      ? { ...normalized, hasSizeColor: false }
+      : normalized;
   } catch {
     const normalized = normalizeCategoryFeatures(undefined, preset?.features);
-    return isHospitality ? { ...normalized, hasSizeColor: false } : normalized;
+    return forceNoClothingMatrix
+      ? { ...normalized, hasSizeColor: false }
+      : normalized;
   }
 }
 
@@ -159,9 +165,11 @@ export function hydrateStoreCategoryFeaturesWithList(
     categories.find((c) => c.code === store.category);
   const preset = DEFAULT_BUSINESS_CATEGORIES.find((c) => c.code === code);
   const base = normalizeCategoryFeatures(matched?.features, preset?.features);
+  const disableClothMatrix = code === "STATIONERY" || code === "RESTAURANT_CAFE" || code === "HOTEL_RESORT";
 
   const planConstrained = {
     ...base,
+    ...(disableClothMatrix ? { hasSizeColor: false } : {}),
     ...(store.plan?.allowCreditLedger === false ? { enableCreditLedger: false } : {}),
     ...(store.plan?.allowBarcodeTags === false ? { enableBarcodeTags: false } : {}),
   };

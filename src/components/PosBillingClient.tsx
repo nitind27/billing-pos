@@ -230,11 +230,15 @@ export function PosBillingClient({
   const term = getVerticalTerminology(catMeta);
   const isGrocery =
     store.category === "GROCERY" || feat.hasLooseWeight;
+  const isStationery = catMeta.code === "STATIONERY";
   const isHospitality =
     catMeta.code === "RESTAURANT_CAFE" ||
     catMeta.code === "HOTEL_RESORT" ||
     (feat.enableTablesKot && !feat.hasLooseWeight && catMeta.code !== "GENERAL");
-  const isCloth = feat.hasSizeColor && !isHospitality;
+  const isCloth =
+    !isHospitality &&
+    !isStationery &&
+    (catMeta.code === "CLOTH_RETAIL" || feat.hasSizeColor);
 
   const [products, setProducts] = useState<ProductDTO[]>(initialProducts);
   const [totalCount, setTotalCount] = useState(initialTotalCount);
@@ -540,13 +544,16 @@ export function PosBillingClient({
 
   const sizes = useMemo(() => {
     if (!isCloth) return [];
-    const base = ["ALL", "XS", "S", "M", "L", "XL", "XXL", "30", "32", "34", "Free Size"];
+    const base =
+      catMeta.code === "CLOTH_RETAIL"
+        ? ["ALL", "XS", "S", "M", "L", "XL", "XXL", "30", "32", "34", "Free Size"]
+        : ["ALL", ...catMeta.sizePresets];
     const set = new Set<string>(base);
     for (const p of products) {
       if (p.size) set.add(p.size);
     }
     return Array.from(set);
-  }, [products, isCloth]);
+  }, [products, isCloth, catMeta.code, catMeta.sizePresets]);
 
   const searchSuggestions = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -1916,9 +1923,13 @@ export function PosBillingClient({
         >
           {isHospitality
             ? "Menu Catalog"
+            : isStationery
+            ? "Stationery & Books"
             : isGrocery
             ? "Grocery Catalog"
-            : "Garment Catalog"}{" "}
+            : isCloth
+            ? "Garment Catalog"
+            : "Catalog"}{" "}
           ({totalCount})
         </button>
         <button
@@ -1965,9 +1976,13 @@ export function PosBillingClient({
                     }
                   }}
                   placeholder={
-                    isGrocery
+                    isStationery
+                      ? "Scan barcode or search book, A4 paper, pen, notebook, stapler... [F2]"
+                      : isGrocery
                       ? "Scan barcode or search item, brand, pack size... [F2]"
-                      : "Scan hang-tag barcode or search garment, size, color, SKU... [F2]"
+                      : isCloth
+                      ? "Scan hang-tag barcode or search garment, size, color, SKU... [F2]"
+                      : "Scan barcode or search item, brand, SKU... [F2]"
                   }
                   className="w-full rounded-xl border border-slate-300 bg-slate-50 py-2 pl-9 pr-8 text-sm text-slate-900 outline-none transition focus:border-emerald-600 focus:bg-white focus:ring-2 focus:ring-emerald-100"
                 />
@@ -2426,7 +2441,19 @@ export function PosBillingClient({
                       p.mrp > p.sellingPrice
                         ? Math.round(((p.mrp - p.sellingPrice) / p.mrp) * 100)
                         : 0;
-                    const variantText = p.packSize || (isCloth ? p.size : "") || p.brand || "";
+                    const variantText =
+                      p.packSize ||
+                      (isStationery
+                        ? [p.size, p.color].filter(Boolean).join(" · ")
+                        : isCloth
+                        ? p.size
+                        : "") ||
+                      p.brand ||
+                      "";
+                    const perPack = getPiecesPerPack(p);
+                    const hasLoose = perPack > 1;
+                    const looseRate = getDefaultLineRate(p, "LOOSE");
+                    const looseUnitLabel = getDefaultLineUnit(p, "LOOSE");
                     const isWeightRow = isProductWeightSold(
                       p.unit,
                       p.allowDecimalQty
@@ -2545,6 +2572,19 @@ export function PosBillingClient({
                         </div>
 
                         <div className="col-span-4 sm:col-span-2 flex items-center justify-end gap-1">
+                          {!isRowDisabled && hasLoose && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                addToCart(p, 1, null, false, "LOOSE");
+                              }}
+                              title={`Sell 1 single ${looseUnitLabel} (${formatINR(looseRate)}) from ${p.unit} of ${perPack}`}
+                              className="whitespace-nowrap rounded-md border border-sky-300 bg-sky-50 px-1.5 py-1 text-[10px] font-bold text-sky-900 hover:bg-sky-100 cursor-pointer"
+                            >
+                              +1 {looseUnitLabel}
+                            </button>
+                          )}
                           {!isRowDisabled && isWeightRow && (
                             <button
                               type="button"
@@ -2635,7 +2675,14 @@ export function PosBillingClient({
                   p.mrp > p.sellingPrice
                     ? Math.round(((p.mrp - p.sellingPrice) / p.mrp) * 100)
                     : 0;
-                const subtitleTag = p.packSize || p.size || "";
+                const subtitleTag =
+                  p.packSize ||
+                  (isStationery ? [p.size, p.color].filter(Boolean).join(" · ") : p.size) ||
+                  "";
+                const perPack = getPiecesPerPack(p);
+                const hasLoose = perPack > 1;
+                const looseRate = getDefaultLineRate(p, "LOOSE");
+                const looseUnitLabel = getDefaultLineUnit(p, "LOOSE");
 
                 return (
                   <button
@@ -2739,6 +2786,20 @@ export function PosBillingClient({
                         )}
                       </div>
                       <div className="flex shrink-0 items-center gap-1">
+                        {!isCardDisabled && hasLoose && (
+                          <span
+                            role="button"
+                            tabIndex={-1}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              addToCart(p, 1, null, false, "LOOSE");
+                            }}
+                            title={`Sell 1 loose ${looseUnitLabel} (${formatINR(looseRate)})`}
+                            className="whitespace-nowrap rounded-md border border-sky-300 bg-sky-50 px-1.5 py-0.5 text-[10px] font-bold text-sky-900 hover:bg-sky-100"
+                          >
+                            +1 {looseUnitLabel}
+                          </span>
+                        )}
                         {!isCardDisabled &&
                           isProductWeightSold(p.unit, p.allowDecimalQty) && (
                             <span

@@ -138,7 +138,7 @@ export function ProductsManagerClient({
     catMeta.code === "RESTAURANT_CAFE" ||
     catMeta.code === "HOTEL_RESORT" ||
     (feat.enableTablesKot && !feat.hasLooseWeight && catMeta.code !== "GENERAL");
-  const isCloth = feat.hasSizeColor && !isHospitality;
+  const isCloth = feat.hasSizeColor && !isHospitality && !isStationery;
 
   const [products, setProducts] = useState<ProductDTO[]>(initialProducts);
   const [totalCount, setTotalCount] = useState(initialTotalCount);
@@ -511,8 +511,8 @@ export function ProductsManagerClient({
   const [form, setForm] = useState({
     name: "",
     category: catMeta.productCategories[0] || "General",
-    brand: feat.hasSizeColor && !feat.enableTablesKot ? store.name : "",
-    size: feat.hasSizeColor ? catMeta.sizePresets[0] || "" : "",
+    brand: feat.hasSizeColor && !feat.enableTablesKot && !isStationery ? store.name : "",
+    size: feat.hasSizeColor && !isStationery ? catMeta.sizePresets[0] || "" : "",
     color: "",
     fabric: "",
     packSize: feat.hasLooseWeight ? catMeta.sizePresets[0] || "" : "",
@@ -1916,9 +1916,13 @@ export function ProductsManagerClient({
               placeholder={
                 isHospitality
                   ? "Search dish, Fixed Thali, category, shortcode..."
+                  : isStationery
+                  ? "Search book, notebook, A4 sheet, pen, stapler, barcode, HSN..."
                   : isGrocery
                   ? "Search product name, EAN barcode, brand..."
-                  : "Search garment, barcode, SKU, size, color..."
+                  : isCloth
+                  ? "Search garment, barcode, SKU, size, color..."
+                  : "Search item, barcode, SKU, brand..."
               }
               className="w-full rounded-lg border border-slate-300 bg-slate-50 py-2 pl-9 pr-3 text-xs text-slate-900 outline-none focus:border-emerald-600 focus:bg-white"
             />
@@ -1977,8 +1981,12 @@ export function ProductsManagerClient({
           </select>
         </div>
 
-        {/* Expiry Filter Bar (Expired / 7 Days / 15 Days / 1 Month) */}
-        {!isHospitality && (
+        {/* Expiry Filter Bar (Shown for expiry-tracked categories or when expiry dates exist) */}
+        {!isHospitality &&
+          (feat.hasExpiryBatch ||
+            isGrocery ||
+            (stockSummary.expiredCount ?? 0) > 0 ||
+            (stockSummary.exp30Count ?? 0) > 0) && (
         <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
           <span className="font-bold text-slate-500">Expiry Filter:</span>
           {(
@@ -2113,7 +2121,7 @@ export function ProductsManagerClient({
                             )}
                             {p.size && (
                               <span className="rounded bg-indigo-50 px-1.5 py-0.5 font-semibold text-indigo-700">
-                                Size: {p.size}
+                                {isStationery ? p.size : `Size: ${p.size}`}
                               </span>
                             )}
                             {p.color && (
@@ -2217,15 +2225,17 @@ export function ProductsManagerClient({
                               <Boxes className="h-3.5 w-3.5" />
                               Stock
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => openCloneSizeModal(p)}
-                              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[11px] font-semibold text-slate-700 hover:border-indigo-500 hover:text-indigo-700 cursor-pointer"
-                              title="Duplicate with New Size / Variant"
-                            >
-                              <CopyPlus className="h-3.5 w-3.5" />
-                              {!isGrocery && <span>Size</span>}
-                            </button>
+                            {isCloth && (
+                              <button
+                                type="button"
+                                onClick={() => openCloneSizeModal(p)}
+                                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[11px] font-semibold text-slate-700 hover:border-indigo-500 hover:text-indigo-700 cursor-pointer"
+                                title="Duplicate with New Size / Variant"
+                              >
+                                <CopyPlus className="h-3.5 w-3.5" />
+                                <span>Size</span>
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={() => setTagProduct(p)}
@@ -3071,7 +3081,7 @@ export function ProductsManagerClient({
                           </div>
                         )}
 
-                        {isCloth && (
+                        {(isCloth || isStationery) && (
                           <>
                             <div>
                               <label className="mb-1 block text-xs font-semibold text-slate-700">

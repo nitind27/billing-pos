@@ -1008,7 +1008,7 @@ export const DEFAULT_BUSINESS_CATEGORIES: CategoryMeta[] = [
     defaultHsn: "4820",
     defaultGstRate: 12,
     features: normalizeCategoryFeatures({
-      hasSizeColor: true,
+      hasSizeColor: false,
       hasExpiryBatch: false,
       hasLooseWeight: false,
       hasSerialImei: false,
