@@ -90,6 +90,7 @@ interface CartLine {
   customUnit?: string | null;
   unitEditing?: boolean;
   rateDraft?: string;
+  qtyDraft?: string;
   discDraft?: string;
 }
 
@@ -2826,7 +2827,7 @@ export function PosBillingClient({
 
         {/* RIGHT PANEL: Active Bill / Cart & Checkout */}
         <aside
-          className={`h-full min-h-0 min-w-0 w-full shrink-0 flex-col bg-white md:w-[325px] lg:w-[395px] xl:w-[465px] ${
+          className={`h-full min-h-0 min-w-0 w-full shrink-0 flex-col bg-white md:w-[350px] lg:w-[435px] xl:w-[505px] 2xl:w-[540px] ${
             mobileTab === "BILL" ? "flex" : "hidden md:flex"
           }`}
         >
@@ -2852,12 +2853,19 @@ export function PosBillingClient({
 
           {/* Customer Quick Strip */}
           <div className="shrink-0 border-b border-slate-200 bg-slate-50 p-3">
-            <div className="flex items-center justify-between mb-2">
-              <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
-                <ShoppingCart className="h-4 w-4 text-emerald-600" />
-                {docType === "ESTIMATE"
-                  ? `Estimate #EST-${String(store.nextInvoiceNo).padStart(4, "0")}`
-                  : `Invoice #${store.invoicePrefix}-${String(store.nextInvoiceNo).padStart(4, "0")}`}
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+              <div className="inline-flex items-center gap-2 rounded-lg border border-emerald-200 bg-white px-2.5 py-1 shadow-2xs">
+                <ShoppingCart className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                <span className="text-xs font-extrabold tracking-tight text-slate-900 tabular-nums">
+                  {docType === "ESTIMATE"
+                    ? `Estimate #EST-${String(store.nextInvoiceNo).padStart(4, "0")}`
+                    : `Invoice #${store.invoicePrefix}-${String(store.nextInvoiceNo).padStart(4, "0")}`}
+                </span>
+                {cart.length > 0 && (
+                  <span className="rounded-full bg-emerald-100 px-1.5 py-0.2 text-[10px] font-bold text-emerald-800 tabular-nums">
+                    {cart.length} item{cart.length > 1 ? "s" : ""}
+                  </span>
+                )}
               </div>
               <div className="flex items-center gap-2">
                 <button
@@ -3335,10 +3343,10 @@ export function PosBillingClient({
                       </div>
                     </div>
 
-                    {/* Row 2: Clean Labeled Controls (Rate, Unit, Qty, Discount, GST) */}
-                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-slate-50 px-2.5 py-1.5">
+                    {/* Row 2: Single-Row Inline Controls (Rate, Unit, Editable Qty, Discount, GST) */}
+                    <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-1.5 rounded-xl border border-slate-200/80 bg-slate-50 px-2 py-1.5">
                       {/* Rate / Editable Unit */}
-                      <div className="flex items-center gap-1 text-[11px]">
+                      <div className="flex min-w-0 items-center gap-1 text-[11px]">
                         <span className="text-[10px] font-semibold text-slate-400">
                           Rate
                         </span>
@@ -3351,25 +3359,29 @@ export function PosBillingClient({
                             ₹
                           </span>
                           <input
-                            type="text"
-                            inputMode="decimal"
+                            type="number"
+                            min={0}
+                            step="0.5"
                             value={
                               line.rateDraft !== undefined
                                 ? line.rateDraft
                                 : String(effectiveUnitPrice)
                             }
                             onChange={(e) => {
-                              const draft = sanitizeDecimalDraft(e.target.value);
+                              const raw = e.target.value;
+                              if (raw.startsWith("-")) return;
+                              const trimmed = raw.trim();
+                              const num = Number(trimmed);
                               const parsed =
-                                draft === "" || draft === "."
+                                trimmed === "" || !Number.isFinite(num)
                                   ? null
-                                  : Math.max(0, Number(draft) || 0);
+                                  : Math.max(0, num);
                               setCart((prev) =>
                                 prev.map((c) =>
                                   isSameCartLine(c, line)
                                     ? {
                                         ...c,
-                                        rateDraft: draft,
+                                        rateDraft: raw,
                                         ...(parsed !== null
                                           ? { customPrice: parsed }
                                           : {}),
@@ -3384,10 +3396,11 @@ export function PosBillingClient({
                                   if (!isSameCartLine(c, line)) return c;
                                   if (c.rateDraft === undefined) return c;
                                   const raw = c.rateDraft.trim();
+                                  const num = Number(raw);
                                   const parsed =
-                                    raw === "" || raw === "."
+                                    raw === "" || !Number.isFinite(num)
                                       ? getDefaultLineRate(c.product, mode)
-                                      : Math.max(0, Number(raw) || 0);
+                                      : Math.max(0, num);
                                   return {
                                     ...c,
                                     customPrice: Number(parsed.toFixed(2)),
@@ -3396,8 +3409,8 @@ export function PosBillingClient({
                                 })
                               );
                             }}
-                            title="Edit unit rate manually (0 or above)"
-                            className="w-16 bg-transparent pl-0.5 text-[11px] font-bold tabular-nums text-slate-900 outline-none"
+                            title="Type, scroll, or step Rate by 0.5 (minimum 0)"
+                            className="w-13 bg-transparent pl-0.5 text-[11px] font-bold tabular-nums text-slate-900 outline-none"
                           />
                         </div>
                         {line.unitEditing ? (
@@ -3439,7 +3452,7 @@ export function PosBillingClient({
                                 }
                               }}
                               placeholder={getDefaultLineUnit(line.product, mode)}
-                              className="w-14 bg-transparent pl-0.5 text-[10.5px] font-bold text-slate-800 outline-none"
+                              className="w-12 bg-transparent pl-0.5 text-[10.5px] font-bold text-slate-800 outline-none"
                             />
                           </div>
                         ) : (
@@ -3458,8 +3471,8 @@ export function PosBillingClient({
                                 )
                               )
                             }
-                            title="Click to edit unit label manually"
-                            className="whitespace-nowrap rounded border border-transparent px-1 py-0.5 text-[10.5px] font-semibold text-slate-600 underline decoration-dotted decoration-slate-300 underline-offset-2 hover:border-slate-200 hover:bg-white hover:text-slate-900 cursor-pointer"
+                            title={`Unit: /${displayUnit}${gramLabel} — click to edit manually`}
+                            className="max-w-[60px] truncate whitespace-nowrap rounded border border-transparent px-1 py-0.5 text-[10.5px] font-semibold text-slate-600 underline decoration-dotted decoration-slate-300 underline-offset-2 hover:border-slate-200 hover:bg-white hover:text-slate-900 cursor-pointer"
                           >
                             /{displayUnit}
                             {gramLabel}
@@ -3469,7 +3482,7 @@ export function PosBillingClient({
                           <button
                             type="button"
                             onClick={() => openWeightEditor(line.product, line)}
-                            className="rounded border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[9.5px] font-bold text-amber-900 hover:bg-amber-100 cursor-pointer"
+                            className="shrink-0 rounded border border-amber-300 bg-amber-50 px-1 py-0.5 text-[9.5px] font-bold text-amber-900 hover:bg-amber-100 cursor-pointer"
                             title="Enter ₹ Amount, Grams, or Custom Rate"
                           >
                             ₹/g
@@ -3477,9 +3490,9 @@ export function PosBillingClient({
                         )}
                       </div>
 
-                      {/* Qty Stepper + Disc + GST */}
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <div className="flex items-center gap-0.5 rounded-lg border border-slate-200 bg-white p-0.5 shadow-2xs">
+                      {/* Qty Stepper (Manual Editable) + Disc + GST */}
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <div className="flex items-center rounded-lg border border-slate-200 bg-white p-0.5 shadow-2xs">
                           <button
                             type="button"
                             onClick={() =>
@@ -3489,6 +3502,7 @@ export function PosBillingClient({
                                     isSameCartLine(c, line)
                                       ? {
                                           ...c,
+                                          qtyDraft: undefined,
                                           qty: Number((c.qty - step).toFixed(3)),
                                         }
                                       : c
@@ -3501,37 +3515,76 @@ export function PosBillingClient({
                           >
                             <Minus className="h-3 w-3" />
                           </button>
-                          {isWeightUnitLine ? (
-                            <input
-                              type="number"
-                              step="0.001"
-                              min="0.001"
-                              max={availableStock > 0 ? availableStock : 0.001}
-                              value={line.qty}
-                              onChange={(e) => {
-                                const rawVal = Math.max(
-                                  0.001,
-                                  Number(e.target.value) || 0.001
+                          <input
+                            type="number"
+                            step={isWeightUnitLine ? "0.001" : "1"}
+                            min={isWeightUnitLine ? 0.001 : 1}
+                            max={availableStock > 0 ? availableStock : undefined}
+                            value={
+                              line.qtyDraft !== undefined
+                                ? line.qtyDraft
+                                : String(line.qty)
+                            }
+                            onChange={(e) => {
+                              const raw = e.target.value;
+                              if (raw.startsWith("-")) return;
+                              const trimmed = raw.trim();
+                              const num = Number(trimmed);
+                              let parsedQty: number | null = null;
+                              if (trimmed !== "" && Number.isFinite(num) && num > 0) {
+                                const clamped = Math.min(
+                                  availableStock > 0 ? availableStock : num,
+                                  isWeightUnitLine
+                                    ? Number(num.toFixed(3))
+                                    : Math.max(1, Math.round(num))
                                 );
-                                const val = Math.min(
-                                  availableStock > 0 ? availableStock : 0.001,
-                                  Number(rawVal.toFixed(3))
-                                );
-                                setCart((prev) =>
-                                  prev.map((c) =>
-                                    isSameCartLine(c, line)
-                                      ? { ...c, qty: val }
-                                      : c
-                                  )
-                                );
-                              }}
-                              className="w-14 bg-transparent text-center text-xs font-extrabold tabular-nums text-slate-900 outline-none"
-                            />
-                          ) : (
-                            <span className="min-w-7 px-1 text-center text-xs font-extrabold tabular-nums text-slate-900">
-                              {line.qty}
-                            </span>
-                          )}
+                                parsedQty = clamped;
+                              }
+                              setCart((prev) =>
+                                prev.map((c) =>
+                                  isSameCartLine(c, line)
+                                    ? {
+                                        ...c,
+                                        qtyDraft: raw,
+                                        ...(parsedQty !== null
+                                          ? { qty: parsedQty }
+                                          : {}),
+                                      }
+                                    : c
+                                )
+                              );
+                            }}
+                            onBlur={() =>
+                              setCart((prev) =>
+                                prev.map((c) => {
+                                  if (!isSameCartLine(c, line)) return c;
+                                  if (c.qtyDraft === undefined) return c;
+                                  const raw = c.qtyDraft.trim();
+                                  const num = Number(raw);
+                                  const minQty = isWeightUnitLine ? 0.001 : 1;
+                                  const valid =
+                                    raw !== "" && Number.isFinite(num) && num > 0
+                                      ? isWeightUnitLine
+                                        ? Number(Math.max(minQty, num).toFixed(3))
+                                        : Math.max(1, Math.round(num))
+                                      : c.qty;
+                                  const clamped =
+                                    availableStock > 0
+                                      ? Math.min(availableStock, valid)
+                                      : valid;
+                                  return {
+                                    ...c,
+                                    qty: clamped,
+                                    qtyDraft: undefined,
+                                  };
+                                })
+                              )
+                            }
+                            title="Type quantity manually or use +/-"
+                            className={`${
+                              isWeightUnitLine ? "w-12" : "w-10"
+                            } bg-transparent text-center text-xs font-extrabold tabular-nums text-slate-900 outline-none`}
+                          />
                           <button
                             type="button"
                             disabled={atMaxStock}
@@ -3546,7 +3599,7 @@ export function PosBillingClient({
                                   if (!isSameCartLine(c, line)) return c;
                                   const nextQty = Number((c.qty + step).toFixed(3));
                                   if (nextQty > availableStock) return c;
-                                  return { ...c, qty: nextQty };
+                                  return { ...c, qtyDraft: undefined, qty: nextQty };
                                 })
                               )
                             }
@@ -3557,14 +3610,14 @@ export function PosBillingClient({
                         </div>
 
                         <div
-                          className="flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50/50 px-2 py-1 text-[11px]"
+                          className="flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50/50 px-1.5 py-1 text-[10.5px]"
                           title={
                             discMode === "CASH"
                               ? "Item Cash Discount (₹) — click ₹/% to switch"
                               : "Item Discount (%) — click ₹/% to switch"
                           }
                         >
-                          <span className="text-[10px] font-semibold text-slate-500">
+                          <span className="text-[9.5px] font-semibold text-slate-500">
                             Disc
                           </span>
                           <input
@@ -3608,7 +3661,7 @@ export function PosBillingClient({
                               )
                             }
                             placeholder="0"
-                            className="w-16 sm:w-20 bg-transparent text-right font-bold tabular-nums text-slate-900 outline-none"
+                            className="w-12 sm:w-14 bg-transparent text-right font-bold tabular-nums text-slate-900 outline-none"
                           />
                           <button
                             type="button"
@@ -3629,7 +3682,7 @@ export function PosBillingClient({
                               )
                             }
                             title="Switch Cash (₹) or Percent (%) discount"
-                            className="ml-0.5 rounded bg-emerald-600 px-1.5 py-0.5 text-[9.5px] font-extrabold text-white hover:bg-emerald-700 cursor-pointer"
+                            className="rounded bg-emerald-600 px-1.5 py-0.5 text-[9px] font-extrabold text-white hover:bg-emerald-700 cursor-pointer"
                           >
                             {discMode === "CASH" ? "₹" : "%"}
                           </button>
