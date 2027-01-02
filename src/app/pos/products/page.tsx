@@ -6,7 +6,7 @@ import { ProductsManagerClient } from "@/components/ProductsManagerClient";
 const INITIAL_PAGE_SIZE = 25;
 
 export default async function PosProductsPage() {
-  const { store, businessCategories } = await requirePosContext();
+  const { session, store, businessCategories } = await requirePosContext();
   const [products, totalCount, catGroups, allStockStats] = await Promise.all([
     prisma.product.findMany({
       where: { storeId: store.id, isActive: true },
@@ -51,6 +51,7 @@ export default async function PosProductsPage() {
 
   return (
     <ProductsManagerClient
+      currentUserId={session.userId}
       store={store}
       businessCategories={businessCategories}
       initialProducts={products.map(serializeProduct)}

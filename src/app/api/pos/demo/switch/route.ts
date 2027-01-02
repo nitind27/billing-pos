@@ -27,7 +27,10 @@ export async function POST(request: Request) {
     const body = await request.json().catch(() => ({}));
     const verticalCode = String(body?.verticalCode ?? "ALL_PANELS");
     const { store, preset } = await switchDemoVertical(verticalCode);
-    const categoryFeatures = await hydrateStoreCategoryFeatures(store);
+    const categoryFeatures = await hydrateStoreCategoryFeatures(
+      store,
+      session.userId
+    );
 
     return NextResponse.json({
       ok: true,

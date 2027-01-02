@@ -24,7 +24,7 @@ export async function POST(request: Request) {
       typeof body?.verticalCode === "string" ? body.verticalCode : "ALL_PANELS";
 
     const { store, user, preset } = await ensureDemoShowcaseAccount(verticalCode);
-    const categoryFeatures = await hydrateStoreCategoryFeatures(store);
+    const categoryFeatures = await hydrateStoreCategoryFeatures(store, user.id);
 
     const token = await signAuthToken(
       {

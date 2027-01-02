@@ -74,7 +74,7 @@ export async function POST(request: Request) {
     }
 
     const hydratedFeatures = user.store
-      ? await hydrateStoreCategoryFeatures(user.store)
+      ? await hydrateStoreCategoryFeatures(user.store, user.id)
       : null;
 
     if (user.role !== "SUPER_ADMIN" && hydratedFeatures) {

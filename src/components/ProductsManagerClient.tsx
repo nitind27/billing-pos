@@ -108,6 +108,7 @@ function getExpiryBadge(expiryDate?: string | null): {
 }
 
 interface ProductsManagerClientProps {
+  currentUserId?: string;
   store: StoreDTO;
   businessCategories?: BusinessCategoryDTO[];
   initialProducts: ProductDTO[];
@@ -120,6 +121,7 @@ interface ProductsManagerClientProps {
 const PAGE_SIZE = 25;
 
 export function ProductsManagerClient({
+  currentUserId,
   store,
   businessCategories,
   initialProducts,
@@ -162,11 +164,16 @@ export function ProductsManagerClient({
   ]);
   const [page, setPage] = useState(1);
   const [loadingList, setLoadingList] = useState(false);
+  const userScope = currentUserId || "self";
+  const unitsStorageKey = `bb_custom_units_${store.id}_${userScope}`;
+  const categoriesStorageKey = `bb_custom_categories_${store.id}_${userScope}`;
+
   const [customUnits, setCustomUnits] = useState<string[]>(() => {
     const fromStore = normalizeCustomUnits(store.categoryFeatures?.customUnits);
     if (typeof window !== "undefined") {
       try {
-        const raw = window.localStorage.getItem(`bb_custom_units_${store.id}`);
+        window.localStorage.removeItem(`bb_custom_units_${store.id}`);
+        const raw = window.localStorage.getItem(unitsStorageKey);
         if (raw) {
           return Array.from(
             new Set([...fromStore, ...normalizeCustomUnits(JSON.parse(raw))])
@@ -188,7 +195,8 @@ export function ProductsManagerClient({
     );
     if (typeof window !== "undefined") {
       try {
-        const raw = window.localStorage.getItem(`bb_custom_categories_${store.id}`);
+        window.localStorage.removeItem(`bb_custom_categories_${store.id}`);
+        const raw = window.localStorage.getItem(categoriesStorageKey);
         if (raw) {
           return Array.from(
             new Set([...fromStore, ...normalizeCustomCategories(JSON.parse(raw))])
@@ -204,6 +212,33 @@ export function ProductsManagerClient({
   const [newCatDraft, setNewCatDraft] = useState("");
   const [savingCat, setSavingCat] = useState(false);
 
+  useEffect(() => {
+    const serverUnits = normalizeCustomUnits(store.categoryFeatures?.customUnits);
+    const serverCats = normalizeCustomCategories(
+      store.categoryFeatures?.customCategories
+    );
+    setCustomUnits(serverUnits);
+    setCustomCategories(serverCats);
+    if (typeof window !== "undefined") {
+      try {
+        window.localStorage.setItem(unitsStorageKey, JSON.stringify(serverUnits));
+        window.localStorage.setItem(
+          categoriesStorageKey,
+          JSON.stringify(serverCats)
+        );
+      } catch {
+        // ignore storage errors
+      }
+    }
+  }, [
+    store.id,
+    userScope,
+    unitsStorageKey,
+    categoriesStorageKey,
+    store.categoryFeatures?.customUnits,
+    store.categoryFeatures?.customCategories,
+  ]);
+
   async function handleAddCustomCategory() {
     const clean = newCatDraft.trim().slice(0, 40);
     if (!clean) return;
@@ -213,7 +248,7 @@ export function ProductsManagerClient({
       setCustomCategories(nextLocal);
       try {
         window.localStorage.setItem(
-          `bb_custom_categories_${store.id}`,
+          categoriesStorageKey,
           JSON.stringify(nextLocal)
         );
       } catch {
@@ -235,7 +270,7 @@ export function ProductsManagerClient({
             setCustomCategories(data.customCategories);
             try {
               window.localStorage.setItem(
-                `bb_custom_categories_${store.id}`,
+                categoriesStorageKey,
                 JSON.stringify(data.customCategories)
               );
             } catch {
@@ -254,7 +289,7 @@ export function ProductsManagerClient({
     setCustomCategories(nextLocal);
     try {
       window.localStorage.setItem(
-        `bb_custom_categories_${store.id}`,
+        categoriesStorageKey,
         JSON.stringify(nextLocal)
       );
     } catch {
@@ -278,6 +313,14 @@ export function ProductsManagerClient({
         const data = await res.json();
         if (Array.isArray(data.customCategories)) {
           setCustomCategories(data.customCategories);
+          try {
+            window.localStorage.setItem(
+              categoriesStorageKey,
+              JSON.stringify(data.customCategories)
+            );
+          } catch {
+            // ignore storage errors
+          }
         }
       }
     }
@@ -297,10 +340,7 @@ export function ProductsManagerClient({
         : [...customUnits, clean];
       setCustomUnits(nextLocal);
       try {
-        window.localStorage.setItem(
-          `bb_custom_units_${store.id}`,
-          JSON.stringify(nextLocal)
-        );
+        window.localStorage.setItem(unitsStorageKey, JSON.stringify(nextLocal));
       } catch {
         // ignore storage errors
       }
@@ -324,7 +364,7 @@ export function ProductsManagerClient({
             setCustomUnits(data.customUnits);
             try {
               window.localStorage.setItem(
-                `bb_custom_units_${store.id}`,
+                unitsStorageKey,
                 JSON.stringify(data.customUnits)
               );
             } catch {
@@ -342,10 +382,7 @@ export function ProductsManagerClient({
     const nextLocal = customUnits.filter((u) => u !== unitToRemove);
     setCustomUnits(nextLocal);
     try {
-      window.localStorage.setItem(
-        `bb_custom_units_${store.id}`,
-        JSON.stringify(nextLocal)
-      );
+      window.localStorage.setItem(unitsStorageKey, JSON.stringify(nextLocal));
     } catch {
       // ignore storage errors
     }
@@ -361,6 +398,14 @@ export function ProductsManagerClient({
         const data = await res.json();
         if (Array.isArray(data.customUnits)) {
           setCustomUnits(data.customUnits);
+          try {
+            window.localStorage.setItem(
+              unitsStorageKey,
+              JSON.stringify(data.customUnits)
+            );
+          } catch {
+            // ignore storage errors
+          }
         }
       }
     }

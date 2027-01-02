@@ -49,6 +49,33 @@ export async function PATCH(
           )
         : undefined;
 
+    let preservedUserOverrides: Record<string, unknown> = {};
+    if (body.featureOverrides && typeof body.featureOverrides === "object") {
+      const currentStore = await prisma.store.findUnique({
+        where: { id },
+        select: { featureOverridesJson: true },
+      });
+      if (currentStore?.featureOverridesJson) {
+        try {
+          const parsed = JSON.parse(currentStore.featureOverridesJson) as Record<
+            string,
+            unknown
+          >;
+          if (parsed && typeof parsed === "object") {
+            if (parsed.customCategoriesByUser) {
+              preservedUserOverrides.customCategoriesByUser =
+                parsed.customCategoriesByUser;
+            }
+            if (parsed.customUnitsByUser) {
+              preservedUserOverrides.customUnitsByUser = parsed.customUnitsByUser;
+            }
+          }
+        } catch {
+          // ignore malformed overrides
+        }
+      }
+    }
+
     const updated = await prisma.store.update({
       where: { id },
       data: {
@@ -83,7 +110,12 @@ export async function PATCH(
         ...(body.featureOverrides === null
           ? { featureOverridesJson: null }
           : body.featureOverrides && typeof body.featureOverrides === "object"
-          ? { featureOverridesJson: JSON.stringify(body.featureOverrides) }
+          ? {
+              featureOverridesJson: JSON.stringify({
+                ...preservedUserOverrides,
+                ...body.featureOverrides,
+              }),
+            }
           : {}),
         ...(typeof body.category === "string" &&
         Object.values(StoreCategory).includes(body.category as StoreCategory)

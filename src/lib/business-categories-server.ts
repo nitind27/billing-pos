@@ -150,7 +150,8 @@ export function hydrateStoreCategoryFeaturesWithList(
       allowBarcodeTags?: boolean;
     } | null;
   },
-  categories: BusinessCategoryDTO[]
+  categories: BusinessCategoryDTO[],
+  userId?: string | null
 ): BusinessCategoryFeatures {
   const code = store.businessCategoryCode?.trim() || store.category;
   const matched =
@@ -167,11 +168,35 @@ export function hydrateStoreCategoryFeaturesWithList(
 
   if (store.featureOverridesJson) {
     try {
-      const overrides = JSON.parse(
-        store.featureOverridesJson
-      ) as Partial<BusinessCategoryFeatures>;
+      const overrides = JSON.parse(store.featureOverridesJson) as Record<
+        string,
+        unknown
+      >;
       if (overrides && typeof overrides === "object") {
-        return normalizeCategoryFeatures(overrides, planConstrained);
+        const cleanUserId = userId?.trim() || "";
+        const catByUser =
+          overrides.customCategoriesByUser &&
+          typeof overrides.customCategoriesByUser === "object"
+            ? (overrides.customCategoriesByUser as Record<string, unknown>)
+            : null;
+        const unitByUser =
+          overrides.customUnitsByUser &&
+          typeof overrides.customUnitsByUser === "object"
+            ? (overrides.customUnitsByUser as Record<string, unknown>)
+            : null;
+
+        const scopedOverrides: Partial<BusinessCategoryFeatures> = {
+          ...(overrides as Partial<BusinessCategoryFeatures>),
+          customCategories:
+            cleanUserId && catByUser && Array.isArray(catByUser[cleanUserId])
+              ? (catByUser[cleanUserId] as string[])
+              : [],
+          customUnits:
+            cleanUserId && unitByUser && Array.isArray(unitByUser[cleanUserId])
+              ? (unitByUser[cleanUserId] as string[])
+              : [],
+        };
+        return normalizeCategoryFeatures(scopedOverrides, planConstrained);
       }
     } catch {
       // Ignore malformed overrides JSON
@@ -181,17 +206,20 @@ export function hydrateStoreCategoryFeaturesWithList(
   return planConstrained;
 }
 
-export async function hydrateStoreCategoryFeatures(store: {
-  category: "CLOTH_RETAIL" | "GROCERY" | "GENERAL";
-  businessCategoryCode: string | null;
-  featureOverridesJson?: string | null;
-  plan?: {
-    allowCreditLedger?: boolean;
-    allowBarcodeTags?: boolean;
-  } | null;
-}): Promise<BusinessCategoryFeatures> {
+export async function hydrateStoreCategoryFeatures(
+  store: {
+    category: "CLOTH_RETAIL" | "GROCERY" | "GENERAL";
+    businessCategoryCode: string | null;
+    featureOverridesJson?: string | null;
+    plan?: {
+      allowCreditLedger?: boolean;
+      allowBarcodeTags?: boolean;
+    } | null;
+  },
+  userId?: string | null
+): Promise<BusinessCategoryFeatures> {
   const categories = await ensureAndListBusinessCategories();
-  return hydrateStoreCategoryFeaturesWithList(store, categories);
+  return hydrateStoreCategoryFeaturesWithList(store, categories, userId);
 }
 
 export async function checkStoreModulePermission(

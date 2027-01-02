@@ -40,7 +40,10 @@ export async function GET(request: Request) {
         ),
     ]);
     if (store) {
-      const hydratedFeatures = await hydrateStoreCategoryFeatures(store);
+      const hydratedFeatures = await hydrateStoreCategoryFeatures(
+        store,
+        session.userId
+      );
       if (session.role !== "SUPER_ADMIN") {
         const clientPlatform = normalizeClientPlatform(
           request.headers.get("x-client-platform")

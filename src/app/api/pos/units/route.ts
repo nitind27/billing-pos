@@ -41,7 +41,7 @@ export async function GET() {
   if (!store) {
     return NextResponse.json({ error: "Store not found." }, { status: 404 });
   }
-  const features = await hydrateStoreCategoryFeatures(store);
+  const features = await hydrateStoreCategoryFeatures(store, session.userId);
   return NextResponse.json(
     { customUnits: features.customUnits ?? [] },
     { headers: { "Cache-Control": "no-store, max-age=0" } }
@@ -74,16 +74,27 @@ export async function POST(request: Request) {
     }
 
     const overrides = await readStoreOverrideObject(store.featureOverridesJson);
-    const existing = normalizeCustomUnits(overrides.customUnits);
+    const byUser =
+      overrides.customUnitsByUser &&
+      typeof overrides.customUnitsByUser === "object"
+        ? { ...(overrides.customUnitsByUser as Record<string, unknown>) }
+        : {};
+    const existing = normalizeCustomUnits(byUser[session.userId]);
     const nextUnits = existing.includes(unit) ? existing : [...existing, unit];
+
+    const nextOverrides: Record<string, unknown> = {
+      ...overrides,
+      customUnitsByUser: {
+        ...byUser,
+        [session.userId]: nextUnits,
+      },
+    };
+    delete nextOverrides.customUnits;
 
     await prisma.store.update({
       where: { id: storeId },
       data: {
-        featureOverridesJson: JSON.stringify({
-          ...overrides,
-          customUnits: nextUnits,
-        }),
+        featureOverridesJson: JSON.stringify(nextOverrides),
       },
     });
     invalidateBusinessCategoryCache();
@@ -121,17 +132,28 @@ export async function DELETE(request: Request) {
     }
 
     const overrides = await readStoreOverrideObject(store.featureOverridesJson);
-    const nextUnits = normalizeCustomUnits(overrides.customUnits).filter(
+    const byUser =
+      overrides.customUnitsByUser &&
+      typeof overrides.customUnitsByUser === "object"
+        ? { ...(overrides.customUnitsByUser as Record<string, unknown>) }
+        : {};
+    const nextUnits = normalizeCustomUnits(byUser[session.userId]).filter(
       (u) => u !== unit
     );
+
+    const nextOverrides: Record<string, unknown> = {
+      ...overrides,
+      customUnitsByUser: {
+        ...byUser,
+        [session.userId]: nextUnits,
+      },
+    };
+    delete nextOverrides.customUnits;
 
     await prisma.store.update({
       where: { id: storeId },
       data: {
-        featureOverridesJson: JSON.stringify({
-          ...overrides,
-          customUnits: nextUnits,
-        }),
+        featureOverridesJson: JSON.stringify(nextOverrides),
       },
     });
     invalidateBusinessCategoryCache();

@@ -40,7 +40,7 @@ export async function GET() {
   if (!store) {
     return NextResponse.json({ error: "Store not found." }, { status: 404 });
   }
-  const features = await hydrateStoreCategoryFeatures(store);
+  const features = await hydrateStoreCategoryFeatures(store, session.userId);
   return NextResponse.json(
     { customCategories: features.customCategories ?? [] },
     { headers: { "Cache-Control": "no-store, max-age=0" } }
@@ -73,19 +73,30 @@ export async function POST(request: Request) {
     }
 
     const overrides = await readStoreOverrideObject(store.featureOverridesJson);
-    const existing = normalizeCustomCategories(overrides.customCategories);
+    const byUser =
+      overrides.customCategoriesByUser &&
+      typeof overrides.customCategoriesByUser === "object"
+        ? { ...(overrides.customCategoriesByUser as Record<string, unknown>) }
+        : {};
+    const existing = normalizeCustomCategories(byUser[session.userId]);
     const already = existing.some(
       (c) => c.toLowerCase() === category.toLowerCase()
     );
     const nextCategories = already ? existing : [...existing, category];
 
+    const nextOverrides: Record<string, unknown> = {
+      ...overrides,
+      customCategoriesByUser: {
+        ...byUser,
+        [session.userId]: nextCategories,
+      },
+    };
+    delete nextOverrides.customCategories;
+
     await prisma.store.update({
       where: { id: storeId },
       data: {
-        featureOverridesJson: JSON.stringify({
-          ...overrides,
-          customCategories: nextCategories,
-        }),
+        featureOverridesJson: JSON.stringify(nextOverrides),
       },
     });
     invalidateBusinessCategoryCache();
@@ -126,17 +137,28 @@ export async function DELETE(request: Request) {
     }
 
     const overrides = await readStoreOverrideObject(store.featureOverridesJson);
-    const nextCategories = normalizeCustomCategories(
-      overrides.customCategories
-    ).filter((c) => c.toLowerCase() !== category.toLowerCase());
+    const byUser =
+      overrides.customCategoriesByUser &&
+      typeof overrides.customCategoriesByUser === "object"
+        ? { ...(overrides.customCategoriesByUser as Record<string, unknown>) }
+        : {};
+    const nextCategories = normalizeCustomCategories(byUser[session.userId]).filter(
+      (c) => c.toLowerCase() !== category.toLowerCase()
+    );
+
+    const nextOverrides: Record<string, unknown> = {
+      ...overrides,
+      customCategoriesByUser: {
+        ...byUser,
+        [session.userId]: nextCategories,
+      },
+    };
+    delete nextOverrides.customCategories;
 
     await prisma.store.update({
       where: { id: storeId },
       data: {
-        featureOverridesJson: JSON.stringify({
-          ...overrides,
-          customCategories: nextCategories,
-        }),
+        featureOverridesJson: JSON.stringify(nextOverrides),
       },
     });
     invalidateBusinessCategoryCache();
