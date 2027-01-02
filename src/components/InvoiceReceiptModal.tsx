@@ -686,8 +686,8 @@ export function InvoiceReceiptModal({
                       : `@media print { @page { size: ${paperWidthMm}mm auto; margin: 0; } #printable-area { width: ${paperWidthMm}mm !important; margin: 0 !important; padding: 0 !important; } .bb-thermal-receipt { box-sizing: border-box !important; width: ${paperWidthMm}mm !important; max-width: ${paperWidthMm}mm !important; padding: ${
                           isCompact58 ? "2.4mm 2.8mm" : "3mm 3.8mm"
                         } !important; font-family: Arial, Helvetica, sans-serif !important; font-size: ${
-                          isCompact58 ? "7.8pt" : "8.4pt"
-                        } !important; line-height: 1.28 !important; } .bb-thermal-receipt table { width: 100% !important; table-layout: fixed !important; } .bb-thermal-receipt th, .bb-thermal-receipt td { white-space: nowrap; vertical-align: middle !important; line-height: 1.22 !important; } .bb-thermal-receipt td:first-child, .bb-thermal-receipt th:first-child { white-space: normal; } .bb-thermal-receipt img { display: inline-block !important; opacity: 1 !important; max-width: 42mm !important; print-color-adjust: exact; -webkit-print-color-adjust: exact; } }`
+                          isCompact58 ? "7.6pt" : "8.2pt"
+                        } !important; line-height: 1.28 !important; word-break: normal !important; overflow-wrap: break-word !important; } .bb-thermal-receipt table { width: 100% !important; table-layout: fixed !important; } .bb-thermal-receipt th, .bb-thermal-receipt td { white-space: nowrap; vertical-align: middle !important; line-height: 1.22 !important; } .bb-thermal-receipt td:first-child, .bb-thermal-receipt th:first-child { white-space: normal; word-break: normal; overflow-wrap: break-word; } .bb-thermal-receipt img { display: inline-block !important; opacity: 1 !important; max-width: 42mm !important; print-color-adjust: exact; -webkit-print-color-adjust: exact; } }`
                   }</style>
                   {format !== "A4" ? (
                     /* Auto-responsive Thermal Receipt (58mm 2-line / 80mm grid) */
@@ -734,7 +734,7 @@ export function InvoiceReceiptModal({
                           </div>
                         )}
                         {activeStore?.address && (
-                          <div className="text-[9.5px] text-slate-600 break-words">
+                          <div className="mx-auto max-w-[92%] text-[9px] leading-snug text-slate-600 break-normal [overflow-wrap:break-word]">
                             {activeStore.address}
                             {activeStore.city ? `, ${activeStore.city}` : ""}
                           </div>

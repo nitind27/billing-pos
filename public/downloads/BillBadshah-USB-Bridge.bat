@@ -890,11 +890,13 @@ function Invoke-BridgePrint($job) {
   }
   $pd.PrintController = New-Object System.Drawing.Printing.StandardPrintController
 
-  $baseSize = if ($job.fontSize) { [float]$job.fontSize } else { 8.4 }
-  $largeSize = $baseSize + 1.2
+  $baseSize = if ($job.fontSize) { [float]$job.fontSize } else { 8.2 }
+  $largeSize = $baseSize + 2.2
+  $subSize = [float][Math]::Max(6.8, $baseSize - 0.8)
   $regularFont = New-Object System.Drawing.Font("Arial", $baseSize, [System.Drawing.FontStyle]::Regular)
   $boldFont = New-Object System.Drawing.Font("Arial", $baseSize, [System.Drawing.FontStyle]::Bold)
   $largeFont = New-Object System.Drawing.Font("Arial", $largeSize, [System.Drawing.FontStyle]::Bold)
+  $subFont = New-Object System.Drawing.Font("Arial", $subSize, [System.Drawing.FontStyle]::Regular)
 
   $paperW = if ($job.widthHundredths) { [int]$job.widthHundredths } else { 216 }
   $gdiLogoBmp = $null
@@ -936,51 +938,106 @@ function Invoke-BridgePrint($job) {
       $gdiQrSize = $qrRows.Count * $gdiQrCell
     }
   }
-  $estHeight = [Math]::Max(240, ($linesArr.Count * 17) + [int]$gdiLogoH + $(if ($gdiQrSize -gt 0) { $gdiQrSize + 24 } else { 0 }) + 90)
+  $padX = [float]6
+  $w = [float][Math]::Max(60, ($paperW - 14))
+  $mBmp = New-Object System.Drawing.Bitmap 8, 8
+  $mG = [System.Drawing.Graphics]::FromImage($mBmp)
+  $renderQueue = New-Object System.Collections.Generic.List[object]
+  $totalBodyH = [float]8
+  if ($gdiLogoBmp -and $gdiLogoH -gt 0) { $totalBodyH += $gdiLogoH + 6 }
+  $preQrAdded = $false
+  foreach ($ln in $linesArr) {
+    if ($ln.qr) {
+      if ($qrRows.Count -gt 0 -and -not $preQrAdded) {
+        $preQrAdded = $true
+        $renderQueue.Add([pscustomobject]@{ kind = 'qr'; rowH = ($gdiQrSize + 12) })
+        $totalBodyH += ($gdiQrSize + 12)
+      }
+      continue
+    }
+    $f = $regularFont
+    if ($ln.large) { $f = $largeFont }
+    elseif ($ln.bold) { $f = $boldFont }
+    elseif ($ln.small) { $f = $subFont }
+    $rowH = [float][Math]::Max(12, [Math]::Ceiling($f.GetHeight($mG) + 2))
+    $lineText = ConvertTo-ReceiptText ([string]$ln.text)
+    if ($lineText -match '^-+$') {
+      $sepH = [float]9
+      $renderQueue.Add([pscustomobject]@{ kind = 'sep'; rowH = $sepH })
+      $totalBodyH += $sepH
+      continue
+    }
+    if ($ln.cells -and @($ln.cells).Count -ge 2) {
+      $cleanCells = @($ln.cells | ForEach-Object { ConvertTo-ReceiptText ([string]$_) })
+      $renderQueue.Add([pscustomobject]@{ kind = 'cells'; font = $f; cells = $cleanCells; src = $ln; rowH = $rowH })
+      $totalBodyH += $rowH
+      continue
+    }
+    $legacyCells = @(Get-ReceiptCells $lineText)
+    if (-not $ln.center -and $legacyCells.Count -ge 2) {
+      $renderQueue.Add([pscustomobject]@{ kind = 'cells'; font = $f; cells = $legacyCells; src = $ln; rowH = $rowH })
+      $totalBodyH += $rowH
+      continue
+    }
+    if ([string]::IsNullOrWhiteSpace($lineText)) {
+      $renderQueue.Add([pscustomobject]@{ kind = 'text'; text = ''; font = $f; center = [bool]$ln.center; rowH = [float]7 })
+      $totalBodyH += 7
+      continue
+    }
+    $words = @($lineText -split '\s+' | Where-Object { $_ })
+    $cur = ''
+    foreach ($word in $words) {
+      $trial = if ([string]::IsNullOrWhiteSpace($cur)) { $word } else { "$cur $word" }
+      if ($mG.MeasureString($trial, $f).Width -le $w -or [string]::IsNullOrWhiteSpace($cur)) {
+        $cur = $trial
+      } else {
+        $renderQueue.Add([pscustomobject]@{ kind = 'text'; text = $cur; font = $f; center = [bool]$ln.center; rowH = $rowH })
+        $totalBodyH += $rowH
+        $cur = $word
+      }
+    }
+    if (-not [string]::IsNullOrWhiteSpace($cur)) {
+      $renderQueue.Add([pscustomobject]@{ kind = 'text'; text = $cur; font = $f; center = [bool]$ln.center; rowH = $rowH })
+      $totalBodyH += $rowH
+    }
+  }
+  if ($qrRows.Count -gt 0 -and -not $preQrAdded) {
+    $renderQueue.Add([pscustomobject]@{ kind = 'qr'; rowH = ($gdiQrSize + 12) })
+    $totalBodyH += ($gdiQrSize + 12)
+  }
+  $mG.Dispose()
+  $mBmp.Dispose()
+  $estHeight = [Math]::Max(180, [int][Math]::Ceiling($totalBodyH + 34))
   $pd.DefaultPageSettings.PaperSize = New-Object System.Drawing.Printing.PaperSize("BillBadshahReceipt", $paperW, $estHeight)
-  $pd.DefaultPageSettings.Margins = New-Object System.Drawing.Printing.Margins(6, 6, 8, 14)
+  $pd.DefaultPageSettings.Margins = New-Object System.Drawing.Printing.Margins(6, 6, 6, 10)
 
   $pd.add_PrintPage({
     param($sender, $ev)
     $g = $ev.Graphics
     $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::None
-    $padX = [float]6
     $y = [float]6
-    $w = [float][Math]::Max(60, ($paperW - 14))
     if ($gdiLogoBmp -and $gdiLogoH -gt 0) {
       $lx = [float][Math]::Max($padX, $padX + (($w - $gdiLogoW) / 2))
       $g.DrawImage($gdiLogoBmp, $lx, $y, $gdiLogoW, $gdiLogoH)
       $y += $gdiLogoH + 5
     }
-    $qrDrawn = $false
-    foreach ($ln in $linesArr) {
-      if ($ln.qr) {
-        if ($qrRows.Count -gt 0 -and -not $qrDrawn) {
-          $qrDrawn = $true
-          $qx = [int][Math]::Floor($padX + (($w - $gdiQrSize) / 2))
-          $qy = [int]($y + 4)
-          for ($rr = 0; $rr -lt $qrRows.Count; $rr++) {
-            $qrow = [string]$qrRows[$rr]
-            for ($cc = 0; $cc -lt $qrow.Length; $cc++) {
-              if ($qrow[$cc] -eq '1') {
-                $g.FillRectangle([System.Drawing.Brushes]::Black, ($qx + ($cc * $gdiQrCell)), ($qy + ($rr * $gdiQrCell)), $gdiQrCell, $gdiQrCell)
-              }
+    foreach ($item in $renderQueue) {
+      $rowH = [float]$item.rowH
+      if ($item.kind -eq 'qr') {
+        $qx = [int][Math]::Floor($padX + (($w - $gdiQrSize) / 2))
+        $qy = [int]($y + 4)
+        for ($rr = 0; $rr -lt $qrRows.Count; $rr++) {
+          $qrow = [string]$qrRows[$rr]
+          for ($cc = 0; $cc -lt $qrow.Length; $cc++) {
+            if ($qrow[$cc] -eq '1') {
+              $g.FillRectangle([System.Drawing.Brushes]::Black, ($qx + ($cc * $gdiQrCell)), ($qy + ($rr * $gdiQrCell)), $gdiQrCell, $gdiQrCell)
             }
           }
-          $y += $gdiQrSize + 10
         }
+        $y += $rowH
         continue
       }
-      $f = $regularFont
-      if ($ln.large) { $f = $largeFont }
-      elseif ($ln.bold) { $f = $boldFont }
-      $sf = New-Object System.Drawing.StringFormat
-      $sf.FormatFlags = [System.Drawing.StringFormatFlags]::NoWrap
-      if ($ln.center) { $sf.Alignment = [System.Drawing.StringAlignment]::Center }
-      else { $sf.Alignment = [System.Drawing.StringAlignment]::Near }
-      $lineText = ConvertTo-ReceiptText ([string]$ln.text)
-      $rowH = [Math]::Max(14, $f.GetHeight($g) + 1)
-      if ($lineText -match '^-+$') {
+      if ($item.kind -eq 'sep') {
         $pen = New-Object System.Drawing.Pen ([System.Drawing.Color]::Black, 1)
         $midY = [int]($y + ($rowH / 2))
         $g.DrawLine($pen, $padX, $midY, ($w + $padX), $midY)
@@ -988,36 +1045,20 @@ function Invoke-BridgePrint($job) {
         $y += $rowH
         continue
       }
-      if ($ln.cells -and @($ln.cells).Count -ge 2) {
-        $cleanCells = @($ln.cells | ForEach-Object { ConvertTo-ReceiptText ([string]$_) })
-        Draw-ReceiptCells $g $cleanCells $f $padX $y $w $rowH $ln
-      } else {
-        $cells = @(Get-ReceiptCells $lineText)
-        if (-not $ln.center -and $cells.Count -ge 2) {
-          Draw-ReceiptCells $g $cells $f $padX $y $w $rowH $ln
-        } else {
-          $useFont = $f
-          while ($g.MeasureString($lineText, $useFont).Width -gt $w -and $useFont.Size -gt 6) {
-            $useFont = New-Object System.Drawing.Font($useFont.FontFamily, ($useFont.Size - 0.4), $useFont.Style)
-          }
-          $rect = New-Object System.Drawing.RectangleF($padX, $y, $w, $rowH)
-          $sf.LineAlignment = [System.Drawing.StringAlignment]::Center
-          $g.DrawString($lineText, $useFont, [System.Drawing.Brushes]::Black, $rect, $sf)
-        }
+      if ($item.kind -eq 'cells') {
+        Draw-ReceiptCells $g $item.cells $item.font $padX $y $w $rowH $item.src
+        $y += $rowH
+        continue
+      }
+      if (-not [string]::IsNullOrWhiteSpace([string]$item.text)) {
+        $sf = New-Object System.Drawing.StringFormat
+        $sf.FormatFlags = [System.Drawing.StringFormatFlags]::NoWrap
+        $sf.LineAlignment = [System.Drawing.StringAlignment]::Center
+        $sf.Alignment = if ($item.center) { [System.Drawing.StringAlignment]::Center } else { [System.Drawing.StringAlignment]::Near }
+        $rect = New-Object System.Drawing.RectangleF($padX, $y, $w, $rowH)
+        $g.DrawString([string]$item.text, $item.font, [System.Drawing.Brushes]::Black, $rect, $sf)
       }
       $y += $rowH
-    }
-    if ($qrRows.Count -gt 0 -and -not $qrDrawn) {
-      $qx = [int][Math]::Floor($padX + (($w - $gdiQrSize) / 2))
-      $qy = [int]($y + 4)
-      for ($rr = 0; $rr -lt $qrRows.Count; $rr++) {
-        $qrow = [string]$qrRows[$rr]
-        for ($cc = 0; $cc -lt $qrow.Length; $cc++) {
-          if ($qrow[$cc] -eq '1') {
-            $g.FillRectangle([System.Drawing.Brushes]::Black, ($qx + ($cc * $gdiQrCell)), ($qy + ($rr * $gdiQrCell)), $gdiQrCell, $gdiQrCell)
-          }
-        }
-      }
     }
     $ev.HasMorePages = $false
   })

@@ -178,7 +178,39 @@ function cleanAscii(text: string): string {
     .replace(/[•·]/g, "-")
     .replace(/[—–]/g, "-")
     .replace(/[^\x20-\x7E\n]/g, " ")
+    .replace(/\s+/g, " ")
     .trim();
+}
+
+function wrapReceiptWords(text: string, maxCols: number): string[] {
+  const clean = cleanAscii(text);
+  if (!clean) return [];
+  const limit = Math.max(10, maxCols);
+  const words = clean.split(" ");
+  const out: string[] = [];
+  let cur = "";
+  for (const w of words) {
+    if (!w) continue;
+    if (w.length > limit) {
+      if (cur) {
+        out.push(cur);
+        cur = "";
+      }
+      for (let i = 0; i < w.length; i += limit) {
+        out.push(w.slice(i, i + limit));
+      }
+      continue;
+    }
+    const trial = cur ? `${cur} ${w}` : w;
+    if (trial.length <= limit) {
+      cur = trial;
+    } else {
+      if (cur) out.push(cur);
+      cur = w;
+    }
+  }
+  if (cur) out.push(cur);
+  return out;
 }
 
 function formatReceiptQty(qty: number): string {
@@ -215,6 +247,7 @@ export interface ReceiptReadableLine {
   bold?: boolean;
   center?: boolean;
   large?: boolean;
+  small?: boolean;
   qr?: boolean;
   cells?: string[];
   colWidthsPct?: number[];
@@ -356,10 +389,9 @@ export function formatGroceryReceiptRows(
     padCell(amount, amtW, "right"),
   ].join(" ").slice(0, cols);
   const lines = [row];
-  let rest = (splitAt >= 4 ? cleanName.slice(splitAt + 1) : cleanName.slice(nameW)).trim();
-  while (rest) {
-    lines.push(rest.slice(0, cols));
-    rest = rest.slice(cols).trim();
+  const rest = (splitAt >= 4 ? cleanName.slice(splitAt + 1) : cleanName.slice(nameW)).trim();
+  for (const extra of wrapReceiptWords(rest, cols)) {
+    lines.push(extra);
   }
   return lines;
 }
@@ -398,10 +430,9 @@ function formatPlainReceiptRows(
       padCell(amount, amtW, "right"),
     ].join(" "),
   ];
-  let rest = (splitAt >= 4 ? cleanName.slice(splitAt + 1) : cleanName.slice(nameW)).trim();
-  while (rest) {
-    lines.push(rest.slice(0, cols));
-    rest = rest.slice(cols).trim();
+  const rest = (splitAt >= 4 ? cleanName.slice(splitAt + 1) : cleanName.slice(nameW)).trim();
+  for (const extra of wrapReceiptWords(rest, cols)) {
+    lines.push(extra);
   }
   return lines;
 }
@@ -444,25 +475,38 @@ export function buildEscPosReceiptBytes(
     "\x1B\x4D\x00", // Font A: standard receipt sans
     "\x1B\x32", // Default line spacing so rows stay on one baseline
     "\x1B\x61\x01", // Center
+    "\x1D\x21\x01", // Double height for readable store title
     "\x1B\x45\x01", // Bold ON
-    `${storeName}\n`,
-    "\x1B\x45\x00", // Bold OFF
   ];
+  for (const titleLine of wrapReceiptWords(storeName, cols)) {
+    out.push(`${titleLine}\n`);
+  }
+  out.push("\x1B\x45\x00"); // Bold OFF
+  out.push("\x1D\x21\x00"); // Reset normal size
 
   if (invoice.docType === "ESTIMATE") {
     out.push("** ESTIMATE / QUOTATION **\n");
   }
+  if (activeSt?.tagline) {
+    for (const ln of wrapReceiptWords(activeSt.tagline, cols)) {
+      out.push(`${ln}\n`);
+    }
+  }
   if (activeSt?.address) {
-    out.push(`${cleanAscii(activeSt.address)}\n`);
+    const city = activeSt.city ? `, ${activeSt.city}` : "";
+    for (const ln of wrapReceiptWords(`${activeSt.address}${city}`, cols)) {
+      out.push(`${ln}\n`);
+    }
   }
   if (activeSt?.phone) {
-    out.push(
-      `Ph: ${cleanAscii(activeSt.phone)}${
-        activeSt.altPhone ? ` / ${cleanAscii(activeSt.altPhone)}` : ""
-      }\n`
-    );
+    const phText = `Ph: ${activeSt.phone}${activeSt.altPhone ? ` / ${activeSt.altPhone}` : ""}`;
+    for (const ln of wrapReceiptWords(phText, cols)) {
+      out.push(`${ln}\n`);
+    }
   } else if (activeSt?.altPhone) {
-    out.push(`Ph: ${cleanAscii(activeSt.altPhone)}\n`);
+    for (const ln of wrapReceiptWords(`Ph: ${activeSt.altPhone}`, cols)) {
+      out.push(`${ln}\n`);
+    }
   }
   if (activeSt?.gstin) {
     out.push(`GSTIN: ${cleanAscii(activeSt.gstin)}\n`);
@@ -483,13 +527,16 @@ export function buildEscPosReceiptBytes(
   out.push(`${sep}\n`);
   out.push(padTwoCol(`Bill: ${invoice.invoiceNo}`, invoice.paymentMode, cols) + "\n");
   out.push(`${cleanAscii(formatDateTime(invoice.createdAt))}\n`);
-  out.push(
-    `Cust: ${cleanAscii(invoice.customerName)}${
-      invoice.customerPhone ? ` (${cleanAscii(invoice.customerPhone)})` : ""
-    }\n`
-  );
+  const custLine = `Cust: ${invoice.customerName}${
+    invoice.customerPhone ? ` (${invoice.customerPhone})` : ""
+  }`;
+  for (const ln of wrapReceiptWords(custLine, cols)) {
+    out.push(`${ln}\n`);
+  }
   if (invoice.tableName) {
-    out.push(`Table: ${cleanAscii(invoice.tableName)}\n`);
+    for (const ln of wrapReceiptWords(`Table: ${invoice.tableName}`, cols)) {
+      out.push(`${ln}\n`);
+    }
   }
   out.push(`${sep}\n`);
 
@@ -627,9 +674,19 @@ export function buildEscPosReceiptBytes(
   if (isGrocery) {
     tailOut.push("*** Thank You!! Visit Again!! ***\n");
     tailOut.push("\x1B\x61\x00");
-    tailOut.push(`Terms: ${cleanAscii(activeSt?.footerNote || "Goods exchangeable with original invoice")}\n`);
+    for (const ln of wrapReceiptWords(
+      `Terms: ${activeSt?.footerNote || "Goods exchangeable with original invoice"}`,
+      cols
+    )) {
+      tailOut.push(`${ln}\n`);
+    }
   } else {
-    tailOut.push(`${cleanAscii(activeSt?.footerNote || "Thank You! Visit Again")}\n`);
+    for (const ln of wrapReceiptWords(
+      activeSt?.footerNote || "Thank You! Visit Again",
+      cols
+    )) {
+      tailOut.push(`${ln}\n`);
+    }
     tailOut.push("\x1B\x61\x00");
   }
   tailOut.push("\n\n\n");
@@ -1362,18 +1419,19 @@ export function buildPrintReadableLines(
   if (invoice.docType === "ESTIMATE") {
     lines.push({ text: "** ESTIMATE / QUOTATION **", bold: true, center: true });
   }
-  if (activeSt?.tagline) lines.push({ text: activeSt.tagline, center: true });
+  if (activeSt?.tagline) lines.push({ text: activeSt.tagline, center: true, small: true });
   if (activeSt?.address) {
     const city = activeSt.city ? `, ${activeSt.city}` : "";
-    lines.push({ text: `${activeSt.address}${city}`, center: true });
+    lines.push({ text: `${activeSt.address}${city}`, center: true, small: true });
   }
   if (activeSt?.phone) {
     lines.push({
       text: `Ph: ${activeSt.phone}${activeSt.altPhone ? ` / ${activeSt.altPhone}` : ""}`,
       center: true,
+      small: true,
     });
   } else if (activeSt?.altPhone) {
-    lines.push({ text: `Ph: ${activeSt.altPhone}`, center: true });
+    lines.push({ text: `Ph: ${activeSt.altPhone}`, center: true, small: true });
   }
   if (activeSt?.gstin) {
     lines.push({ text: `GSTIN: ${activeSt.gstin}`, bold: true, center: true });
@@ -1589,6 +1647,7 @@ export function buildPrintReadableLines(
     lines.push({ text: "*** Thank You!! Visit Again!! ***", bold: true, center: true });
     lines.push({
       text: `Terms: ${activeSt?.footerNote || "Goods exchangeable with original invoice"}`,
+      small: true,
     });
   } else {
     lines.push({
@@ -2079,7 +2138,7 @@ export async function printViaWindowsLocalSpooler(opts: {
         paperWidthMm,
         paddingXMm: 3.5,
         widthHundredths: Math.round(paperWidthMm / 0.254),
-        fontSize: printWidth === "THERMAL_58" ? 7.4 : 8.0,
+        fontSize: printWidth === "THERMAL_58" ? 7.6 : 8.2,
         rawBase64: uint8ToBase64(rawBytes),
         logoBase64: logoAssets.pngBase64 || undefined,
         lines,
