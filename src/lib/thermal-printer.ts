@@ -210,6 +210,132 @@ function padCell(text: string, width: number, align: "left" | "right"): string {
 }
 
 /** Grocery bills: item name, qty, MRP, rate and amount stay on one line. */
+export interface ReceiptReadableLine {
+  text: string;
+  bold?: boolean;
+  center?: boolean;
+  large?: boolean;
+  qr?: boolean;
+  cells?: string[];
+  colWidthsPct?: number[];
+  alignments?: Array<"left" | "center" | "right">;
+}
+
+export function resolveReceiptQrPayload(
+  invoice: InvoiceDTO,
+  store: StoreDTO | null
+): { payload: string; label: string; isUpi: boolean; upiId?: string } {
+  const activeSt = invoice.store ?? store;
+  const storeName = activeSt?.name || "BillBadshah Store";
+  const upiId = (activeSt?.upiId || "").trim();
+  if (upiId) {
+    return {
+      payload: buildUpiLink({
+        upiId,
+        upiName: activeSt?.upiName || storeName,
+        amount: invoice.grandTotal,
+        invoiceNo: invoice.invoiceNo,
+      }),
+      label: "Scan & Pay via UPI",
+      isUpi: true,
+      upiId,
+    };
+  }
+  return {
+    payload: JSON.stringify({
+      inv: invoice.invoiceNo,
+      store: storeName,
+      total: invoice.grandTotal,
+      date: invoice.createdAt,
+    }),
+    label: "Digital Bill Verification QR",
+    isUpi: false,
+  };
+}
+
+export function buildQrModules(payload: string): string[] {
+  if (!payload) return [];
+  try {
+    const qr = QRCode.create(payload, { errorCorrectionLevel: "M" });
+    const size = qr.modules.size;
+    const rows: string[] = [];
+    for (let r = 0; r < size; r++) {
+      let row = "";
+      for (let c = 0; c < size; c++) row += qr.modules.get(r, c) ? "1" : "0";
+      rows.push(row);
+    }
+    return rows;
+  } catch {
+    return [];
+  }
+}
+
+function buildQrEscPosRasterBytes(
+  payload: string,
+  widthMode: ThermalWidthMode
+): Uint8Array {
+  const rows = buildQrModules(payload);
+  if (rows.length === 0) return new Uint8Array(0);
+  const modCount = rows.length;
+  const maxDots = widthMode === "THERMAL_58" ? 320 : 420;
+  const quiet = 2;
+  const scale = Math.max(
+    3,
+    Math.min(
+      widthMode === "THERMAL_58" ? 5 : 6,
+      Math.floor(maxDots / (modCount + quiet * 2))
+    )
+  );
+  const totalPx = (modCount + quiet * 2) * scale;
+  const widthBytes = Math.ceil(totalPx / 8);
+  const raster = new Uint8Array(widthBytes * totalPx);
+
+  for (let mr = 0; mr < modCount; mr++) {
+    const row = rows[mr];
+    const pyStart = (mr + quiet) * scale;
+    for (let mc = 0; mc < row.length; mc++) {
+      if (row[mc] !== "1") continue;
+      const pxStart = (mc + quiet) * scale;
+      for (let dy = 0; dy < scale; dy++) {
+        const yOff = (pyStart + dy) * widthBytes;
+        for (let dx = 0; dx < scale; dx++) {
+          const x = pxStart + dx;
+          raster[yOff + (x >> 3)] |= 1 << (7 - (x & 7));
+        }
+      }
+    }
+  }
+
+  const chunks: Uint8Array[] = [new Uint8Array([0x1b, 0x61, 0x01])]; // Center
+  const bandRows = 32;
+  for (let y = 0; y < totalPx; y += bandRows) {
+    const band = Math.min(bandRows, totalPx - y);
+    chunks.push(
+      new Uint8Array([
+        0x1d,
+        0x76,
+        0x30,
+        0x00,
+        widthBytes & 0xff,
+        (widthBytes >> 8) & 0xff,
+        band & 0xff,
+        (band >> 8) & 0xff,
+      ])
+    );
+    chunks.push(raster.subarray(y * widthBytes, (y + band) * widthBytes));
+  }
+  chunks.push(new Uint8Array([0x1b, 0x4a, 0x10])); // 16 dots feed below QR
+
+  const totalLen = chunks.reduce((s, c) => s + c.length, 0);
+  const out = new Uint8Array(totalLen);
+  let pos = 0;
+  for (const c of chunks) {
+    out.set(c, pos);
+    pos += c.length;
+  }
+  return out;
+}
+
 export function formatGroceryReceiptRows(
   name: string,
   qty: string,
@@ -487,22 +613,37 @@ export function buildEscPosReceiptBytes(
     }
   }
 
+  const qrInfo = resolveReceiptQrPayload(invoice, activeSt ?? null);
   out.push(`${sep}\n`);
   out.push("\x1B\x61\x01"); // Center
-  if (activeSt?.upiId) {
-    out.push(`UPI: ${cleanAscii(activeSt.upiId)}\n`);
+  out.push("\x1B\x45\x01");
+  out.push(`${cleanAscii(qrInfo.label)}\n`);
+  out.push("\x1B\x45\x00");
+
+  const tailOut: string[] = [];
+  if (qrInfo.upiId) {
+    tailOut.push(`UPI: ${cleanAscii(qrInfo.upiId)}\n`);
   }
   if (isGrocery) {
-    out.push("*** Thank You!! Visit Again!! ***\n");
-    out.push("\x1B\x61\x00");
-    out.push(`Terms: ${cleanAscii(activeSt?.footerNote || "Goods exchangeable with original invoice")}\n`);
+    tailOut.push("*** Thank You!! Visit Again!! ***\n");
+    tailOut.push("\x1B\x61\x00");
+    tailOut.push(`Terms: ${cleanAscii(activeSt?.footerNote || "Goods exchangeable with original invoice")}\n`);
   } else {
-    out.push(`${cleanAscii(activeSt?.footerNote || "Thank You! Visit Again")}\n`);
+    tailOut.push(`${cleanAscii(activeSt?.footerNote || "Thank You! Visit Again")}\n`);
+    tailOut.push("\x1B\x61\x00");
   }
-  out.push("\n\n\n");
-  out.push("\x1D\x56\x42\x00"); // Partial cut if supported
+  tailOut.push("\n\n\n");
+  tailOut.push("\x1D\x56\x42\x00"); // Partial cut if supported
 
-  return new TextEncoder().encode(out.join(""));
+  const enc = new TextEncoder();
+  const headBytes = enc.encode(out.join(""));
+  const qrBytes = buildQrEscPosRasterBytes(qrInfo.payload, widthMode);
+  const tailBytes = enc.encode(tailOut.join(""));
+  const combined = new Uint8Array(headBytes.length + qrBytes.length + tailBytes.length);
+  combined.set(headBytes, 0);
+  combined.set(qrBytes, headBytes.length);
+  combined.set(tailBytes, headBytes.length + qrBytes.length);
+  return combined;
 }
 
 export function isAutoPrintPrinterEnabled(): boolean {
@@ -1187,21 +1328,24 @@ export function buildPrintReadableLines(
   store: StoreDTO | null,
   widthMode: ThermalWidthMode = "THERMAL_58",
   paperWidthMm?: number
-): Array<{
-  text: string;
-  bold?: boolean;
-  center?: boolean;
-  large?: boolean;
-  qr?: boolean;
-}> {
+): ReceiptReadableLine[] {
   const activeSt = invoice.store ?? store;
   const cols = paperWidthMm
     ? receiptColumnsForPaperMm(paperWidthMm)
     : widthMode === "THERMAL_58"
     ? 30
     : 44;
+  const isCompact = paperWidthMm ? paperWidthMm < 64 : widthMode === "THERMAL_58";
   const sep = "-".repeat(cols);
   const storeName = (activeSt?.name || "BillBadshah Store").toUpperCase();
+  const groceryColPct = isCompact ? [38, 13, 15, 16, 18] : [40, 13, 15, 16, 16];
+  const groceryAlign: Array<"left" | "right"> = ["left", "right", "right", "right", "right"];
+  const plainColPct = [42, 16, 20, 22];
+  const plainAlign: Array<"left" | "right"> = ["left", "right", "right", "right"];
+  const twoColPct = [56, 44];
+  const twoAlign: Array<"left" | "right"> = ["left", "right"];
+  const gstColPct = [16, 23, 20, 20, 21];
+  const gstAlign: Array<"left" | "right"> = ["left", "right", "right", "right", "right"];
 
   const padLine = (left: string, right: string) => {
     const l = left.trim();
@@ -1212,13 +1356,7 @@ export function buildPrintReadableLines(
     return `${l.slice(0, Math.max(8, cols - r.length - 1))} ${r}`;
   };
 
-  const lines: Array<{
-    text: string;
-    bold?: boolean;
-    center?: boolean;
-    large?: boolean;
-    qr?: boolean;
-  }> = [];
+  const lines: ReceiptReadableLine[] = [];
 
   lines.push({ text: storeName, bold: true, center: true, large: true });
   if (invoice.docType === "ESTIMATE") {
@@ -1256,37 +1394,68 @@ export function buildPrintReadableLines(
   }
   lines.push({ text: sep });
   lines.push({
-    text: padLine(`Bill No: ${invoice.invoiceNo}`, invoice.paymentMode),
+    text: padLine(`Bill No: ${invoice.invoiceNo}`, isGrocery ? `MODE : ${invoice.paymentMode}` : invoice.paymentMode),
     bold: true,
+    cells: [`Bill No: ${invoice.invoiceNo}`, isGrocery ? `MODE : ${invoice.paymentMode}` : invoice.paymentMode],
+    colWidthsPct: twoColPct,
+    alignments: twoAlign,
   });
   lines.push({ text: `Date: ${formatDateTime(invoice.createdAt)}` });
   lines.push({
-    text: `Customer: ${invoice.customerName}${
-      invoice.customerPhone ? ` (${invoice.customerPhone})` : ""
-    }`,
+    text: padLine(`Customer: ${invoice.customerName}`, invoice.customerPhone || ""),
+    cells: [`Customer: ${invoice.customerName}`, invoice.customerPhone || ""],
+    colWidthsPct: twoColPct,
+    alignments: twoAlign,
   });
   if (invoice.tableName) lines.push({ text: `Table: ${invoice.tableName}` });
+  if (invoice.notes) lines.push({ text: `Note: ${invoice.notes}` });
   lines.push({ text: sep });
 
+  const qrInfo = resolveReceiptQrPayload(invoice, activeSt ?? null);
+
   if (isGrocery) {
-    lines.push({ text: formatGroceryReceiptHeader(cols), bold: true });
+    lines.push({
+      text: formatGroceryReceiptHeader(cols),
+      bold: true,
+      cells: ["Particulars", "Qty", "MRP", "Rate", "Amount"],
+      colWidthsPct: groceryColPct,
+      alignments: groceryAlign,
+    });
     lines.push({ text: sep });
     for (let idx = 0; idx < invoice.items.length; idx++) {
       const it = invoice.items[idx];
       const itSav = computeItemCustomerSaving(it, invoice.subtotal, invoice.discountAmount);
       const unit = it.unit && it.unit !== "pcs" ? ` ${it.unit}` : "";
       const itemName = `${it.productName}${it.packSize ? ` ${it.packSize}` : ""}${unit}`;
+      const qtyStr = formatReceiptQty(it.qty);
+      const mrpStr = itSav.effectiveMrp.toFixed(1);
+      const rateStr = it.unitPrice.toFixed(2);
+      const amtStr = it.lineTotal.toFixed(2);
       const rows = formatGroceryReceiptRows(
         itemName,
-        formatReceiptQty(it.qty),
-        itSav.effectiveMrp.toFixed(1),
-        it.unitPrice.toFixed(2),
-        it.lineTotal.toFixed(2),
+        qtyStr,
+        mrpStr,
+        rateStr,
+        amtStr,
         cols
       );
-      rows.forEach((text, rIdx) => {
-        lines.push({ text, bold: rIdx === 0 });
+      const { nameW } = groceryColumnWidths(cols);
+      const splitLimit = Math.max(14, nameW + 4);
+      const splitIdx = itemName.length > splitLimit ? itemName.lastIndexOf(" ", splitLimit) : -1;
+      const gdiFirst = itemName.length > splitLimit
+        ? (splitIdx >= 4 ? itemName.slice(0, splitIdx) : itemName.slice(0, splitLimit))
+        : itemName;
+      lines.push({
+        text: rows[0],
+        bold: true,
+        cells: [gdiFirst.trim() || itemName, qtyStr, mrpStr, rateStr, amtStr],
+        colWidthsPct: groceryColPct,
+        alignments: groceryAlign,
       });
+      const restText = itemName.slice(gdiFirst.length).trim();
+      if (restText) {
+        lines.push({ text: restText });
+      }
       if (itSav.discountOff > 0.01 || itSav.totalSaved > 0.01) {
         const discPart = itSav.discountOff > 0.01 ? `Cash Disc: -Rs.${itSav.discountOff.toFixed(2)}` : "";
         const savePart = itSav.mrpOff > 0.01 ? `Saved: Rs.${itSav.totalSaved.toFixed(2)}` : itSav.discountOff <= 0.01 ? `Saved: Rs.${itSav.totalSaved.toFixed(2)}` : "";
@@ -1294,40 +1463,64 @@ export function buildPrintReadableLines(
         if (text) lines.push({ text: ` ${text}` });
       }
       if (idx < invoice.items.length - 1) {
-        lines.push({ text: "" });
+        lines.push({ text: "-".repeat(cols) });
       }
     }
     lines.push({ text: sep });
     lines.push({
       text: padLine(
         `Items/Qty: ${invoice.items.length}/${totalQty.toFixed(3)}`,
-        `MRP: ${savings.mrpTotal.toFixed(2)}`
+        `Amount In MRP: ${savings.mrpTotal.toFixed(2)}`
       ),
+      cells: [
+        `Items/Qty: ${invoice.items.length}/${totalQty.toFixed(3)}`,
+        `MRP: ${savings.mrpTotal.toFixed(2)}`,
+      ],
+      colWidthsPct: twoColPct,
+      alignments: twoAlign,
     });
-    if (invoice.discountAmount > 0) {
+    if (savings.totalDiscountSavings > 0.01) {
       lines.push({
-        text: padLine("Discount", `-${invoice.discountAmount.toFixed(2)}`),
+        text: padLine("Cash Discount", `-${savings.totalDiscountSavings.toFixed(2)}`),
+        cells: ["Cash Discount :", `-${savings.totalDiscountSavings.toFixed(2)}`],
+        colWidthsPct: twoColPct,
+        alignments: twoAlign,
       });
     }
     lines.push({
       text: padLine("Other Chrg.", (invoice.roundOff || 0).toFixed(2)),
+      cells: ["Other Chrg. :", (invoice.roundOff || 0).toFixed(2)],
+      colWidthsPct: twoColPct,
+      alignments: twoAlign,
     });
     lines.push({
       text: padLine("Net Amt :", `Rs.${invoice.grandTotal.toFixed(2)}`),
       bold: true,
+      cells: ["Net Amt :", `Rs.${invoice.grandTotal.toFixed(2)}`],
+      colWidthsPct: twoColPct,
+      alignments: twoAlign,
     });
     lines.push({ text: sep });
     lines.push({ text: "Payment Details :", bold: true });
     lines.push({
       text: padLine(`Cash: ${invoice.cashPaid.toFixed(2)}`, `UPI: ${invoice.upiPaid.toFixed(2)}`),
+      cells: [`Cash Rec.: ${invoice.cashPaid.toFixed(2)}`, `UPI: ${invoice.upiPaid.toFixed(2)}`],
+      colWidthsPct: [50, 50],
+      alignments: ["left", "left"],
     });
     lines.push({
       text: padLine(`Bill Amt: ${invoice.grandTotal.toFixed(2)}`, `Card: ${invoice.cardPaid.toFixed(2)}`),
+      cells: [`Bill Amt.: ${invoice.grandTotal.toFixed(2)}`, `Card Amt.: ${invoice.cardPaid.toFixed(2)}`],
+      colWidthsPct: [50, 50],
+      alignments: ["left", "left"],
     });
     if (invoice.dueAmount > 0 || invoice.paymentMode === "CREDIT") {
       lines.push({
         text: padLine("Balance Due", `Rs.${invoice.dueAmount.toFixed(2)}`),
         bold: true,
+        cells: ["Balance Due :", `Rs.${invoice.dueAmount.toFixed(2)}`],
+        colWidthsPct: twoColPct,
+        alignments: twoAlign,
       });
     }
     if (savings.totalSaved > 0) {
@@ -1341,14 +1534,33 @@ export function buildPrintReadableLines(
     const gstBreakup = computeGroceryGstBreakup(invoice);
     if (gstBreakup.rows.length > 0 && invoice.taxAmount > 0) {
       lines.push({ text: sep });
-      lines.push({ text: "GST BREAKUP", bold: true, center: true });
-      lines.push({ text: padLine("GST% Taxbl CGST SGST", "NET"), bold: true });
+      lines.push({
+        text: `GST BREAKUP (${activeSt?.taxInclusive ? "INCLUSIVE" : "EXCLUSIVE"})`,
+        bold: true,
+        center: true,
+      });
+      lines.push({
+        text: padLine("GST% Taxbl CGST SGST", "NET"),
+        bold: true,
+        cells: ["GST%", "Taxable", "CGST", "SGST", "NET"],
+        colWidthsPct: gstColPct,
+        alignments: gstAlign,
+      });
       for (const r of gstBreakup.rows) {
         lines.push({
           text: padLine(
             `${r.gstRate}% ${r.taxableValue.toFixed(1)} ${r.cgst.toFixed(2)} ${r.sgst.toFixed(2)}`,
             r.netAmount.toFixed(2)
           ),
+          cells: [
+            `${r.gstRate}%`,
+            r.taxableValue.toFixed(2),
+            r.cgst.toFixed(2),
+            r.sgst.toFixed(2),
+            r.netAmount.toFixed(2),
+          ],
+          colWidthsPct: gstColPct,
+          alignments: gstAlign,
         });
       }
       lines.push({
@@ -1357,87 +1569,130 @@ export function buildPrintReadableLines(
           gstBreakup.totals.netAmount.toFixed(2)
         ),
         bold: true,
+        cells: [
+          "NET",
+          gstBreakup.totals.taxableValue.toFixed(2),
+          gstBreakup.totals.cgst.toFixed(2),
+          gstBreakup.totals.sgst.toFixed(2),
+          gstBreakup.totals.netAmount.toFixed(2),
+        ],
+        colWidthsPct: gstColPct,
+        alignments: gstAlign,
       });
     }
     lines.push({ text: sep });
-    if (activeSt?.upiId) {
-      lines.push({ text: "Scan & Pay via UPI", bold: true, center: true });
-      lines.push({ text: "", qr: true });
-      lines.push({ text: `UPI: ${activeSt.upiId}`, center: true });
+    lines.push({ text: qrInfo.label, bold: true, center: true });
+    lines.push({ text: "", qr: true });
+    if (qrInfo.upiId) {
+      lines.push({ text: `UPI: ${qrInfo.upiId}`, center: true });
     }
     lines.push({ text: "*** Thank You!! Visit Again!! ***", bold: true, center: true });
     lines.push({
       text: `Terms: ${activeSt?.footerNote || "Goods exchangeable with original invoice"}`,
     });
   } else {
-    lines.push({ text: formatPlainReceiptHeader(cols), bold: true });
+    lines.push({
+      text: formatPlainReceiptHeader(cols),
+      bold: true,
+      cells: ["Item", "Qty", "Rate", "Amt"],
+      colWidthsPct: plainColPct,
+      alignments: plainAlign,
+    });
+    lines.push({ text: sep });
 
     for (let idx = 0; idx < invoice.items.length; idx++) {
       const it = invoice.items[idx];
       const itSav = computeItemCustomerSaving(it, invoice.subtotal, invoice.discountAmount);
       const unit = it.unit && it.unit !== "pcs" ? ` ${it.unit}` : "";
-      formatPlainReceiptRows(
-        `${it.productName}${unit}`,
-        formatReceiptQty(it.qty),
-        it.unitPrice.toFixed(2),
-        it.lineTotal.toFixed(2),
-        cols
-      ).forEach((text, rIdx) => {
-        lines.push({ text, bold: rIdx === 0 });
+      const itemLabel = `${it.productName}${unit}`;
+      const qtyStr = formatReceiptQty(it.qty);
+      const rateStr = it.unitPrice.toFixed(2);
+      const amtStr = it.lineTotal.toFixed(2);
+      const rows = formatPlainReceiptRows(itemLabel, qtyStr, rateStr, amtStr, cols);
+      const firstSeg = itemLabel.slice(0, 22).trim();
+      lines.push({
+        text: rows[0],
+        bold: true,
+        cells: [firstSeg || itemLabel, qtyStr, rateStr, amtStr],
+        colWidthsPct: plainColPct,
+        alignments: plainAlign,
       });
+      const restLabel = itemLabel.slice(firstSeg.length).trim();
+      if (restLabel) {
+        lines.push({ text: restLabel });
+      }
       if (itSav.discountOff > 0.01) {
         lines.push({ text: ` Cash Disc: -Rs.${itSav.discountOff.toFixed(2)}` });
       }
       if (idx < invoice.items.length - 1) {
-        lines.push({ text: "" });
+        lines.push({ text: "-".repeat(cols) });
       }
     }
 
     lines.push({ text: sep });
-    if (savings.totalDiscountSavings > invoice.discountAmount + 0.01) {
-      lines.push({
-        text: padLine("Total Cash Disc", `-Rs.${savings.totalDiscountSavings.toFixed(2)}`),
-        bold: true,
-      });
-    }
     lines.push({
       text: padLine(
         `Items: ${invoice.items.length} (Qty: ${totalQty})`,
         `Rs.${invoice.subtotal.toFixed(2)}`
       ),
+      cells: [
+        `Items: ${invoice.items.length} (Qty: ${totalQty})`,
+        `Rs.${invoice.subtotal.toFixed(2)}`,
+      ],
+      colWidthsPct: twoColPct,
+      alignments: twoAlign,
     });
-    if (invoice.discountAmount > 0) {
+    if (savings.totalDiscountSavings > 0.01) {
       lines.push({
-        text: padLine("Discount", `-Rs.${invoice.discountAmount.toFixed(2)}`),
+        text: padLine("Cash Discount", `-Rs.${savings.totalDiscountSavings.toFixed(2)}`),
+        cells: ["Cash Discount", `-Rs.${savings.totalDiscountSavings.toFixed(2)}`],
+        colWidthsPct: twoColPct,
+        alignments: twoAlign,
       });
     }
     if (invoice.taxAmount > 0) {
       const half = (invoice.taxAmount / 2).toFixed(2);
-      lines.push({ text: padLine("CGST + SGST", `Rs.${half} + Rs.${half}`) });
+      lines.push({
+        text: padLine("CGST + SGST", `Rs.${half} + Rs.${half}`),
+        cells: ["CGST + SGST", `Rs.${half} + Rs.${half}`],
+        colWidthsPct: twoColPct,
+        alignments: twoAlign,
+      });
     }
     lines.push({
       text: padLine("NET PAYABLE", `Rs.${invoice.grandTotal.toFixed(2)}`),
       bold: true,
+      cells: ["NET PAYABLE", `Rs.${invoice.grandTotal.toFixed(2)}`],
+      colWidthsPct: twoColPct,
+      alignments: twoAlign,
     });
     if (invoice.dueAmount > 0 || invoice.paymentMode === "CREDIT") {
-      lines.push({ text: padLine("Paid Now", `₹${invoice.paidAmount.toFixed(2)}`) });
       lines.push({
-        text: padLine("Balance Due", `₹${invoice.dueAmount.toFixed(2)}`),
+        text: padLine("Paid Now", `Rs.${invoice.paidAmount.toFixed(2)}`),
+        cells: ["Paid Now", `Rs.${invoice.paidAmount.toFixed(2)}`],
+        colWidthsPct: twoColPct,
+        alignments: twoAlign,
+      });
+      lines.push({
+        text: padLine("Balance Due", `Rs.${invoice.dueAmount.toFixed(2)}`),
         bold: true,
+        cells: ["Balance Due", `Rs.${invoice.dueAmount.toFixed(2)}`],
+        colWidthsPct: twoColPct,
+        alignments: twoAlign,
       });
     }
     if (savings.totalSaved > 0) {
       lines.push({
-        text: `*** YOU SAVED ₹${savings.totalSaved.toFixed(2)} ***`,
+        text: `*** YOU SAVED Rs.${savings.totalSaved.toFixed(2)} ***`,
         bold: true,
         center: true,
       });
     }
     lines.push({ text: sep });
-    if (activeSt?.upiId) {
-      lines.push({ text: "Scan & Pay via UPI", bold: true, center: true });
-      lines.push({ text: "", qr: true });
-      lines.push({ text: `UPI: ${activeSt.upiId}`, center: true });
+    lines.push({ text: qrInfo.label, bold: true, center: true });
+    lines.push({ text: "", qr: true });
+    if (qrInfo.upiId) {
+      lines.push({ text: `UPI: ${qrInfo.upiId}`, center: true });
     }
     lines.push({
       text: activeSt?.footerNote || "Thank You! Visit Again",
@@ -1772,6 +2027,10 @@ export async function printViaWindowsLocalSpooler(opts: {
     resolvedName = connected.printerName;
   }
 
+  const qrInfo = resolveReceiptQrPayload(sampleInvoice, opts.store ?? null);
+  const qrData = qrInfo.payload;
+  const qrModules = buildQrModules(qrData);
+
   // 1. Try local BillBadshah USB Bridge on client laptop (127.0.0.1:9123 — works even from live HTTPS!)
   try {
     const tsplPrinter = isTsplLabelWindowsPrinter(resolvedName);
@@ -1810,24 +2069,6 @@ export async function printViaWindowsLocalSpooler(opts: {
             return out;
           })()
         : rawTextBytes;
-    const qrData = qrStore?.upiId
-      ? buildUpiLink({
-          upiId: qrStore.upiId,
-          upiName: qrStore.upiName || qrStore.name || "Store",
-          amount: sampleInvoice.grandTotal,
-          invoiceNo: sampleInvoice.invoiceNo,
-        })
-      : "";
-    const qrModules: string[] = [];
-    if (qrData) {
-      const qr = QRCode.create(qrData, { errorCorrectionLevel: "M" });
-      const size = qr.modules.size;
-      for (let r = 0; r < size; r++) {
-        let row = "";
-        for (let c = 0; c < size; c++) row += qr.modules.get(r, c) ? "1" : "0";
-        qrModules.push(row);
-      }
-    }
     const bRes = await fetchLocalPrintBridge("/print", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -1895,6 +2136,8 @@ export async function printViaWindowsLocalSpooler(opts: {
           format: widthMode,
           rawBase64: uint8ToBase64(rawBytes),
           logoBase64: logoAssets.pngBase64 || undefined,
+          qrData,
+          qrModules,
         }),
       });
       const data = await res.json();

@@ -179,12 +179,18 @@ export function InvoiceReceiptModal({
         }
       }
 
-      const logoImg = document.querySelector<HTMLImageElement>(
-        "#printable-area img"
-      );
-      if (logoImg && !logoImg.complete) {
-        await logoImg.decode().catch(() => undefined);
+      for (let i = 0; i < 6; i++) {
+        if (!document.querySelector("#printable-area [data-qr-pending='1']")) break;
+        await new Promise((r) => setTimeout(r, 80));
       }
+      const imgs = Array.from(
+        document.querySelectorAll<HTMLImageElement>("#printable-area img")
+      );
+      await Promise.all(
+        imgs.map((img) =>
+          img.complete ? Promise.resolve() : img.decode().catch(() => undefined)
+        )
+      );
       window.print();
       onAutoPrintCompleteRef.current?.();
     }, 350);
@@ -262,14 +268,21 @@ export function InvoiceReceiptModal({
       void handleUsbSerialPrint();
       return;
     }
-    const logoImg = document.querySelector<HTMLImageElement>(
-      "#printable-area img"
-    );
-    if (logoImg && !logoImg.complete) {
-      void logoImg.decode().catch(() => undefined).finally(() => window.print());
-      return;
-    }
-    window.print();
+    void (async () => {
+      for (let i = 0; i < 6; i++) {
+        if (!document.querySelector("#printable-area [data-qr-pending='1']")) break;
+        await new Promise((r) => setTimeout(r, 80));
+      }
+      const imgs = Array.from(
+        document.querySelectorAll<HTMLImageElement>("#printable-area img")
+      );
+      await Promise.all(
+        imgs.map((img) =>
+          img.complete ? Promise.resolve() : img.decode().catch(() => undefined)
+        )
+      );
+      window.print();
+    })();
   }
 
   async function handleUsbSerialPrint() {
@@ -670,11 +683,11 @@ export function InvoiceReceiptModal({
                   <style>{
                     format === "A4"
                       ? `@media print { @page { size: A4; margin: 12mm; } }`
-                      : `@media print { @page { size: ${paperWidthMm}mm auto; margin: 0; } .bb-thermal-receipt { box-sizing: border-box !important; width: ${paperWidthMm}mm !important; max-width: ${paperWidthMm}mm !important; padding: ${
+                      : `@media print { @page { size: ${paperWidthMm}mm auto; margin: 0; } #printable-area { width: ${paperWidthMm}mm !important; margin: 0 !important; padding: 0 !important; } .bb-thermal-receipt { box-sizing: border-box !important; width: ${paperWidthMm}mm !important; max-width: ${paperWidthMm}mm !important; padding: ${
                           isCompact58 ? "2.4mm 2.8mm" : "3mm 3.8mm"
                         } !important; font-family: Arial, Helvetica, sans-serif !important; font-size: ${
                           isCompact58 ? "7.8pt" : "8.4pt"
-                        } !important; line-height: 1.28 !important; } .bb-thermal-receipt table { width: 100% !important; table-layout: fixed !important; } .bb-thermal-receipt th, .bb-thermal-receipt td { white-space: nowrap; vertical-align: middle !important; line-height: 1.22 !important; } .bb-thermal-receipt td:first-child, .bb-thermal-receipt th:first-child { white-space: normal; } .bb-thermal-receipt img { max-width: 42mm !important; print-color-adjust: exact; -webkit-print-color-adjust: exact; } }`
+                        } !important; line-height: 1.28 !important; } .bb-thermal-receipt table { width: 100% !important; table-layout: fixed !important; } .bb-thermal-receipt th, .bb-thermal-receipt td { white-space: nowrap; vertical-align: middle !important; line-height: 1.22 !important; } .bb-thermal-receipt td:first-child, .bb-thermal-receipt th:first-child { white-space: normal; } .bb-thermal-receipt img { display: inline-block !important; opacity: 1 !important; max-width: 42mm !important; print-color-adjust: exact; -webkit-print-color-adjust: exact; } }`
                   }</style>
                   {format !== "A4" ? (
                     /* Auto-responsive Thermal Receipt (58mm 2-line / 80mm grid) */

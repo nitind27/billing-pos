@@ -39,6 +39,7 @@ export function QrCodeImage({
   if (!dataUrl) {
     return (
       <div
+        data-qr-pending="1"
         style={{ width: size, height: size }}
         className={`animate-pulse rounded-md bg-slate-100 ${className}`}
       />

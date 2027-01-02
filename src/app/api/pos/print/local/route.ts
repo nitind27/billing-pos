@@ -139,6 +139,8 @@ export async function POST(request: Request) {
       testPrint?: boolean;
       rawBase64?: string;
       logoBase64?: string;
+      qrData?: string;
+      qrModules?: string[];
       invoice?: InvoiceDTO;
       store?: StoreDTO | null;
     };
@@ -261,6 +263,7 @@ export async function POST(request: Request) {
         fontSize: printIs58mm ? 8.2 : 8.8,
         rawBase64: rawBase64Payload,
         logoBase64: typeof body.logoBase64 === "string" ? body.logoBase64 : "",
+        qrModules: Array.isArray(body.qrModules) ? body.qrModules : [],
         lines,
       }),
       "utf8"
@@ -360,7 +363,25 @@ function Get-ReceiptColumnWidths([int]$count, [double]$width) {
   $widths.Add([Math]::Max(8, $width - $used))
   return $widths
 }
-function Draw-ReceiptCells($g, $cells, $font, [double]$x, [double]$y, [double]$w, [double]$h) {
+function Get-ExactReceiptColumnWidths($ln, [int]$count, [double]$width) {
+  if ($ln -and $ln.colWidthsPct -and @($ln.colWidthsPct).Count -eq $count) {
+    $pcts = @($ln.colWidthsPct | ForEach-Object { [double]$_ })
+    $sumPct = ($pcts | Measure-Object -Sum).Sum
+    if ($sumPct -gt 0) {
+      $widths = New-Object System.Collections.Generic.List[double]
+      $used = 0.0
+      for ($i = 0; $i -lt ($count - 1); $i++) {
+        $part = [Math]::Floor($width * ($pcts[$i] / $sumPct))
+        $widths.Add($part)
+        $used += $part
+      }
+      $widths.Add([Math]::Max(8, $width - $used))
+      return $widths
+    }
+  }
+  return @(Get-ReceiptColumnWidths $count $width)
+}
+function Draw-ReceiptCells($g, $cells, $font, [double]$x, [double]$y, [double]$w, [double]$h, $ln = $null) {
   $count = @($cells).Count
   if ($count -le 1) {
     $sf = New-Object System.Drawing.StringFormat
@@ -370,14 +391,20 @@ function Draw-ReceiptCells($g, $cells, $font, [double]$x, [double]$y, [double]$w
     $g.DrawString([string]$cells[0], $font, [System.Drawing.Brushes]::Black, $rect, $sf)
     return
   }
-  $widths = @(Get-ReceiptColumnWidths $count $w)
+  $widths = @(Get-ExactReceiptColumnWidths $ln $count $w)
+  $aligns = if ($ln -and $ln.alignments) { @($ln.alignments) } else { @() }
   $cx = $x
   for ($i = 0; $i -lt $count; $i++) {
     $cw = [double]$widths[$i]
     $sf = New-Object System.Drawing.StringFormat
     $sf.FormatFlags = [System.Drawing.StringFormatFlags]::NoWrap
     $sf.LineAlignment = [System.Drawing.StringAlignment]::Center
-    $sf.Alignment = if ($i -eq 0) { [System.Drawing.StringAlignment]::Near } else { [System.Drawing.StringAlignment]::Far }
+    $alStr = if ($i -lt $aligns.Count) { ([string]$aligns[$i]).ToLower() } elseif ($i -eq 0) { 'left' } else { 'right' }
+    $sf.Alignment = switch ($alStr) {
+      'center' { [System.Drawing.StringAlignment]::Center }
+      'left' { [System.Drawing.StringAlignment]::Near }
+      default { [System.Drawing.StringAlignment]::Far }
+    }
     $useFont = $font
     $cell = [string]$cells[$i]
     while ($g.MeasureString($cell, $useFont).Width -gt ($cw - 2) -and $useFont.Size -gt 6) {
@@ -426,22 +453,52 @@ if (-not [string]::IsNullOrWhiteSpace([string]$job.logoBase64)) {
 }
 
 $totalLines = @($job.lines).Count
-$estHeight = [Math]::Max(200, ($totalLines * 18) + [int]$gdiLogoH + 85)
+$qrRows = @($job.qrModules | Where-Object { $_ })
+$gdiQrSize = 0
+$gdiQrCell = if ($paperW -ge 240) { 3 } else { 2 }
+if ($qrRows.Count -gt 0) {
+  $gdiQrSize = $qrRows.Count * $gdiQrCell
+  if ($gdiQrSize -gt ($paperW - 24)) {
+    $gdiQrCell = [Math]::Max(2, [int][Math]::Floor(($paperW - 24) / $qrRows.Count))
+    $gdiQrSize = $qrRows.Count * $gdiQrCell
+  }
+}
+$estHeight = [Math]::Max(220, ($totalLines * 18) + [int]$gdiLogoH + $(if ($gdiQrSize -gt 0) { $gdiQrSize + 24 } else { 0 }) + 85)
 $pd.DefaultPageSettings.PaperSize = New-Object System.Drawing.Printing.PaperSize("BillBadshahReceipt", $paperW, $estHeight)
-$pd.DefaultPageSettings.Margins = New-Object System.Drawing.Printing.Margins(4, 4, 6, 12)
+$pd.DefaultPageSettings.Margins = New-Object System.Drawing.Printing.Margins(6, 6, 8, 14)
 
 $linesArr = @($job.lines)
 $pd.add_PrintPage({
   param($sender, $ev)
   $g = $ev.Graphics
-  $y = [float]4
-  $w = [float]($paperW - 10)
+  $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::None
+  $padX = [float]6
+  $y = [float]6
+  $w = [float][Math]::Max(60, ($paperW - 14))
   if ($gdiLogoBmp -and $gdiLogoH -gt 0) {
-    $lx = [float][Math]::Max(2, ($paperW - 10 - $gdiLogoW) / 2)
+    $lx = [float][Math]::Max($padX, $padX + (($w - $gdiLogoW) / 2))
     $g.DrawImage($gdiLogoBmp, $lx, $y, $gdiLogoW, $gdiLogoH)
     $y += $gdiLogoH + 5
   }
+  $qrDrawn = $false
   foreach ($ln in $linesArr) {
+    if ($ln.qr) {
+      if ($qrRows.Count -gt 0 -and -not $qrDrawn) {
+        $qrDrawn = $true
+        $qx = [int][Math]::Floor($padX + (($w - $gdiQrSize) / 2))
+        $qy = [int]($y + 4)
+        for ($rr = 0; $rr -lt $qrRows.Count; $rr++) {
+          $qrow = [string]$qrRows[$rr]
+          for ($cc = 0; $cc -lt $qrow.Length; $cc++) {
+            if ($qrow[$cc] -eq '1') {
+              $g.FillRectangle([System.Drawing.Brushes]::Black, ($qx + ($cc * $gdiQrCell)), ($qy + ($rr * $gdiQrCell)), $gdiQrCell, $gdiQrCell)
+            }
+          }
+        }
+        $y += $gdiQrSize + 10
+      }
+      continue
+    }
     $f = $regularFont
     if ($ln.large) { $f = $largeFont }
     elseif ($ln.bold) { $f = $boldFont }
@@ -449,29 +506,46 @@ $pd.add_PrintPage({
     $sf.FormatFlags = [System.Drawing.StringFormatFlags]::NoWrap
     if ($ln.center) { $sf.Alignment = [System.Drawing.StringAlignment]::Center }
     else { $sf.Alignment = [System.Drawing.StringAlignment]::Near }
-    $lineText = [string]$ln.text
+    $lineText = ([string]$ln.text).Replace([string][char]0x20B9, 'Rs.')
     $rowH = [Math]::Max(14, $f.GetHeight($g) + 1)
     if ($lineText -match '^-+$') {
       $pen = New-Object System.Drawing.Pen ([System.Drawing.Color]::Black, 1)
       $midY = [int]($y + ($rowH / 2))
-      $g.DrawLine($pen, 2, $midY, ($w + 2), $midY)
+      $g.DrawLine($pen, $padX, $midY, ($w + $padX), $midY)
       $pen.Dispose()
       $y += $rowH
       continue
     }
-    $cells = @(Get-ReceiptCells $lineText)
-    if (-not $ln.center -and $cells.Count -ge 2) {
-      Draw-ReceiptCells $g $cells $f 2 $y $w $rowH
+    if ($ln.cells -and @($ln.cells).Count -ge 2) {
+      $cleanCells = @($ln.cells | ForEach-Object { ([string]$_).Replace([string][char]0x20B9, 'Rs.') })
+      Draw-ReceiptCells $g $cleanCells $f $padX $y $w $rowH $ln
     } else {
-      $useFont = $f
-      while ($g.MeasureString($lineText, $useFont).Width -gt $w -and $useFont.Size -gt 6) {
-        $useFont = New-Object System.Drawing.Font($useFont.FontFamily, ($useFont.Size - 0.4), $useFont.Style)
+      $cells = @(Get-ReceiptCells $lineText)
+      if (-not $ln.center -and $cells.Count -ge 2) {
+        Draw-ReceiptCells $g $cells $f $padX $y $w $rowH $ln
+      } else {
+        $useFont = $f
+        while ($g.MeasureString($lineText, $useFont).Width -gt $w -and $useFont.Size -gt 6) {
+          $useFont = New-Object System.Drawing.Font($useFont.FontFamily, ($useFont.Size - 0.4), $useFont.Style)
+        }
+        $sf.LineAlignment = [System.Drawing.StringAlignment]::Center
+        $rect = New-Object System.Drawing.RectangleF($padX, $y, $w, $rowH)
+        $g.DrawString($lineText, $useFont, [System.Drawing.Brushes]::Black, $rect, $sf)
       }
-      $sf.LineAlignment = [System.Drawing.StringAlignment]::Center
-      $rect = New-Object System.Drawing.RectangleF(2, $y, $w, $rowH)
-      $g.DrawString($lineText, $useFont, [System.Drawing.Brushes]::Black, $rect, $sf)
     }
     $y += $rowH
+  }
+  if ($qrRows.Count -gt 0 -and -not $qrDrawn) {
+    $qx = [int][Math]::Floor($padX + (($w - $gdiQrSize) / 2))
+    $qy = [int]($y + 4)
+    for ($rr = 0; $rr -lt $qrRows.Count; $rr++) {
+      $qrow = [string]$qrRows[$rr]
+      for ($cc = 0; $cc -lt $qrow.Length; $cc++) {
+        if ($qrow[$cc] -eq '1') {
+          $g.FillRectangle([System.Drawing.Brushes]::Black, ($qx + ($cc * $gdiQrCell)), ($qy + ($rr * $gdiQrCell)), $gdiQrCell, $gdiQrCell)
+        }
+      }
+    }
   }
   $ev.HasMorePages = $false
 })
