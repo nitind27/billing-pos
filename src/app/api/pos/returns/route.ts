@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getEffectiveStoreId, getSession } from "@/lib/auth";
 import { checkStoreModulePermission } from "@/lib/business-categories-server";
 import { prisma } from "@/lib/prisma";
+import { invalidateStoreCache } from "@/lib/server-cache";
 import { ensureOfflineSyncTable } from "@/lib/offline-sync-server";
 import { executeReturnExchange } from "@/lib/return-exchange-service";
 import { serializeInvoice, serializeReturnExchange } from "@/lib/serializers";
@@ -118,6 +119,7 @@ export async function POST(request: Request) {
       cashierName: session.name,
       body,
     });
+    invalidateStoreCache(storeId);
     return NextResponse.json(result, { status: 201 });
   } catch (error) {
     const msg = error instanceof Error ? error.message : "Failed to process return";

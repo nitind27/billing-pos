@@ -2,6 +2,7 @@ import { DiscountType, PaymentMode, PaymentStatus } from "@prisma/client";
 import { hydrateStoreCategoryFeatures } from "@/lib/business-categories-server";
 import { ensureOfflineSyncTable } from "@/lib/offline-sync-server";
 import { prisma } from "@/lib/prisma";
+import { invalidateStoreCache } from "@/lib/server-cache";
 import { serializeInvoice, serializeProduct } from "@/lib/serializers";
 import { parseProductModifiersAndMeta } from "@/lib/hsn-gst";
 import { isServiceUnit } from "@/lib/categories";
@@ -705,6 +706,8 @@ export async function executeInvoiceCreation(params: {
 
     return { createdInvoice, updatedProducts, store };
   });
+
+  invalidateStoreCache(storeId);
 
   const msgCfg = result.store.messagingConfig;
   if (

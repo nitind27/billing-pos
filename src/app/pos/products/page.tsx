@@ -7,7 +7,7 @@ const INITIAL_PAGE_SIZE = 25;
 
 export default async function PosProductsPage() {
   const { session, store, businessCategories } = await requirePosContext();
-  const [products, totalCount, catGroups, allStockStats] = await Promise.all([
+  const [products, totalCount, catGroups, stockAggRows] = await Promise.all([
     prisma.product.findMany({
       where: { storeId: store.id, isActive: true },
       orderBy: [{ category: "asc" }, { name: "asc" }],
@@ -22,32 +22,27 @@ export default async function PosProductsPage() {
       _count: { id: true },
       _sum: { stockQty: true },
     }),
-    prisma.product.findMany({
-      where: { storeId: store.id, isActive: true },
-      select: {
-        stockQty: true,
-        lowStockAt: true,
-        costPrice: true,
-        sellingPrice: true,
-      },
-    }),
+    prisma.$queryRaw<
+      Array<{
+        totalSkus: bigint | number;
+        totalUnits: number | null;
+        lowStockCount: bigint | number | null;
+        outOfStockCount: bigint | number | null;
+        stockValue: number | null;
+      }>
+    >`
+      SELECT
+        COUNT(*) AS totalSkus,
+        COALESCE(SUM(stockQty), 0) AS totalUnits,
+        COALESCE(SUM(CASE WHEN stockQty <= lowStockAt THEN 1 ELSE 0 END), 0) AS lowStockCount,
+        COALESCE(SUM(CASE WHEN stockQty <= 0 THEN 1 ELSE 0 END), 0) AS outOfStockCount,
+        COALESCE(SUM(stockQty * (CASE WHEN costPrice > 0 THEN costPrice ELSE sellingPrice END)), 0) AS stockValue
+      FROM \`product\`
+      WHERE storeId = ${store.id} AND isActive = 1
+    `,
   ]);
 
-  let totalUnits = 0;
-  let lowStockCount = 0;
-  let outOfStockCount = 0;
-  let stockValue = 0;
-
-  for (const s of allStockStats) {
-    const qty = Number(s.stockQty);
-    const lowAt = Number(s.lowStockAt);
-    const unitCost =
-      Number(s.costPrice) > 0 ? Number(s.costPrice) : Number(s.sellingPrice);
-    totalUnits += qty;
-    stockValue += qty * unitCost;
-    if (qty <= 0) outOfStockCount += 1;
-    if (qty <= lowAt) lowStockCount += 1;
-  }
+  const agg = stockAggRows[0];
 
   return (
     <ProductsManagerClient
@@ -63,11 +58,11 @@ export default async function PosProductsPage() {
         units: Number(g._sum.stockQty ?? 0),
       }))}
       initialStockSummary={{
-        totalSkus: allStockStats.length,
-        totalUnits: Number(totalUnits.toFixed(2)),
-        lowStockCount,
-        outOfStockCount,
-        stockValue: Number(stockValue.toFixed(2)),
+        totalSkus: Number(agg?.totalSkus ?? totalCount),
+        totalUnits: Number(Number(agg?.totalUnits ?? 0).toFixed(2)),
+        lowStockCount: Number(agg?.lowStockCount ?? 0),
+        outOfStockCount: Number(agg?.outOfStockCount ?? 0),
+        stockValue: Number(Number(agg?.stockValue ?? 0).toFixed(2)),
       }}
     />
   );

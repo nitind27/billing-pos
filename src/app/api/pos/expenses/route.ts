@@ -4,6 +4,7 @@ import { checkStoreModulePermission } from "@/lib/business-categories-server";
 import { extractInvoicePaidAmounts, getIstDayBounds } from "@/lib/date-ist";
 import { ensureOfflineSyncTable } from "@/lib/offline-sync-server";
 import { prisma } from "@/lib/prisma";
+import { invalidateStoreCache } from "@/lib/server-cache";
 
 export async function GET(request: Request) {
   const session = await getSession();
@@ -148,6 +149,7 @@ export async function POST(request: Request) {
             : new Date(),
       },
     });
+    invalidateStoreCache(storeId);
     return NextResponse.json(
       {
         expense: {
@@ -184,5 +186,6 @@ export async function DELETE(request: Request) {
     return NextResponse.json({ error: "Expense ID is required." }, { status: 400 });
   }
   await prisma.expense.deleteMany({ where: { id, storeId } });
+  invalidateStoreCache(storeId);
   return NextResponse.json({ ok: true });
 }

@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { withStoreCache } from "@/lib/server-cache";
 
 export interface ExpiryAlertItem {
   id: string;
@@ -101,6 +102,12 @@ export interface StoreSmartAlerts {
  * - Identifies unsold / dead stock locking working capital
  */
 export async function computeStoreAlerts(storeId: string): Promise<StoreSmartAlerts> {
+  return withStoreCache(`alerts:${storeId}`, storeId, 20_000, async () =>
+    computeStoreAlertsUncached(storeId)
+  );
+}
+
+async function computeStoreAlertsUncached(storeId: string): Promise<StoreSmartAlerts> {
   const now = new Date();
   const d30Ago = new Date(now.getTime() - 30 * 86400000);
   const d60Ago = new Date(now.getTime() - 60 * 86400000);

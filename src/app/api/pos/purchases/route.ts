@@ -3,6 +3,7 @@ import { getEffectiveStoreId, getSession, isManagerOrOwner } from "@/lib/auth";
 import { checkStoreModulePermission } from "@/lib/business-categories-server";
 import { ensureOfflineSyncTable } from "@/lib/offline-sync-server";
 import { prisma } from "@/lib/prisma";
+import { invalidateStoreCache } from "@/lib/server-cache";
 
 export async function GET() {
   const session = await getSession();
@@ -224,6 +225,8 @@ export async function POST(request: Request) {
 
       return created;
     });
+
+    invalidateStoreCache(storeId);
 
     return NextResponse.json(
       {

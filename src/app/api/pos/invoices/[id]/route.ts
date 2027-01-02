@@ -4,6 +4,7 @@ import { getEffectiveStoreId, getSession } from "@/lib/auth";
 import { executeInvoiceCreation } from "@/lib/invoice-service";
 import { prisma } from "@/lib/prisma";
 import { serializeInvoice } from "@/lib/serializers";
+import { invalidateStoreCache } from "@/lib/server-cache";
 import { publishStoreEvent } from "@/lib/store-bus";
 
 async function reverseInvoiceStockAndDue(
@@ -212,6 +213,7 @@ export async function PATCH(
       });
     });
 
+    invalidateStoreCache(updated.storeId);
     publishStoreEvent({
       storeId: updated.storeId,
       type: "bill",
@@ -294,6 +296,7 @@ export async function DELETE(
       return existing;
     });
 
+    invalidateStoreCache(deleted.storeId);
     publishStoreEvent({
       storeId: deleted.storeId,
       type: "bill",

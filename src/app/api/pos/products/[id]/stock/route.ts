@@ -3,6 +3,7 @@ import type { StockMoveType } from "@prisma/client";
 import { getEffectiveStoreId, getSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { serializeProduct } from "@/lib/serializers";
+import { invalidateStoreCache } from "@/lib/server-cache";
 
 export async function GET(
   _request: Request,
@@ -97,6 +98,8 @@ export async function POST(
 
       return { updated, movement };
     });
+
+    invalidateStoreCache(storeId);
 
     return NextResponse.json({
       product: serializeProduct(result.updated),

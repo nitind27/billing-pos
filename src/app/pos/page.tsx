@@ -30,7 +30,7 @@ export default async function PosHomePage() {
     todayExpenses,
     todayReturns,
     totalProducts,
-    allActiveProducts,
+    lowStockIds,
     recentInvoices,
     customerAgg,
     alerts,
@@ -66,11 +66,13 @@ export default async function PosHomePage() {
       select: { netAmount: true, settlementMode: true },
     }),
     prisma.product.count({ where: { storeId: store.id, isActive: true } }),
-    prisma.product.findMany({
-      where: { storeId: store.id, isActive: true },
-      orderBy: { stockQty: "asc" },
-      take: 80,
-    }),
+    prisma.$queryRaw<Array<{ id: string }>>`
+      SELECT id
+      FROM \`product\`
+      WHERE storeId = ${store.id} AND isActive = 1 AND stockQty <= lowStockAt
+      ORDER BY stockQty ASC
+      LIMIT 6
+    `,
     prisma.invoice.findMany({
       where: { storeId: store.id },
       orderBy: { createdAt: "desc" },
@@ -120,9 +122,13 @@ export default async function PosHomePage() {
     }
   }
   const cashExpenses = todayExpenses.reduce((s, e) => s + Number(e.amount), 0);
-  const lowStock = allActiveProducts.filter(
-    (p) => Number(p.stockQty) <= Number(p.lowStockAt)
-  );
+  const lowStock =
+    lowStockIds.length > 0
+      ? await prisma.product.findMany({
+          where: { id: { in: lowStockIds.map((r) => r.id) } },
+          orderBy: { stockQty: "asc" },
+        })
+      : [];
   const planDaysLeft = computeDaysRemaining(store.planExpiresAt);
 
   return (
@@ -147,7 +153,7 @@ export default async function PosHomePage() {
           (cashTotal + cashExchangeIn - cashRefunds - cashExpenses).toFixed(2)
         ),
         totalProducts,
-        lowStockCount: lowStock.length,
+        lowStockCount: alerts.counts.lowAndOutOfStock,
         expiredCount: alerts.counts.expired,
         expiringSoonCount: alerts.counts.expiringSoon,
         deadStockCount: alerts.counts.deadStock,

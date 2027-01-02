@@ -4,6 +4,7 @@ import { getEffectiveStoreId, getSession } from "@/lib/auth";
 import { generateBarcodeValue } from "@/lib/format";
 import { ensureOfflineSyncTable } from "@/lib/offline-sync-server";
 import { prisma } from "@/lib/prisma";
+import { invalidateStoreCache } from "@/lib/server-cache";
 import { normalizeAndCacheImageUrl } from "@/lib/product-image-service";
 import {
   lookupGstFromHsn,
@@ -460,6 +461,8 @@ export async function POST(request: Request) {
         },
       })
       .catch(() => {});
+
+    invalidateStoreCache(storeId);
 
     return NextResponse.json(
       { product: serializeProduct(created) },

@@ -6,6 +6,7 @@ import { generateBarcodeValue } from "@/lib/format";
 import { executeInvoiceCreation } from "@/lib/invoice-service";
 import { ensureOfflineSyncTable } from "@/lib/offline-sync-server";
 import { executeReturnExchange } from "@/lib/return-exchange-service";
+import { invalidateStoreCache } from "@/lib/server-cache";
 import { publishStoreEvent } from "@/lib/store-bus";
 import {
   serializeInvoice,
@@ -68,7 +69,6 @@ async function buildStoreSyncSnapshot(storeId: string) {
       include: {
         items: true,
         cashier: { select: { name: true } },
-        store: true,
       },
     }),
     prisma.invoice.findMany({
@@ -502,6 +502,7 @@ export async function POST(request: Request) {
 
   // Return fresh snapshot so client cache matches server immediately after sync
   if (syncedIds.length > 0) {
+    invalidateStoreCache(storeId);
     publishStoreEvent({
       storeId,
       type: "sync",

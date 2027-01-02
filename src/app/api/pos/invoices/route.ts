@@ -4,6 +4,7 @@ import { getEffectiveStoreId, getSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { serializeInvoice } from "@/lib/serializers";
 import { executeInvoiceCreation } from "@/lib/invoice-service";
+import { invalidateStoreCache } from "@/lib/server-cache";
 import { publishStoreEvent } from "@/lib/store-bus";
 
 export async function GET(request: Request) {
@@ -48,7 +49,6 @@ export async function GET(request: Request) {
     include: {
       items: true,
       cashier: { select: { name: true } },
-      store: true,
     },
   });
 
@@ -74,6 +74,7 @@ export async function POST(request: Request) {
       userId: session.userId,
       body,
     });
+    invalidateStoreCache(storeId);
     publishStoreEvent({
       storeId,
       type: "bill",
@@ -258,6 +259,7 @@ export async function DELETE(request: Request) {
     });
 
     for (const sId of result.storeIds) {
+      invalidateStoreCache(sId);
       publishStoreEvent({
         storeId: sId,
         type: "bill",

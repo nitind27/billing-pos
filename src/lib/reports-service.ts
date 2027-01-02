@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { withStoreCache } from "@/lib/server-cache";
 
 export type ReportPreset =
   | "today"
@@ -172,6 +173,17 @@ export async function buildStoreReportsPayload(
   }
 ): Promise<ReportsPayload> {
   const { preset, since, until, periodDays } = resolveReportRange(opts);
+  const cacheKey = `reports:${storeId}:${preset}:${periodDays}:${toIsoDateOnly(since)}:${toIsoDateOnly(until)}`;
+  return withStoreCache(cacheKey, storeId, 20_000, async () =>
+    buildStoreReportsPayloadUncached(storeId, { preset, since, until, periodDays })
+  );
+}
+
+async function buildStoreReportsPayloadUncached(
+  storeId: string,
+  range: { preset: ReportPreset; since: Date; until: Date; periodDays: number }
+): Promise<ReportsPayload> {
+  const { preset, since, until, periodDays } = range;
 
   const now = new Date();
   const twelveMonthsStart = new Date(

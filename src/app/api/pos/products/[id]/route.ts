@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getEffectiveStoreId, getSession } from "@/lib/auth";
 import { ensureOfflineSyncTable } from "@/lib/offline-sync-server";
 import { prisma } from "@/lib/prisma";
+import { invalidateStoreCache } from "@/lib/server-cache";
 import { normalizeAndCacheImageUrl } from "@/lib/product-image-service";
 import { serializeProduct } from "@/lib/serializers";
 import {
@@ -220,13 +221,13 @@ export async function DELETE(
     const { id } = await context.params;
     const existing = await prisma.product.findFirst({
       where: { id, storeId },
-      include: { _count: { select: { invoiceItems: true } } },
+      include: { _count: { select: { invoiceItems: true, stockMovements: true } } },
     });
     if (!existing) {
       return NextResponse.json({ error: "Product not found." }, { status: 404 });
     }
 
-    if (existing._count.invoiceItems > 0) {
+    if (existing._count.invoiceItems > 0 || existing._count.stockMovements > 0) {
       await prisma.product.update({
         where: { id },
         data: { isActive: false },
@@ -235,6 +236,7 @@ export async function DELETE(
       await prisma.product.delete({ where: { id } });
     }
 
+    invalidateStoreCache(storeId);
     return NextResponse.json({ success: true });
   } catch (error) {
     console.error("Delete product error:", error);

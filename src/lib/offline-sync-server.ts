@@ -1,12 +1,22 @@
 import { prisma } from "@/lib/prisma";
 
 let syncTableEnsured = false;
+let ensurePromise: Promise<void> | null = null;
 
 /**
- * Auto-creates `offlinesynclog` and `returnexchange` on existing MySQL/MariaDB servers if not yet pushed.
+ * Auto-creates auxiliary tables on existing MySQL/MariaDB servers if not yet pushed.
+ * Uses a singleflight promise lock so concurrent requests never cause parallel DDL locks.
  */
 export async function ensureOfflineSyncTable(): Promise<void> {
   if (syncTableEnsured) return;
+  if (ensurePromise) return ensurePromise;
+  ensurePromise = runEnsureOfflineSyncTable().finally(() => {
+    ensurePromise = null;
+  });
+  return ensurePromise;
+}
+
+async function runEnsureOfflineSyncTable(): Promise<void> {
   try {
     await prisma.$executeRawUnsafe(`
       CREATE TABLE IF NOT EXISTS \`offlinesynclog\` (
@@ -326,6 +336,30 @@ export async function ensureOfflineSyncTable(): Promise<void> {
       await prisma.$executeRawUnsafe(
         `ALTER TABLE \`store\` ADD COLUMN \`defaultHsn\` VARCHAR(64) NULL`
       );
+    }
+
+    // Safely add read-performance indexes if missing (pure index metadata; preserves 100% of existing rows)
+    const idxRows = await prisma.$queryRawUnsafe<
+      Array<{ TABLE_NAME: string; INDEX_NAME: string }>
+    >(
+      `SELECT TABLE_NAME, INDEX_NAME FROM INFORMATION_SCHEMA.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN ('product', 'invoice') AND INDEX_NAME IN ('product_storeId_shortcode_idx', 'product_storeId_isActive_name_idx')`
+    );
+    const existingIdx = new Set(
+      idxRows.map((r) => `${r.TABLE_NAME}:${r.INDEX_NAME}`)
+    );
+    if (!existingIdx.has("product:product_storeId_shortcode_idx")) {
+      await prisma
+        .$executeRawUnsafe(
+          `CREATE INDEX \`product_storeId_shortcode_idx\` ON \`product\`(\`storeId\`, \`shortcode\`)`
+        )
+        .catch(() => {});
+    }
+    if (!existingIdx.has("product:product_storeId_isActive_name_idx")) {
+      await prisma
+        .$executeRawUnsafe(
+          `CREATE INDEX \`product_storeId_isActive_name_idx\` ON \`product\`(\`storeId\`, \`isActive\`, \`name\`)`
+        )
+        .catch(() => {});
     }
 
     syncTableEnsured = true;

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getEffectiveStoreId, getSession } from "@/lib/auth";
 import { checkStoreModulePermission } from "@/lib/business-categories-server";
 import { prisma } from "@/lib/prisma";
+import { invalidateStoreCache } from "@/lib/server-cache";
 
 export async function GET(request: Request) {
   const session = await getSession();
@@ -164,6 +165,8 @@ export async function POST(request: Request) {
 
       return created;
     });
+
+    invalidateStoreCache(storeId);
 
     return NextResponse.json(
       {
